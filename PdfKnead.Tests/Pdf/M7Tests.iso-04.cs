@@ -471,6 +471,25 @@ public sealed partial class M7NormTests
         Assert.Equal("A", built.GlyphName(1));
     }
 
+    /// <summary>
+    /// 9.9.2 sentence 8 (reader; a recommendation in a note): subset fonts are independent of one another, also where their names say they
+    /// were made from the same font — two font dictionaries „AAAAAA+Muster“ and „BBBBBB+Muster“ with other widths for the same code each
+    /// keep their own: a font is built for its font dictionary, never looked up by the name after the tag.
+    /// </summary>
+    [Fact]
+    public void SubsetsOfTheSameFont_AreIndependent()
+    {
+        using var doc = PdfDocument.Open(TestPdf.Simple(pages: 1).Build());
+        PdfDictionary Subset(string tag, int width) => TestPdf.Dict(("Type", TestPdf.N("Font")), ("Subtype", TestPdf.N("TrueType")),
+            ("BaseFont", TestPdf.N(tag + "+Muster")), ("FirstChar", PdfInteger.Of(65)), ("LastChar", PdfInteger.Of(65)), ("Widths", TestPdf.Box(width)),
+            ("FontDescriptor", TestPdf.Dict(("Type", TestPdf.N("FontDescriptor")), ("FontName", TestPdf.N(tag + "+Muster")), ("Flags", PdfInteger.Of(32)))));
+        var first = PdfFont.Get(Subset("AAAAAA", 500), doc);
+        var second = PdfFont.Get(Subset("BBBBBB", 900), doc);
+        Assert.NotSame(first, second);
+        Assert.Equal(0.5, first.Glyph(65, 1).Width, 6);
+        Assert.Equal(0.9, second.Glyph(65, 1).Width, 6);
+    }
+
     // ------------------------------------------------------------ 9.10.1
 
     /// <summary>

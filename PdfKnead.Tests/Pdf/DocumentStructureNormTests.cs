@@ -347,6 +347,24 @@ public sealed partial class DocumentStructureNormTests
     }
 
     /// <summary>
+    /// 7.9.4, the note on earlier versions (sentence 17, a recommendation to readers): up to PDF 1.7 a date ended with an apostrophe after
+    /// the minutes of the offset; such a date is read as the same moment as the form of PDF 2.0 — with an offset before or after UT and
+    /// with „Z“ followed by zero offsets.
+    /// </summary>
+    [Fact]
+    public void Dates_WithTheFinalApostropheOfEarlierVersions_AreRead()
+    {
+        var east = new DateTimeOffset(2026, 11, 12, 9, 30, 5, TimeSpan.FromHours(1));
+        Assert.Equal(east, PdfDate.Parse("D:20261112093005+01'00'"));
+        Assert.Equal(PdfDate.Parse("D:20261112093005+01'00"), PdfDate.Parse("D:20261112093005+01'00'"));
+        Assert.Equal(east.Offset, PdfDate.Parse("D:20261112093005+01'00'")!.Value.Offset);
+        var west = PdfDate.Parse("D:20261112093005-05'30'")!.Value;
+        Assert.Equal(new DateTimeOffset(2026, 11, 12, 9, 30, 5, TimeSpan.FromMinutes(-330)), west);
+        Assert.Equal(TimeSpan.FromMinutes(-330), west.Offset);
+        Assert.Equal(new DateTimeOffset(2026, 11, 12, 9, 30, 5, TimeSpan.Zero), PdfDate.Parse("D:20261112093005Z00'00'"));
+    }
+
+    /// <summary>
     /// 7.10.2: the samples are a continuous bit stream, high-order bit first, without padding at byte boundaries; the values of one sample stand
     /// in the order of /Range. Two outputs of 12 bits, Size 2 (three bytes per sample): 0x000 FFF, then 0xFFF 000. A table of Size 1 gives its
     /// single value everywhere; data that are too short (the file is faulty) read the missing bits as 0 (S-A A88).

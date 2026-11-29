@@ -33,6 +33,7 @@
     <Compile Include="..\PdfKnead.Cli\SignatureList.cs" Link="Cli\SignatureList.cs" />
     <Compile Include="..\PdfKnead.Cli\ReleaseTools.cs" Link="Cli\ReleaseTools.cs" />
     <Compile Include="..\PdfKnead.Cli\TextLinesCheck.cs" Link="Cli\TextLinesCheck.cs" />
+    <Compile Include="..\PdfKnead.Cli\FileErrors.cs" Link="Cli\FileErrors.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -23,8 +23,9 @@ using SkiaSharp;
 //   pdf-knead bilder <file> [<page>] [--ablegen <folder>] [--speichern <folder>] [--passwort <p>]   — image info: format, pixels, colour space, bit depth, resolution on the page, EXIF, origin (--ablegen: JPEGs and data for comparison; --speichern: every image as „Bild speichern“ writes it)
 //   pdf-knead verborgen <file> [<page>] [--passwort <p>]   — spots of hidden text as "redact hidden content" finds them
 //   pdf-knead bloecke <file> [<page>] [--ohne-text] [--passwort <p>]   — text blocks as "edit text" detects them (--ohne-text: content masked)
-//   pdf-knead textzeilen <file> [--seiten a-b] [--lesezeichen | --anmerkungen] [--passwort <p>]   — every text line with font, size and
-//                                     position as JSON, or the outline, or the notes and text markup (into a pipe only)
+//   pdf-knead textzeilen <file> [--seiten a-b] [--lesezeichen | --anmerkungen | --struktur] [--passwort <p>]   — every text line with font,
+//                                     size and position as JSON, or the outline, or the notes and text markup, or the structure tree of a
+//                                     tagged file with its text (into a pipe only)
 //   pdf-knead felder <file> [--passwort <p>]   — form fields and labels per page (kind, name, value, position, properties)
 //   pdf-knead messen <file> [--dpi <n>] [--passwort <p>]   — times per page
 //   pdf-knead leistung <file|folder> [--seiten <n>] [--dpi <n>] [--csv <file>] [--operatoren] [--allokationen] [--pruefsummen <file>] — whole chain over many files
@@ -88,7 +89,7 @@ if (args.Length < 2)
     Console.WriteLine("  pdf-knead codes <datei> [<seite>] [--zeit] [--bild <png>]");
     Console.WriteLine("  pdf-knead verborgen <datei> [<seite>] [--passwort <p>]");
     Console.WriteLine("  pdf-knead bloecke <datei> [<seite>] [--ohne-text] [--passwort <p>]");
-    Console.WriteLine("  pdf-knead textzeilen <datei> [--seiten a-b] [--lesezeichen | --anmerkungen] [--passwort <p>]");
+    Console.WriteLine("  pdf-knead textzeilen <datei> [--seiten a-b] [--lesezeichen | --anmerkungen | --struktur] [--passwort <p>]");
     Console.WriteLine("  pdf-knead messen <datei> [--dpi <n>] [--passwort <p>]");
     Console.WriteLine("  pdf-knead leistung <datei|ordner> [--seiten <n>] [--dpi <n>] [--csv <datei>] [--operatoren] [--allokationen]");
     Console.WriteLine("  pdf-knead speichern <datei> <ausgabe> [--version 1.7] [--seiten 1-3,7] [--passwort <p>]");
@@ -114,6 +115,13 @@ PdfKnead.Cli.SaveCheck.PdfAPart = pdfAPart;
 PdfKnead.Cli.SaveCheck.Protect = args.Contains("--schuetzen");
 PdfKnead.Cli.PdfAToolCheck.Accessibility = PdfKnead.Cli.PdfAToolCheck.AccessibilityFrom(args);
 var file = args[1];
+// An empty name is no file, folder or font: say so here. The file system calls behind every command reject it with an exception of
+// their own that no command expects (docs/FEHLERGEDAECHTNIS.md, No. 1299).
+if (FileErrors.IsNoName(file))
+{
+    Console.Error.WriteLine(Tr.T("Datei nicht gefunden: {0}", file));
+    return 1;
+}
 
 // Performance over many files: handled before opening a single file (the path may be a folder)
 if (command is "leistung" or "benchmark")
@@ -589,6 +597,7 @@ try
                 (fromPage, toPage) = (l, h);
             return args.Contains("--lesezeichen") ? TextLinesCheck.Outline(doc)
                 : args.Contains("--anmerkungen") ? TextLinesCheck.Annotations(doc, fromPage, toPage)
+                : args.Contains("--struktur") ? TextLinesCheck.Structure(doc)
                 : TextLinesCheck.Run(doc, fromPage, toPage);
         case "bloecke" or "blocks":
             return BlockCheck.Run(doc, args.Length >= 3 && int.TryParse(args[2], out var bp) ? bp : 0, args.Contains("--ohne-text"));
@@ -628,13 +637,9 @@ try
             return 2;
     }
 }
-catch (PdfException ex)
+catch (Exception ex) when (FileErrors.IsReported(ex))
 {
-    Console.Error.WriteLine(ex.Message);
-    return 1;
-}
-catch (IOException ex)
-{
+    // a damaged file, an input/output error, a file the user may not read or a target that may not be written: a message
     Console.Error.WriteLine(ex.Message);
     return 1;
 }

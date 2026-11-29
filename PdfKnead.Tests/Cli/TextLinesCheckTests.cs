@@ -123,6 +123,30 @@ public sealed class TextLinesCheckTests
         Assert.Equal("Review", items[3].GetProperty("statusmodell").GetString());
     }
 
+    /// <summary>
+    /// A change is found in the text by what stands before and after it: the words under a strike-out can stand twice in a clause, and a
+    /// caret has no words of its own. „Old words here, old words there“ with the second „old“ struck out and a caret behind „there“: the
+    /// strike-out gives „Old words here,“ before and „words there“ after, the caret the whole line before and nothing after.
+    /// </summary>
+    [Fact]
+    public void Annotations_GiveTheTextBeforeAndAfterTheChange()
+    {
+        // the second „old“ is set at x = 150 (12.8 wide in a Times of 10), the rest of the line from 170 on (49.4 wide)
+        var file = DocumentStructureNormTests.FileOf(
+            "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F2 5 0 R >> >> /Contents 4 0 R /Annots [6 0 R 7 0 R] >>",
+            ContentStream("BT /F2 10 Tf 30 300 Td (Old words here, ) Tj ET BT /F2 10 Tf 150 300 Td (old) Tj ET BT /F2 10 Tf 170 300 Td ( words there) Tj ET"),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>",
+            "<< /Type /Annot /Subtype /StrikeOut /Rect [149 298 165 310] /QuadPoints [149 310 165 310 149 298 165 298] /C [1 0 0] >>",
+            "<< /Type /Annot /Subtype /Caret /Rect [217 294 223 301] /C [0 0 1] /Contents (and back) >>");
+        var items = Lines((doc, output) => TextLinesCheck.Annotations(doc, 1, 1, output), file);
+        Assert.Equal("old", items[0].GetProperty("unter").GetString());
+        Assert.Equal("Old words here,", items[0].GetProperty("davor").GetString());
+        Assert.Equal("words there", items[0].GetProperty("danach").GetString());
+        Assert.Equal("Old words here, old words there", items[1].GetProperty("davor").GetString());
+        Assert.Equal("", items[1].GetProperty("danach").GetString());
+    }
+
     [Fact]
     public void Lines_OnlyThePagesAsked()
     {

@@ -304,6 +304,11 @@ internal sealed partial class SimpleFont : PdfFont
     private readonly bool _hasBaseEncoding;
     private readonly int _flags;
     private readonly CMap? _toUnicode;
+    /// <summary>
+    /// An embedded symbolic TrueType font with a (3,0) subtable and without /ToUnicode: a code that has no glyph name and that the
+    /// subtable holds at U+F000 plus its value reads as the character WinAnsiEncoding gives it (see <see cref="Load"/>).
+    /// </summary>
+    private readonly bool _codesReadAsWinAnsi;
 
     public SimpleFont(PdfDictionary dict, PdfDocument doc) : base(dict.GetName(PdfName.Get("BaseFont"))?.Value ?? "")
     {
@@ -366,6 +371,9 @@ internal sealed partial class SimpleFont : PdfFont
             _fromDifferences[c] = differences[c] is not null;
         }
         _namesFromPdf = baseTable is not null || hasDifferences;
+        // only an embedded program with a (3,0) subtable can show that its codes are those of the Windows code page (the code at U+F000
+        // plus its value); a subset whose (1,0) subtable numbers its glyphs from 33 on says nothing about its characters
+        _codesReadAsWinAnsi = _toUnicode is null && _symbolic && embedded is { IsTrueType: true, OpenType: { } table } && table.HasCmap(3, 0);
 
         // widths (1/1000 em)
         var first = (int)(dict.GetInteger(PdfName.Get("FirstChar")) ?? 0);
@@ -418,7 +426,15 @@ internal sealed partial class SimpleFont : PdfFont
         var text = _toUnicode?.ToUnicode(code, 1)
                    ?? (name is not null ? GlyphNames.ToUnicode(name, _dingbats) : null)
                    ?? (glyphName is not null ? GlyphNames.ToUnicode(glyphName, _dingbats) : null)
-                   ?? (!_symbolic && c >= 32 ? ((char)c).ToString() : null);
+                   ?? (!_symbolic && c >= 32 ? ((char)c).ToString() : null)
+                   // a symbolic TrueType font has no /Encoding (ISO 32000-2, 9.6.5.4) and with it no glyph names to derive its text from;
+                   // 9.10.2 then leaves the character to the reader. A text font written as a symbolic subset keeps the codes of the
+                   // Windows code page and holds its glyphs in the (3,0) subtable at U+F000 plus the code (the symbol encoding of
+                   // OpenType, cmap, platform 3 encoding 0): such a code reads as WinAnsiEncoding gives it, as three of four reference
+                   // readers — before, this text read as nothing: no search, no copy, no further matches when redacting
+                   // (docs/FEHLERGEDAECHTNIS.md, No. 1289). The strict reading for PDF/A (PdfFont.Strict) stays without it
+                   ?? (_codesReadAsWinAnsi && FontTables.WinAnsiEncoding[c] is { Length: > 0 } ansi
+                       && _program.OpenType!.Lookup(3, 0, 0xF000 + c) > 0 ? GlyphNames.ToUnicode(ansi) : null);
         var glyph = new PdfGlyph(outline, toText, width, text);
         // an embedded font without outlines: the glyph from its bitmaps (EBLC/EBDT; docs/FEHLERGEDAECHTNIS.md, No. 1169)
         return outline.IsEmpty && _program.Bitmaps is { } bitmaps && _program.OpenType is { } ot && DrawnGlyph(ot, c, name) is >= 0 and var gid

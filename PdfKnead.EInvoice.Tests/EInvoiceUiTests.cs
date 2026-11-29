@@ -91,7 +91,10 @@ public sealed class EInvoiceUiTests : IDisposable
                 WaitUntil(() => model.State is InvoiceInfoState.Present or InvoiceInfoState.Absent);
                 Assert.Equal(InvoiceInfoState.Present, model.State);
                 Assert.Equal(Tr.T("E-Rechnung enthalten ({0})", "EN 16931"), model.InfoText);
-                // green (the colour by style: a value set on the element would win over it)
+                // green (the colour by style: a value set on the element would win over it); the view of the tab joins the visual tree
+                // with the next layout pass — the state of its model may be reached before that, so the text is waited for (under load
+                // the search ran first and found nothing; docs/FEHLERGEDAECHTNIS.md, No. 1292)
+                WaitUntil(() => window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Name == "InfoText"));
                 var info = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "InfoText");
                 WaitUntil(() => info.Classes.Contains("present"));
                 Assert.Equal(((Avalonia.Media.ISolidColorBrush)window.FindResource("GoodBrush")!).Color,

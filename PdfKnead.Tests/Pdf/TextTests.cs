@@ -354,6 +354,52 @@ public sealed class TextTests
     }
 
     /// <summary>
+    /// A symbolic TrueType font without /Encoding and without /ToUnicode — a text font written as a symbolic subset, its (3,0) cmap at
+    /// U+F000 plus the code of the Windows code page: ISO 32000-2, 9.10.2 gives no character for its codes and leaves the choice to the
+    /// reader. The text reads as WinAnsiEncoding gives it („A“, and 0x96 as the en dash), as three of four reference readers; before it
+    /// read as nothing, so a whole document set this way could not be searched (docs/FEHLERGEDAECHTNIS.md, No. 1289). The glyph drawn
+    /// stays the one the (3,0) cmap gives for the code. A program that holds its glyphs at the bare code shows nothing about its
+    /// characters and reads as nothing, as before; so does a font that brings a /ToUnicode map, for the codes the map leaves out. With
+    /// only the Nonsymbolic bit the names of the base encoding decide, as before.
+    /// </summary>
+    [Theory]
+    [InlineData(4, 0xF000, false, "A–B")]
+    [InlineData(36, 0xF000, false, "A–B")]
+    [InlineData(4, 0, false, "")]
+    [InlineData(4, 0xF000, true, "B")]
+    [InlineData(32, 0xF000, false, "A–B")]
+    public void SymbolicTrueTypeWithoutEncoding_TextReadsAsWinAnsi(int flags, int symbolBase, bool withToUnicode, string expected)
+    {
+        var original = OpenTypeFont.Parse(EmbeddedFonts.LoadStandard("LiberationSans-Regular.ttf"));
+        int a = original.GlyphForUnicode('A'), b = original.GlyphForUnicode('B');
+        var font = TwoCmaps([(symbolBase + 0x41, b), (symbolBase + 0x42, a), (symbolBase + 0x96, a)], [('A', a), ('B', b)]);
+        var (doc, list) = InterpreterTests.Page("BT /F1 12 Tf 10 10 Td <419642> Tj ET", pdf =>
+        {
+            var file = pdf.Add(new PdfStream(TestPdf.Dict(("Length1", PdfInteger.Of(font.Length))), font));
+            var descriptor = TestPdf.Dict(("Type", TestPdf.N("FontDescriptor")), ("FontName", TestPdf.N("Musterschrift")), ("Flags", PdfInteger.Of(flags)),
+                ("FontBBox", TestPdf.Box(0, -200, 1000, 900)), ("ItalicAngle", PdfInteger.Of(0)), ("Ascent", PdfInteger.Of(900)),
+                ("Descent", PdfInteger.Of(-200)), ("CapHeight", PdfInteger.Of(700)), ("StemV", PdfInteger.Of(80)), ("FontFile2", TestPdf.Ref(file)));
+            var widths = new PdfArray(Enumerable.Range(65, 0x96 - 65 + 1).Select(_ => (PdfObject)PdfInteger.Of(667)));
+            var dict = TestPdf.Dict(("Type", TestPdf.N("Font")), ("Subtype", TestPdf.N("TrueType")), ("BaseFont", TestPdf.N("Musterschrift")),
+                ("FirstChar", PdfInteger.Of(65)), ("LastChar", PdfInteger.Of(0x96)), ("Widths", widths), ("FontDescriptor", descriptor));
+            if (withToUnicode)   // the map names one code only
+            {
+                var map = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Muster def /CMapType 2 def\n" +
+                          "1 begincodespacerange <00> <FF> endcodespacerange\n1 beginbfchar <42> <0042> endbfchar\nendcmap end end";
+                dict.Set(TestPdf.N("ToUnicode"), TestPdf.Ref(pdf.Add(new PdfStream(TestPdf.Dict(), Encoding.ASCII.GetBytes(map)))));
+            }
+            return TestPdf.Dict(("Font", TestPdf.Dict(("F1", TestPdf.Ref(pdf.Add(dict))))));
+        });
+        using (doc)
+        {
+            Assert.Equal(expected, TextOf(list));
+            if ((flags & 4) == 0) return;
+            var dict = doc.Pages[0].Resources!.GetDictionary(PdfName.Get("Font"))!.GetDictionary(PdfName.Get("F1"))!;
+            Assert.Equal(OpenTypeFont.Parse(font).Outline(b).Bounds, PdfFont.Get(dict, doc).Glyph('A', 1).Outline.Bounds);   // the glyph: by the code
+        }
+    }
+
+    /// <summary>
     /// E-11, deliberately kept (docs/FEHLERGEDAECHTNIS.md, No. 571): a non-symbolic TrueType font with an /Encoding dictionary without
     /// /BaseEncoding takes WinAnsi as its base, as widely used readers do — ISO 32000-2, Table 112 names StandardEncoding. Code 0x80 is „€“
     /// (in StandardEncoding it has no character). Font cleaning when redacting uses the same base; a change must meet both.

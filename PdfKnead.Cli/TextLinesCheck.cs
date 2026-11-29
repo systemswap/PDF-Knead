@@ -12,7 +12,8 @@ namespace PdfKnead.Cli;
 /// page, page size, block, the bounds of the block, the start of the line on its baseline (page space, points), the angle, and the runs with
 /// font name, size, bold, italic, colour, underline, strike-through and text. For the second, independent count of the standards
 /// (docs/normabgleich/neupruefung): headings, notes, tables, the page frame and the change marks are told apart by these fields. The output
-/// goes to a pipe, never into a file of the repository (it holds the text of the document).
+/// goes to a pipe, never into a file of the repository (it holds the text of the document). <c>--struktur</c> gives the structure tree
+/// of a tagged file with its text instead.
 /// </summary>
 internal static class TextLinesCheck
 {
@@ -26,8 +27,9 @@ internal static class TextLinesCheck
     /// <summary>
     /// <c>--anmerkungen</c>: the notes and the text markup of the pages, one JSON object per annotation — page, object number, kind, colour
     /// (0xRRGGBB from /C), rectangle, the text under its /QuadPoints as the own reader places it (struck through: the deleted words),
-    /// /Contents (a caret: the inserted text), the object number it replies to (/IRT) and the review state of a reply (/State with
-    /// /StateModel). A norm file that carries its corrections as annotations (ISO 32000-2 EC3) changes its text only through them.
+    /// the characters of the page before and after the change („davor“, „danach“: for marked words around them, for a caret or a note
+    /// around the point it stands at), /Contents (a caret: the inserted text), the object number it replies to (/IRT) and the review
+    /// state of a reply (/State with /StateModel). A norm file that carries its corrections as annotations (ISO 32000-2 EC3) changes its text only through them.
     /// </summary>
     public static int Annotations(PdfDocument doc, int first, int last)
     {
@@ -61,10 +63,24 @@ internal static class TextLinesCheck
                     foreach (var v in new[] { rect.Left, rect.Bottom, rect.Right, rect.Top }) writer.WriteNumberValue(Math.Round(v, 2));
                     writer.WriteEndArray();
                 }
+                glyphs ??= PageInterpreter.BuildText(doc, page);
+                var place = (First: -1, End: -1);
                 if (annot.GetArray(QuadPoints) is { Count: >= 8 } quads)
                 {
-                    glyphs ??= PageInterpreter.BuildText(doc, page);
                     writer.WriteString("unter", TextUnder(glyphs, quads));
+                    place = Covered(glyphs, quads);
+                }
+                else if (PdfRectangle.From(annot.Get(Rect)) is { } at && kind is "Caret" or "Text")
+                {
+                    var before = InsertionPoint(glyphs, (at.Left + at.Right) / 2, at.Bottom, at.Top);
+                    place = (before, before);
+                }
+                // where the change lies in the text: the characters before and after it, so that the sentence it changes can be found
+                // (the words under a strike-out can stand more than once in a clause; a caret has no words of its own)
+                if (place.First >= 0)
+                {
+                    writer.WriteString("davor", Around(glyphs, place.First, -1));
+                    writer.WriteString("danach", Around(glyphs, place.End, 1));
                 }
                 if (annot.GetString(Contents) is { } contents) writer.WriteString("inhalt", contents.ToText());
                 if (annot.GetString(T) is { } author) writer.WriteString("von", author.ToText());
@@ -109,6 +125,86 @@ internal static class TextLinesCheck
         return text.ToString();
     }
 
+    /// <summary>How many characters of context are given before and after a change.</summary>
+    private const int ContextLength = 60;
+
+    /// <summary>The range of glyphs (first, one past the last, in the order of the content stream) whose centre lies in one of the
+    /// quadrilaterals, as <see cref="TextUnder"/> takes them; (-1, -1) if none does.</summary>
+    private static (int First, int End) Covered(TextGlyph[] glyphs, PdfArray quads)
+    {
+        var (first, last) = (-1, -1);
+        for (var q = 0; q + 8 <= quads.Count && q < 8 * 256; q += 8)
+        {
+            double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+            for (var k = 0; k < 8; k += 2)
+            {
+                var x = quads.GetNumber(q + k) ?? 0;
+                var y = quads.GetNumber(q + k + 1) ?? 0;
+                (minX, maxX, minY, maxY) = (Math.Min(minX, x), Math.Max(maxX, x), Math.Min(minY, y), Math.Max(maxY, y));
+            }
+            var pad = (maxY - minY) / 10;
+            for (var i = 0; i < glyphs.Length; i++)
+            {
+                var g = glyphs[i];
+                var cx = (g.X0 + g.X1 + g.X2 + g.X3) / 4;
+                var cy = (g.Y0 + g.Y1 + g.Y2 + g.Y3) / 4;
+                if (cx < minX - pad || cx > maxX + pad || cy < minY - pad || cy > maxY + pad || g.Text.Trim().Length == 0) continue;
+                first = first < 0 ? i : Math.Min(first, i);
+                last = Math.Max(last, i);
+            }
+        }
+        return first < 0 ? (-1, -1) : (first, last + 1);
+    }
+
+    /// <summary>
+    /// The glyph before which a mark without words of its own stands (a caret points between two characters; a note is set beside its
+    /// text): among the glyphs of the line the mark touches — the line whose glyphs lie nearest to its height — the one whose left edge
+    /// is nearest to <paramref name="x"/>, or one past the last glyph of that line when the mark stands behind it. -1 on a page without
+    /// text.
+    /// </summary>
+    private static int InsertionPoint(TextGlyph[] glyphs, double x, double bottom, double top)
+    {
+        var middle = (bottom + top) / 2;
+        var (line, distance) = (double.NaN, double.MaxValue);
+        foreach (var g in glyphs)
+        {
+            if (g.Text.Trim().Length == 0) continue;
+            var cy = (g.Y0 + g.Y1 + g.Y2 + g.Y3) / 4.0;
+            // a caret hangs below the line it points into: its top reaches the lower part of the letters
+            var d = Math.Min(Math.Abs(cy - top), Math.Abs(cy - middle));
+            if (d < distance) (line, distance) = (cy, d);
+        }
+        if (double.IsNaN(line)) return -1;
+        var (best, nearest, lastOfLine, rightEdge) = (-1, double.MaxValue, -1, double.MinValue);
+        for (var i = 0; i < glyphs.Length; i++)
+        {
+            var g = glyphs[i];
+            var cy = (g.Y0 + g.Y1 + g.Y2 + g.Y3) / 4.0;
+            if (Math.Abs(cy - line) > Math.Max(1.0, g.Size * 0.35)) continue;
+            var left = Math.Min(Math.Min(g.X0, g.X1), Math.Min(g.X2, g.X3));
+            var right = Math.Max(Math.Max(g.X0, g.X1), Math.Max(g.X2, g.X3));
+            if (Math.Abs(left - x) < nearest) (best, nearest) = (i, Math.Abs(left - x));
+            if (right > rightEdge) (lastOfLine, rightEdge) = (i, right);
+        }
+        return lastOfLine >= 0 && Math.Abs(rightEdge - x) < nearest ? lastOfLine + 1 : best;
+    }
+
+    /// <summary>Up to <see cref="ContextLength"/> characters before (<paramref name="direction"/> -1: ending before the glyph at
+    /// <paramref name="index"/>) or from that glyph on (1), in the order of the content stream; white space runs as one space.</summary>
+    private static string Around(TextGlyph[] glyphs, int index, int direction)
+    {
+        var text = new System.Text.StringBuilder();
+        if (direction < 0)
+        {
+            for (var i = index - 1; i >= 0 && text.Length < ContextLength; i--) text.Insert(0, glyphs[i].Text);
+        }
+        else
+        {
+            for (var i = index; i < glyphs.Length && text.Length < ContextLength; i++) text.Append(glyphs[i].Text);
+        }
+        return System.Text.RegularExpressions.Regex.Replace(text.ToString(), @"\s+", " ").Trim();
+    }
+
     /// <summary><c>--lesezeichen</c>: the outline of the document, one JSON object per item — depth, title and page (the inventory of the
     /// re-check compares it with the headings of both counts).</summary>
     public static int Outline(PdfDocument doc)
@@ -139,6 +235,46 @@ internal static class TextLinesCheck
             }
         }
         Walk(PdfOutline.Read(doc), 0);
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>--struktur</c>: the logical structure of a tagged file in the order of its tree, one JSON object per node — depth (<c>o</c>),
+    /// kind (<c>art</c>: the standard structure type of an element, such as H2, P, Table, TR, TD, Figure; „#text“ for a piece of the text an
+    /// element holds directly), and for a piece of text its page (<c>s</c>), the font size most of its characters have (<c>gr</c>), where
+    /// its first character begins on the page (<c>x</c>, <c>y</c>: the baseline in page units, from the bottom) and the text (<c>t</c>).
+    /// The order is the one the producer marked; page and place show where it differs from the order on the page. Headings with their levels, paragraphs and table cells come from what the producer marked, not from the place or
+    /// weight of the characters (<see cref="PdfKnead.Core.Pdf.Accessibility.StructureText"/>). Nothing for a file without a structure tree.
+    /// </summary>
+    public static int Structure(PdfDocument doc)
+    {
+        using var output = Console.OpenStandardOutput();
+        return Structure(doc, output);
+    }
+
+    /// <summary>The structure into <paramref name="output"/> (the tests read it back).</summary>
+    public static int Structure(PdfDocument doc, Stream output)
+    {
+        using var writer = new Utf8JsonWriter(output, new JsonWriterOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        var newline = "\n"u8.ToArray();
+        foreach (var node in PdfKnead.Core.Pdf.Accessibility.StructureText.Of(doc))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("o", node.Depth);
+            writer.WriteString("art", node.Type);
+            if (node.Type == PdfKnead.Core.Pdf.Accessibility.StructureText.TextNode)
+            {
+                writer.WriteNumber("s", node.Page);
+                writer.WriteNumber("gr", Math.Round(node.FontSize, 2));
+                writer.WriteNumber("x", Math.Round(node.X, 1));
+                writer.WriteNumber("y", Math.Round(node.Y, 1));
+                writer.WriteString("t", node.Text);
+            }
+            writer.WriteEndObject();
+            writer.Flush();
+            output.Write(newline);
+            writer.Reset();
+        }
         return 0;
     }
 
