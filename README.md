@@ -1,7 +1,14 @@
 Deutsch | [English](README.en.md)
-<p align="center">
+<p align="center"><a href="#mehr-als-ein-pdf-viewer">Funktionen</a> &nbsp;·&nbsp; <a href="#ihr-rechner-ihre-daten">Datenschutz</a> &nbsp;·&nbsp; <a href="#qualität-die-sich-überprüfen-lässt">Qualität</a> &nbsp;·&nbsp; <a href="#ein-programm-zwei-betriebssysteme">Download</a> &nbsp;·&nbsp; <a href="#unterstuetzen">Unterstützen</a></p><h1 align="center">Ihre Dokumente. Ihre Freiheit.</h1><p align="center">PDFs ansehen, bearbeiten, schwärzen, signieren und archivieren – auf Ihrem eigenen Rechner.<br>Kostenlos. Ohne Konto, Cloud oder Telemetrie.</p><p align="center"><a href="https://github.com/systemswap/PDF-Knead/releases"><b>Downloads für Linux und Windows</b></a> · <a href="docs/beispiel/pdf-knead-beispiel.pdf">Beispiel-PDF</a> · <a href="#unterstuetzen">Projekt unterstützen</a></p><p align="center">Entwickelt in Deutschland · Quelltext einsehbar · Beta</p><p align="center">
   <img src="docs/bilder/readme/banner.png" width="100%" alt="PDF-Knead für Linux und Windows">
-</p><h2 align="center">Ihre Dokumente. Ihre Freiheit.</h2><p align="center">PDFs ansehen, bearbeiten, schwärzen, signieren und archivieren – auf Ihrem eigenen Rechner.<br>Kostenlos. Ohne Konto, Cloud oder Telemetrie.</p><p align="center"><a href="https://github.com/systemswap/PDF-Knead/releases"><b>Downloads für Linux und Windows</b></a> · <a href="docs/beispiel/pdf-knead-beispiel.pdf">Beispiel-PDF</a> · <a href="#unterstuetzen">Projekt unterstützen</a></p><p align="center">Entwickelt in Deutschland · Quelltext einsehbar · Beta</p>Eine Idee, die geblieben ist.
+</p><table>
+<tr>
+<td width="25%" align="center"><b>Lokal</b><br><sub>Keine Cloud</sub></td>
+<td width="25%" align="center"><b>Kostenlos</b><br><sub>Kein Abonnement</sub></td>
+<td width="25%" align="center"><b>Linux &amp; Windows</b><br><sub>Zwei Betriebssysteme</sub></td>
+<td width="25%" align="center"><b>Offene Standards</b><br><sub>PDF / ISO</sub></td>
+</tr>
+</table>Eine Idee, die geblieben ist.
 John Warnock und die Idee des PDF
 
 Mit dem Camelot Project verfolgte John Warnock eine Idee, die heute selbstverständlich erscheint: Ein Dokument soll überall gleich aussehen, unabhängig von Rechner, Betriebssystem oder Drucker. Daraus entstand PDF, heute eine offene ISO-Norm.
@@ -30,103 +37,146 @@ PDF-Knead entsteht auf Grundlage offener Normen, mit einem eigenen Kern für das
 Für den Schreibtisch zu Hause, für den Einkauf, für Planungsbüros und für die öffentliche Verwaltung. Entdecken Sie die Werkzeuge, die zu Ihrem Alltag passen.
 <p align="center">
   <img src="docs/bilder/readme/karten.png" width="100%" alt="karten">
-</p>Schwärzen, das wirklich löscht
-Vertrauliche Inhalte gehören nicht hinter einen schwarzen Balken, sondern aus der Datei. PDF-Knead berücksichtigt auch versteckte Texte, Bilddaten und weitere Fundstellen.
-<p align="center">
-  <img src="docs/bilder/readme/schwaerzen.png" width="860" alt="Schwärzen, das wirklich löscht">
-</p><details>
+</p><table>
+<tr>
+<td width="50%" valign="top">
+<a href="docs/bilder/readme/schwaerzen.png"><img alt="Schwärzen, das wirklich löscht" src="docs/bilder/readme/schwaerzen.png" width="100%"/></a>
+<h3>Schwärzen, das wirklich löscht</h3>
+<p>Vertrauliche Inhalte gehören nicht hinter einen schwarzen Balken, sondern aus der Datei. PDF-Knead berücksichtigt auch versteckte Texte, Bilddaten und weitere Fundstellen.</p>
+<details>
 <summary><b>Funktionen und technische Hinweise</b></summary>
-Beim Schwärzen werden auch Kommentare, Formularwerte, Metadaten und unsichtbare Textschichten berücksichtigt. Die Länge geschwärzter Wörter lässt sich verschleiern. Nicht lesbare Textbereiche werden gemeldet; hier hilft die Bereichsschwärzung.
+<p>Beim Schwärzen werden auch Kommentare, Formularwerte, Metadaten und unsichtbare Textschichten berücksichtigt. Die Länge geschwärzter Wörter lässt sich verschleiern. Nicht lesbare Textbereiche werden gemeldet; hier hilft die Bereichsschwärzung.</p>
 <p align="center">
-  <img src="docs/bilder/readme/schwaerzen-optionen.png" width="640" alt="Schwärzungsoptionen">
-</p><p align="center">
-  <img src="docs/bilder/readme/schwaerzen-ergebnis.png" width="640" alt="Geschwärzte Rechnung">
-</p></details>Archivieren für morgen
-Dokumente sollen auch Jahrzehnte später noch lesbar sein. PDF-Knead unterstützt alle elf PDF/A-Varianten und zeigt bei der Umwandlung an, welche Anforderungen noch nicht erfüllt sind.
+<img alt="Schwärzungsoptionen" src="docs/bilder/readme/schwaerzen-optionen.png" width="100%"/>
+</p>
 <p align="center">
-  <img src="docs/bilder/readme/pdfa.png" width="860" alt="Archivieren für morgen">
-</p><details>
+<img alt="Geschwärzte Rechnung" src="docs/bilder/readme/schwaerzen-ergebnis.png" width="100%"/>
+</p>
+</details>
+</td>
+<td width="50%" valign="top">
+<a href="docs/bilder/readme/pdfa.png"><img alt="Archivieren für morgen" src="docs/bilder/readme/pdfa.png" width="100%"/></a>
+<h3>Archivieren für morgen</h3>
+<p>Dokumente sollen auch Jahrzehnte später noch lesbar sein. PDF-Knead unterstützt alle elf PDF/A-Varianten und zeigt bei der Umwandlung an, welche Anforderungen noch nicht erfüllt sind.</p>
+<details>
 <summary><b>Funktionen und technische Hinweise</b></summary>
-PDF/A-1 bis PDF/A-4 nach ISO 19005; getaggte Varianten mit Sprachangaben und Bildbeschreibungen. Die Projektprüfungen verwenden unter anderem veraPDF.
-</details>Digital unterschreiben
-Vom eigenen Zertifikat bis zur Signaturkarte: PDF-Knead unterstützt digitale Signaturen und prüft vorhandene Unterschriften beim Öffnen.
-<p align="center">
-  <img src="docs/bilder/readme/unterschrift.png" width="860" alt="Digital unterschreiben">
-</p><details>
+<p>PDF/A-1 bis PDF/A-4 nach ISO 19005; getaggte Varianten mit Sprachangaben und Bildbeschreibungen. Die Projektprüfungen verwenden unter anderem veraPDF.</p>
+</details>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="docs/bilder/readme/unterschrift.png"><img alt="Digital unterschreiben" src="docs/bilder/readme/unterschrift.png" width="100%"/></a>
+<h3>Digital unterschreiben</h3>
+<p>Vom eigenen Zertifikat bis zur Signaturkarte: PDF-Knead unterstützt digitale Signaturen und prüft vorhandene Unterschriften beim Öffnen.</p>
+<details>
 <summary><b>Funktionen und technische Hinweise</b></summary>
-PAdES B-B bis B-LTA, Zeitstempel, Sperrinformationen und PKCS#11. Eine qualifizierte Signaturkarte wurde noch nicht praktisch erprobt. Eine Aussage zur Rechtswirkung im Einzelfall ist damit nicht verbunden.
+<p>PAdES B-B bis B-LTA, Zeitstempel, Sperrinformationen und PKCS#11. Eine qualifizierte Signaturkarte wurde noch nicht praktisch erprobt. Eine Aussage zur Rechtswirkung im Einzelfall ist damit nicht verbunden.</p>
 <p align="center">
-  <img src="docs/bilder/readme/zertifikat.png" width="640" alt="Zertifikatsverwaltung">
-</p></details>E-Rechnungen verstehen
-Zahlungsempfänger, IBAN, Beträge und Fälligkeit auf einen Blick. PDF-Knead liest XRechnung und ZUGFeRD und weist auf Auffälligkeiten hin.
-<p align="center">
-  <img src="docs/bilder/readme/erechnung.png" width="860" alt="E-Rechnungen verstehen">
-</p><details>
+<img alt="Zertifikatsverwaltung" src="docs/bilder/readme/zertifikat.png" width="100%"/>
+</p>
+</details>
+</td>
+<td width="50%" valign="top">
+<a href="docs/bilder/readme/erechnung.png"><img alt="E-Rechnungen verstehen" src="docs/bilder/readme/erechnung.png" width="100%"/></a>
+<h3>E-Rechnungen verstehen</h3>
+<p>Zahlungsempfänger, IBAN, Beträge und Fälligkeit auf einen Blick. PDF-Knead liest XRechnung und ZUGFeRD und weist auf Auffälligkeiten hin.</p>
+<details>
 <summary><b>Funktionen und technische Hinweise</b></summary>
-Unterstützt werden unter anderem XRechnung 3.0.2, ZUGFeRD 2.5.2 und Factur-X 1.09.2. Rechnungen nach EN 16931-1:2026 werden erkannt, vorerst aber nach den Regeln von 2017 geprüft. Das XML bleibt beim Speichern erhalten. Keine Erstellung von E-Rechnungen; keine steuerliche Beurteilung.
-</details>Präzise messen
-Längen, Flächen, Winkel und Radien direkt im Bauplan bestimmen. Nutzen Sie einen vorhandenen Maßstab oder kalibrieren Sie die Zeichnung selbst.
-<p align="center">
-  <img src="docs/bilder/readme/messen.png" width="860" alt="Präzise messen">
-</p><details>
+<p>Unterstützt werden unter anderem XRechnung 3.0.2, ZUGFeRD 2.5.2 und Factur-X 1.09.2. Rechnungen nach EN 16931-1:2026 werden erkannt, vorerst aber nach den Regeln von 2017 geprüft. Das XML bleibt beim Speichern erhalten. Keine Erstellung von E-Rechnungen; keine steuerliche Beurteilung.</p>
+</details>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="docs/bilder/readme/messen.png"><img alt="Präzise messen" src="docs/bilder/readme/messen.png" width="100%"/></a>
+<h3>Präzise messen</h3>
+<p>Längen, Flächen, Winkel und Radien direkt im Bauplan bestimmen. Nutzen Sie einen vorhandenen Maßstab oder kalibrieren Sie die Zeichnung selbst.</p>
+<details>
 <summary><b>Funktionen und technische Hinweise</b></summary>
-Fangpunkte, Linienzüge, Kreisbögen und normgerechte Bemaßungen, die in der PDF-Datei gespeichert werden.
-</details>Scannen und aufbereiten
-Vom Papier zum durchsuchbaren Dokument: scannen, ausrichten, zuschneiden und lokal per Texterkennung erfassen.
-<p align="center">
-  <img src="docs/bilder/readme/scannen.png" width="860" alt="Scannen und aufbereiten">
-</p><details>
+<p>Fangpunkte, Linienzüge, Kreisbögen und normgerechte Bemaßungen, die in der PDF-Datei gespeichert werden.</p>
+</details>
+</td>
+<td width="50%" valign="top">
+<a href="docs/bilder/readme/scannen.png"><img alt="Scannen und aufbereiten" src="docs/bilder/readme/scannen.png" width="100%"/></a>
+<h3>Scannen und aufbereiten</h3>
+<p>Vom Papier zum durchsuchbaren Dokument: scannen, ausrichten, zuschneiden und lokal per Texterkennung erfassen.</p>
+<details>
 <summary><b>Funktionen und technische Hinweise</b></summary>
-SANE unter Linux, WIA unter Windows; Scanprofile, Buchseitenentzerrung und Vorher-Nachher-Vorschau.
-</details>Formulare zum Ausfüllen
-Aus einem statischen Antrag wird ein ausfüllbares Formular. PDF-Knead schlägt Felder vor, Sie behalten die Kontrolle.
-<p align="center">
-  <img src="docs/bilder/readme/felder-erkennen.png" width="860" alt="Formulare zum Ausfüllen">
-</p><details>
+<p>SANE unter Linux, WIA unter Windows; Scanprofile, Buchseitenentzerrung und Vorher-Nachher-Vorschau.</p>
+</details>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="docs/bilder/readme/felder-erkennen.png"><img alt="Formulare zum Ausfüllen" src="docs/bilder/readme/felder-erkennen.png" width="100%"/></a>
+<h3>Formulare zum Ausfüllen</h3>
+<p>Aus einem statischen Antrag wird ein ausfüllbares Formular. PDF-Knead schlägt Felder vor, Sie behalten die Kontrolle.</p>
+<details>
 <summary><b>Funktionen und technische Hinweise</b></summary>
-Feldtypen, Tab-Reihenfolge und Formularberechnungen lassen sich bearbeiten. Die Erkennung kann lokal mit KI unterstützt werden.
+<p>Feldtypen, Tab-Reihenfolge und Formularberechnungen lassen sich bearbeiten. Die Erkennung kann lokal mit KI unterstützt werden.</p>
 <p align="center">
-  <img src="docs/bilder/readme/feld-eigenschaften.png" width="640" alt="Feldeigenschaften">
-</p></details>Seiten neu organisieren
-PDFs zusammenführen, aufteilen, sortieren oder drehen. Mit visueller Vorschau behalten Sie jederzeit den Überblick.
-<p align="center">
-  <img src="docs/bilder/readme/zusammenfuehren.png" width="860" alt="Seiten neu organisieren">
-</p><details>
+<img alt="Feldeigenschaften" src="docs/bilder/readme/feld-eigenschaften.png" width="100%"/>
+</p>
+</details>
+</td>
+<td width="50%" valign="top">
+<a href="docs/bilder/readme/zusammenfuehren.png"><img alt="Seiten neu organisieren" src="docs/bilder/readme/zusammenfuehren.png" width="100%"/></a>
+<h3>Seiten neu organisieren</h3>
+<p>PDFs zusammenführen, aufteilen, sortieren oder drehen. Mit visueller Vorschau behalten Sie jederzeit den Überblick.</p>
+<details>
 <summary><b>Funktionen und technische Hinweise</b></summary>
-Seiten lassen sich per Ziehen anordnen oder nach Lesezeichen teilen. Beim Zusammenführen bleiben die Quelldateien unverändert; Rechte und Signaturen können im Ergebnis ihre Gültigkeit verlieren.
+<p>Seiten lassen sich per Ziehen anordnen oder nach Lesezeichen teilen. Beim Zusammenführen bleiben die Quelldateien unverändert; Rechte und Signaturen können im Ergebnis ihre Gültigkeit verlieren.</p>
 <p align="center">
-  <img src="docs/bilder/readme/teilen.png" width="640" alt="PDF aufteilen">
-</p></details>Kleine Dateien, klare Inhalte
-Komprimieren Sie Bilder und Scans passend zum Inhalt. Die Vorschau zeigt, was sich verändert, bevor Sie speichern.
-<p align="center">
-  <img src="docs/bilder/readme/komprimieren.png" width="860" alt="Kleine Dateien, klare Inhalte">
-</p><details>
+<img alt="PDF aufteilen" src="docs/bilder/readme/teilen.png" width="100%"/>
+</p>
+</details>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="docs/bilder/readme/komprimieren.png"><img alt="Kleine Dateien, klare Inhalte" src="docs/bilder/readme/komprimieren.png" width="100%"/></a>
+<h3>Kleine Dateien, klare Inhalte</h3>
+<p>Komprimieren Sie Bilder und Scans passend zum Inhalt. Die Vorschau zeigt, was sich verändert, bevor Sie speichern.</p>
+<details>
 <summary><b>Funktionen und technische Hinweise</b></summary>
-JPEG, Flate, JBIG2 ohne Mustervergleich und MRC für Farbscans. Die Größenprognose beruht auf einem Probelauf.
-</details>Passwörter und Dokumentrechte
-Schützen Sie Dateien mit einem Öffnungspasswort und legen Sie fest, welche Bearbeitungen vorgesehen sind.
-<p align="center">
-  <img src="docs/bilder/readme/rechte.png" width="860" alt="Passwörter und Dokumentrechte">
-</p><details>
+<p>JPEG, Flate, JBIG2 ohne Mustervergleich und MRC für Farbscans. Die Größenprognose beruht auf einem Probelauf.</p>
+</details>
+</td>
+<td width="50%" valign="top">
+<a href="docs/bilder/readme/rechte.png"><img alt="Passwörter und Dokumentrechte" src="docs/bilder/readme/rechte.png" width="100%"/></a>
+<h3>Passwörter und Dokumentrechte</h3>
+<p>Schützen Sie Dateien mit einem Öffnungspasswort und legen Sie fest, welche Bearbeitungen vorgesehen sind.</p>
+<details>
 <summary><b>Funktionen und technische Hinweise</b></summary>
-AES-256 und individuelle Rechte. Ohne Öffnungspasswort sind PDF-Rechte auf die Einhaltung durch das jeweilige Anzeigeprogramm angewiesen. Auch ein gerastertes Dokument kann abfotografiert oder per OCR gelesen werden.
-</details>QR- und Strichcodes
-Codes direkt im PDF lesen, einfügen und ändern – etwa für Rechnungen und Überweisungen.
-<p align="center">
-  <img src="docs/bilder/readme/qr-code.png" width="860" alt="QR- und Strichcodes">
-</p><details>
+<p>AES-256 und individuelle Rechte. Ohne Öffnungspasswort sind PDF-Rechte auf die Einhaltung durch das jeweilige Anzeigeprogramm angewiesen. Auch ein gerastertes Dokument kann abfotografiert oder per OCR gelesen werden.</p>
+</details>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="docs/bilder/readme/qr-code.png"><img alt="QR- und Strichcodes" src="docs/bilder/readme/qr-code.png" width="100%"/></a>
+<h3>QR- und Strichcodes</h3>
+<p>Codes direkt im PDF lesen, einfügen und ändern – etwa für Rechnungen und Überweisungen.</p>
+<details>
 <summary><b>Funktionen und technische Hinweise</b></summary>
-QR, Data Matrix, Code 128, EAN, UPC, Code 39 und ITF. Links werden nur nach Rückfrage geöffnet.
-</details>Druck und Druckvorstufe
-Broschüren, Poster und mehrere Seiten pro Blatt vorbereiten. Die Überdrucken-Vorschau hilft bei der Kontrolle von Druckfarben.
-<p align="center">
-  <img src="docs/bilder/readme/broschuere.png" width="860" alt="Druck und Druckvorstufe">
-</p><details>
+<p>QR, Data Matrix, Code 128, EAN, UPC, Code 39 und ITF. Links werden nur nach Rückfrage geöffnet.</p>
+</details>
+</td>
+<td width="50%" valign="top">
+<a href="docs/bilder/readme/broschuere.png"><img alt="Druck und Druckvorstufe" src="docs/bilder/readme/broschuere.png" width="100%"/></a>
+<h3>Druck und Druckvorstufe</h3>
+<p>Broschüren, Poster und mehrere Seiten pro Blatt vorbereiten. Die Überdrucken-Vorschau hilft bei der Kontrolle von Druckfarben.</p>
+<details>
 <summary><b>Funktionen und technische Hinweise</b></summary>
-Buchvorschau, Bindungsoptionen, Transparenzgruppen, Masken und Mischmodi.
+<p>Buchvorschau, Bindungsoptionen, Transparenzgruppen, Masken und Mischmodi.</p>
 <p align="center">
-  <img src="docs/bilder/readme/ueberdrucken.png" width="640" alt="Überdrucken-Vorschau">
-</p></details>15 Seiten voller Möglichkeiten.
+<img alt="Überdrucken-Vorschau" src="docs/bilder/readme/ueberdrucken.png" width="100%"/>
+</p>
+</details>
+</td>
+</tr>
+</table>15 Seiten voller Möglichkeiten.
 Die [Beispieldatei](docs/beispiel/pdf-knead-beispiel.pdf) enthält echte Formularfelder, Messungen mit Maßstab, QR- und Strichcodes, eine E-Rechnung und mehrsprachige Texte – mit erfundenen Daten.
 
 <a href="docs/beispiel/pdf-knead-beispiel.pdf"><img src="docs/bilder/readme/beispiel.png" width="100%" alt="Beispieldokument"></a>
