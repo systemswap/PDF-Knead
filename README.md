@@ -149,6 +149,28 @@ Unterstützt werden unter anderem XRechnung 3.0.2, ZUGFeRD 2.5.2 und Factur-X 1.
 
 </details>
 
+### Administrative Berechtigungen
+
+Mit dem mitgelieferten FunktionManager kann die IT einzelne Funktionen über `berechtigungen.json` zentral freigeben oder sperren. Die Datei benötigt keinen Server. Öffnen, Ansehen und Suchen bleiben möglich. Eine beschädigte Berechtigungsdatei sperrt die einschränkbaren Funktionen.
+
+<p align="center">
+  <img src="docs/bilder/readme/berechtigungen-verwalten.png" width="49%" align="top" alt="berechtigungen-verwalten">
+  <img src="docs/bilder/readme/berechtigungen.png" width="49%" align="top" alt="berechtigungen">
+</p>
+
+<details>
+<summary><a name="aufklappen-13"><img src="docs/bilder/readme/aufklappen.png" width="20" height="20" alt="aufklappen"></a>&nbsp; <b>Details: Administrative Berechtigungen</b></summary>
+
+<p align="center">
+  <img src="docs/bilder/readme/menueband-start.png" width="100%" alt="menueband-start">
+</p>
+
+<p align="center">
+  <img src="docs/bilder/readme/menueband-sicher.png" width="100%" alt="menueband-sicher">
+</p>
+
+</details>
+
 ### Präzise messen
 
 Längen, Flächen, Winkel und Radien direkt im Bauplan bestimmen. Nutzen Sie einen vorhandenen Maßstab oder kalibrieren Sie die Zeichnung selbst.
@@ -288,25 +310,7 @@ Netzwerkzugriffe erfolgen bei ausdrücklich ausgelösten oder aktivierten Funkti
 
 Mit einer lokal verteilten Funktionsdatei kann die IT festlegen, welche Werkzeuge Beschäftigte verwenden dürfen. Dafür sind weder Server noch Benutzerkonto erforderlich.
 
-<details>
-<summary><a name="aufklappen-13"><img src="docs/bilder/readme/aufklappen.png" width="20" height="20" alt="aufklappen"></a>&nbsp; <b>Administrative Berechtigungen</b></summary>
 
-Mit dem mitgelieferten FunktionManager kann die IT einzelne Funktionen über `berechtigungen.json` zentral freigeben oder sperren. Die Datei benötigt keinen Server. Öffnen, Ansehen und Suchen bleiben möglich. Eine beschädigte Berechtigungsdatei sperrt die einschränkbaren Funktionen.
-
-<p align="center">
-  <img src="docs/bilder/readme/berechtigungen-verwalten.png" width="49%" align="top" alt="berechtigungen-verwalten">
-  <img src="docs/bilder/readme/berechtigungen.png" width="49%" align="top" alt="berechtigungen">
-</p>
-
-<p align="center">
-  <img src="docs/bilder/readme/menueband-start.png" width="100%" alt="menueband-start">
-</p>
-
-<p align="center">
-  <img src="docs/bilder/readme/menueband-sicher.png" width="100%" alt="menueband-sicher">
-</p>
-
-</details>
 
 <details>
 <summary><a name="aufklappen-14"><img src="docs/bilder/readme/aufklappen.png" width="20" height="20" alt="aufklappen"></a>&nbsp; <b>Wann PDF-Knead eine Internetverbindung nutzt</b></summary>
@@ -464,10 +468,6 @@ Auch der Zugang zu kostenpflichtigen Normtexten hilft, die Implementierung anhan
 <p>Die CII-Ausgabe 2026 war laut Projektstand noch nicht als deutsche Fassung gelistet. Bitte keine Normtexte zusenden; es werden nur rechtmäßig erworbene, entsprechend lizenzierte Texte verwendet.</p>
 
 </details>
-
-### Mithelfen, auch ohne finanziellen Beitrag
-
-PDF-Knead weiterempfehlen, [Fehler melden](https://github.com/systemswap/PDF-Knead/issues) oder Übersetzungen beitragen – jede Hilfe ist willkommen.
 
 **Kontakt für Unterstützung, Rechnungen und Normpatenschaften:** [pdf-knead@tuta.io](mailto:pdf-knead@tuta.io)
 
