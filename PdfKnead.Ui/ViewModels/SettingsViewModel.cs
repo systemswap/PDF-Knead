@@ -134,6 +134,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>The updates of this run, for „Jetzt nach Updates suchen“ and its message.</summary>
     public Services.Updates Updates => Services.Updates.Instance;
 
+    /// <summary>The version that runs, as the user reads it — in the settings next to a newer one on offer.</summary>
+    public string InstalledVersion => AppVersion.Display;
+
     /// <summary>„Jetzt nach Updates suchen“.</summary>
     [CommunityToolkit.Mvvm.Input.RelayCommand]
     public Task CheckForUpdatesAsync() => Updates.CheckAsync(onRequest: true);

@@ -145,7 +145,7 @@ public sealed partial class DocumentViewModel
     /// <returns>false without a selection.</returns>
     public bool RedactSelection()
     {
-        if (!HasTextSelection || TryGetText(SelectionPage) is not { } text || BarAreasOf(SelectionPage, text, Selection) is not { Count: > 0 } areas) return false;
+        if (SelectionPage < 0 || TryGetText(SelectionPage) is not { } text || BarAreasOf(SelectionPage, text, Selection) is not { Count: > 0 } areas) return false;
         var page = SelectionPage;
         ClearSelection();
         AddElement(page, RedactionElement.FromPageAreas(areas), Tr.T("Text schwärzen"));
@@ -1302,29 +1302,6 @@ public sealed partial class DocumentViewModel
         foreach (var doc in unused) _redactedDocuments.Remove(doc);
         await Renderer.WaitUntilUnused(unused);
         foreach (var doc in unused) doc.Dispose();
-    }
-
-    /// <summary>
-    /// Selected text for copying, without the characters under redactions (they must not leave the document).
-    /// </summary>
-    /// <returns>The text, and <c>Omitted</c> = true if something was left out.</returns>
-    public (string Text, bool Omitted) CopyableSelectedText()
-    {
-        if (!HasTextSelection || TryGetText(SelectionPage) is not { } text) return ("", false);
-        var areas = MarkAreas(SelectionPage);
-        if (areas.Count == 0) return (PageText.ForPlainText(text.GetText(Selection)), false);
-        var result = new System.Text.StringBuilder();
-        var omitted = false;
-        var start = Selection.Start;
-        for (var c = Selection.Start; c <= Selection.End; c++)
-        {
-            if (c < Selection.End && !Covered(text, new TextRange(c, 1), areas)) continue;
-            // Character c lies under a redaction (or the end is reached): take the section before it
-            if (c > start) result.Append(text.GetText(new TextRange(start, c - start)));
-            if (c < Selection.End) omitted = true;
-            start = c + 1;
-        }
-        return (PageText.ForPlainText(result.ToString()), omitted);
     }
 }
 

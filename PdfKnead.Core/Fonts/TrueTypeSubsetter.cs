@@ -286,7 +286,7 @@ public static partial class TrueTypeSubsetter
         var data = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         foreach (var (tag, (offset, length)) in tables)
         {
-            if (Dropped.Contains(tag)) continue;
+            if (!Scrubbed.Contains(tag)) continue;
             data[tag] = font.AsSpan(offset, length).ToArray();
         }
         foreach (var (tag, table) in outlines) data[tag] = table;
@@ -329,17 +329,20 @@ public static partial class TrueTypeSubsetter
     }
 
     /// <summary>
-    /// Tables that list glyphs in pairs, classes or per size, or a signature: left out when scrubbing. So are the tables of the variations
-    /// (<see cref="Cff2Scrubber.VariationTables"/>: the scrubbed font is the static default instance, also with glyf and 'CFF ' outlines — before
-    /// gvar, HVAR, VVAR and cvar kept the deltas of the glyphs scrubbed), the bitmaps and Graphite tables of other systems (bdat, bloc, Silf,
-    /// Glat, Gloc: data per glyph) and PCLT, which describes the full font (the advance of the space, the character sets) (No. 1159), and MERG,
-    /// whose merge classes name the glyphs scrubbed (No. 1172).
+    /// The tables a scrubbed font takes over from its source: those this class knows and brings into line with the glyphs kept (cmap, post,
+    /// hmtx, vmtx, VORG, the limits in hhea, vhea and OS/2) and those that hold nothing per glyph (head, maxp, name, the control values and
+    /// programs of the instructions, gasp). The outlines and the glyph images are written anew. Every other table is left out — also one this
+    /// class does not know: a table of another specification or of a later edition of the font format can hold data per glyph (ISO/IEC
+    /// 14496-22:2026 adds tables with upper-case tags for fonts beyond 65 535 glyphs, among them outlines and their locations), and what it
+    /// holds of a glyph scrubbed would stay readable in the file (docs/FEHLERGEDAECHTNIS.md, No. 1313). Left out with it, as before: the
+    /// tables that list glyphs in pairs, classes or per size (kerning, OpenType layout, device metrics), the signature, the tables of the
+    /// variations (the scrubbed font is the static default instance — gvar, HVAR, VVAR and cvar kept the deltas of the glyphs scrubbed;
+    /// No. 1159), the colour tables, the bitmaps and layout tables of other systems, PCLT, which describes the full font, and MERG, whose
+    /// merge classes name the glyphs scrubbed (No. 1172). A PDF reader draws a glyph from its outline and takes its width from the PDF.
     /// </summary>
-    private static readonly HashSet<string> Dropped = new(
+    private static readonly HashSet<string> Scrubbed = new(
     [
-        "DSIG", "kern", "kerx", "GSUB", "GPOS", "GDEF", "JSTF", "BASE", "MATH", "morx", "mort", "LTSH", "hdmx", "VDMX", "feat", "prop", "trak",
-        "just", "opbd", "bsln", "lcar", "Zapf", "fdsc", "COLR", "CPAL", "sbix", "CBDT", "CBLC", "EBDT", "EBLC", "EBSC", "SVG ", "meta",
-        "bdat", "bloc", "Silf", "Glat", "Gloc", "PCLT", "MERG", .. Cff2Scrubber.VariationTables,
+        "head", "hhea", "maxp", "OS/2", "name", "cmap", "post", "hmtx", "vhea", "vmtx", "VORG", "cvt ", "fpgm", "prep", "gasp",
     ], StringComparer.Ordinal);
 
     /// <summary>The kept glyphs (with glyph 0 and the components of composite glyphs) and new glyf and loca with the others empty.</summary>

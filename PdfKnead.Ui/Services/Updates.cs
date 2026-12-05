@@ -68,12 +68,26 @@ public sealed partial class Updates : ObservableObject
 
     /// <summary>The state for the hint.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsHint), nameof(CanDownload), nameof(CanRestart), nameof(ShowsDownloadPage))]
+    [NotifyPropertyChangedFor(nameof(ShowsHint), nameof(CanDownload), nameof(CanRestart), nameof(ShowsDownloadPage), nameof(NewVersion), nameof(HasNewVersion))]
     public partial UpdateState State { get; set; }
 
     /// <summary>The newer version found, or null.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NewVersion), nameof(HasNewVersion), nameof(Notes))]
     public partial UpdateManifest? Found { get; set; }
+
+    /// <summary>
+    /// The newer version on offer as the user reads it („1.3.0 beta“) — found, being loaded, or loaded and waiting for the next start;
+    /// null when there is none. For the settings, which name it next to the installed one.
+    /// </summary>
+    public string? NewVersion =>
+        State is UpdateState.Available or UpdateState.Downloading or UpdateState.Ready or UpdateState.ManualOnly
+        && (Found?.Version ?? _installer.Waiting()?.Version) is { } version
+            ? AppVersion.ForDisplay(version.ToString())
+            : null;
+
+    /// <summary>Whether a newer version is on offer (<see cref="NewVersion"/>).</summary>
+    public bool HasNewVersion => NewVersion is not null;
 
     /// <summary>The text of the hint and of the settings („PDF-Knead 1.3.0 ist verfügbar.“ …); null when nothing to say.</summary>
     [ObservableProperty]
@@ -140,7 +154,6 @@ public sealed partial class Updates : ObservableObject
         var result = await _client.CheckAsync(current, UpdateManifest.ThisPlatform, _publicKey);
         LastCheckReached = result.Outcome is UpdateCheckOutcome.Current or UpdateCheckOutcome.Available;
         Found = result.Manifest is { } m && result.Outcome == UpdateCheckOutcome.Available ? m : null;
-        OnPropertyChanged(nameof(Notes));
         _dismissed = false;
         switch (result.Outcome)
         {

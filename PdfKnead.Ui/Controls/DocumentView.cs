@@ -54,7 +54,6 @@ public sealed partial class DocumentView : Control
     private bool _syncingCurrentPage;
 
     /// <summary>Text selection with the mouse: page and caret position where it began.</summary>
-    private (int Page, int Caret)? _selectAnchor;
 
     static DocumentView()
     {
@@ -146,7 +145,7 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>Whether the mouse is pressed in the view (panning, selecting text, dragging an element or in an edited block).</summary>
-    private bool Interacting => _dragStart is not null || _elementDrag is not null || _selectAnchor is not null || _richDragging;
+    private bool Interacting => _dragStart is not null || _elementDrag is not null || _selectDrag is not null || _richDragging;
 
     /// <summary>Applies a change of the panel that waited for the mouse to be released.</summary>
     private void ApplyPendingPanel()
@@ -216,7 +215,7 @@ public sealed partial class DocumentView : Control
         }
         _doc = doc;
         _offset = default;
-        _selectAnchor = null;
+        EndSelectionDrag(forgetOrigin: true);
         if (doc is not null)
         {
             doc.PropertyChanged += OnDocumentChanged;
@@ -307,7 +306,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Pages deleted, moved, rotated or inserted: lay them out again.</summary>
     private void OnPagesChanged()
     {
-        _selectAnchor = null;
+        EndSelectionDrag(forgetOrigin: true);
         if (_doc is { } d) _single = Math.Clamp(_single, 0, Math.Max(0, d.PageCount - 1));
         Relayout();
     }
@@ -735,22 +734,22 @@ public sealed partial class DocumentView : Control
         {
             if (!_shown[i] || !_pageRects[i].Intersects(view)) continue;
             var matches = doc.MatchesOn(i);
-            var selected = doc.SelectionPage == i && doc.HasTextSelection;
+            var selected = doc.SelectionCovers(i);
             if (matches.Count == 0 && !selected) continue;
-            if (doc.TryGetText(i) is not { } text)
+            var text = doc.TryGetText(i);
+            if (text is null)
             {
-                // Text not read yet: read it, then redraw.
+                // Text not read yet: read it, then redraw (the images of a selection are drawn meanwhile).
                 _ = doc.GetTextAsync(i).ContinueWith(_ => Dispatcher.UIThread.Post(InvalidateVisual), TaskScheduler.Default);
-                continue;
             }
             var toView = PageToView(i);
-            foreach (var range in matches)
-            {
-                var brush = current is { } c && c.Page == i && c.Range == range ? CurrentMatchBrush : MatchBrush;
-                foreach (var quad in text.Quads(range)) context.DrawGeometry(brush, null, QuadGeometry(quad, toView));
-            }
-            if (selected)
-                foreach (var quad in text.Quads(doc.Selection)) context.DrawGeometry(SelectionBrush, null, QuadGeometry(quad, toView));
+            if (text is not null)
+                foreach (var range in matches)
+                {
+                    var brush = current is { } c && c.Page == i && c.Range == range ? CurrentMatchBrush : MatchBrush;
+                    foreach (var quad in text.Quads(range)) context.DrawGeometry(brush, null, QuadGeometry(quad, toView));
+                }
+            if (selected) DrawSelection(context, doc, i, text, toView);
         }
     }
 
@@ -877,6 +876,7 @@ public sealed partial class DocumentView : Control
             if (e.Delta.Y > 0 && atTop && FlipPage(-1)) { e.Handled = true; return; }
             Offset -= new Vector(e.Delta.X * 60, e.Delta.Y * 60);
         }
+        SelectionScrolled(e.GetPosition(this));
         e.Handled = true;
     }
 
@@ -934,28 +934,9 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        // Select text: on a character the selection begins (double-click word, triple-click line). In the redaction tools
-        // the selection becomes a redaction mark (on release; word and line at once).
-        if (props.IsLeftButtonPressed && _doc is { Tool: ViewTool.SelectText or ViewTool.InsertRedaction or ViewTool.RedactText } doc && TextAt(position) is { } hit)
+        // Selecting (DocumentView.Selection.cs): „Text markieren“ anywhere on a page, the redaction tools on a character
+        if (props.IsLeftButtonPressed && SelectionPressed(e, position))
         {
-            var caret = hit.Text.CaretAt(hit.X, hit.Y);
-            var redact = doc.Tool is ViewTool.InsertRedaction or ViewTool.RedactText;
-            if (e.ClickCount == 2)
-            {
-                doc.Select(hit.Page, hit.Text.WordAt(caret));
-                if (redact) doc.RedactSelection();
-            }
-            else if (e.ClickCount >= 3)
-            {
-                doc.Select(hit.Page, hit.Text.LineAt(caret));
-                if (redact) doc.RedactSelection();
-            }
-            else
-            {
-                _selectAnchor = (hit.Page, caret);
-                doc.Select(hit.Page, default);
-                e.Pointer.Capture(this);
-            }
             e.Handled = true;
             return;
         }
@@ -972,7 +953,7 @@ public sealed partial class DocumentView : Control
     }
 
     /// <summary>Whether a press is still being dragged (a frame, an element, a picture, the view, a text selection); for tests.</summary>
-    internal bool IsDragging => _elementDrag is not null || _imageDrag is not null || _blockBand is not null || _dragStart is not null || _richDragging || _selectAnchor is not null;
+    internal bool IsDragging => _elementDrag is not null || _imageDrag is not null || _blockBand is not null || _dragStart is not null || _richDragging || _selectDrag is not null;
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -983,16 +964,7 @@ public sealed partial class DocumentView : Control
         if (_dragStart is null && RichEditMoved(position)) return;
         if (_dragStart is null && ColorPickMoved(position)) return;
         if (_dragStart is null && MeasureMoved(position, e.KeyModifiers)) return;
-        if (_selectAnchor is { } anchor && _doc is { } doc)
-        {
-            // Selection up to the nearest position on the same page.
-            if (doc.TryGetText(anchor.Page) is { } text)
-            {
-                var (x, y) = ToPage(anchor.Page, position);
-                doc.Select(anchor.Page, PageText.Between(anchor.Caret, text.CaretAt(x, y)));
-            }
-            return;
-        }
+        if (SelectionMoved(position)) return;
         if (_dragStart is { } start)
         {
             var delta = position - start;
@@ -1010,7 +982,9 @@ public sealed partial class DocumentView : Control
             return;
         }
         if (ToolTip.GetTip(this) is not null) ToolTip.SetTip(this, null);
-        Cursor = ElementCursor(position) ?? (_doc is { Tool: ViewTool.SelectText or ViewTool.RedactText } && TextAt(position) is not null ? TextCursor : HandCursor);
+        // „Text markieren“: the text cursor over text, the arrow over the rest of a page (dragging selects there too), the hand beside the pages
+        Cursor = ElementCursor(position) ?? (_doc is { Tool: ViewTool.SelectText or ViewTool.RedactText } && TextAt(position) is not null ? TextCursor
+            : _doc is { Tool: ViewTool.SelectText } && PageAt(position) is not null ? ArrowCursor : HandCursor);
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
@@ -1042,7 +1016,7 @@ public sealed partial class DocumentView : Control
         ImageEditCaptureLost();
         _blockBand = null;
         _richDragging = false;
-        _selectAnchor = null;
+        EndSelectionDrag();
         if (_dragStart is not null)
         {
             _dragStart = null;
@@ -1059,13 +1033,7 @@ public sealed partial class DocumentView : Control
         // A panel that opened or closed during the press takes effect once the release has been handled
         if (_pendingPanel is not null) Dispatcher.UIThread.Post(ApplyPendingPanel);
         if (MeasureReleased(e) || TextEditReleased(e) || ImageEditReleased(e) || RichEditReleased(e) || ElementReleased(e, e.GetPosition(this))) return;
-        if (_selectAnchor is not null)
-        {
-            _selectAnchor = null;
-            e.Pointer.Capture(null);
-            if (_doc is { Tool: ViewTool.InsertRedaction or ViewTool.RedactText } redacting) redacting.RedactSelection();   // redaction tools: the selection becomes a mark
-            return;
-        }
+        if (SelectionReleased(e)) return;
         if (_dragStart is null) return;
         _dragStart = null;
         e.Pointer.Capture(null);
@@ -1082,24 +1050,6 @@ public sealed partial class DocumentView : Control
             _doc?.ClearSelection();
             ReadingClick(e.GetPosition(this));
         }
-    }
-
-    /// <summary>Selects everything on the current page (Ctrl+A).</summary>
-    private async void SelectAllOnCurrentPage()
-    {
-        if (_doc?.CurrentPage is not { } page) return;
-        var doc = _doc;
-        PdfKnead.Core.Pdf.Text.PageText text;
-        try
-        {
-            text = await doc.GetTextAsync(page.Index);
-        }
-        catch (OperationCanceledException)
-        {
-            return;   // document switched or closed (must not end up as “Unexpected error”)
-        }
-        if (!ReferenceEquals(doc, _doc) || text.IsEmpty) return;
-        doc.Select(page.Index, new TextRange(0, text.Text.Length));
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -1197,9 +1147,10 @@ public sealed partial class DocumentView : Control
                 _doc.Zoom = 1;
                 break;
             case Key.A when ctrl:
-                SelectAllOnCurrentPage();
+                _selectOrigin = null;
+                _doc.SelectAll();   // the whole document: text and images of every page
                 break;
-            case Key.Escape when _doc.HasTextSelection:
+            case Key.Escape when _doc.HasContentSelection:
                 _doc.ClearSelection();
                 break;
             case Key.Escape when _doc.IsSearchOpen:

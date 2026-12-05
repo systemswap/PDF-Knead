@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using PdfKnead.Controls;
+using PdfKnead.Core.Platform;
 using PdfKnead.ViewModels;
 
 namespace PdfKnead.Views;
@@ -142,15 +143,34 @@ public partial class MainWindow : Window
         _vm.SetClipboardImage = async (width, height, rgba) =>
         {
             if (Clipboard is not { } clipboard) return;
-            var bitmap = new Avalonia.Media.Imaging.WriteableBitmap(new PixelSize(width, height), new Vector(96, 96),
-                Avalonia.Platform.PixelFormat.Rgba8888, Avalonia.Platform.AlphaFormat.Unpremul);
-            using (var frame = bitmap.Lock())
-                for (var y = 0; y < height; y++)
-                    System.Runtime.InteropServices.Marshal.Copy(rgba, y * width * 4, frame.Address + y * frame.RowBytes, width * 4);
+            var bitmap = ToBitmap(width, height, rgba);
             await clipboard.SetBitmapAsync(bitmap);
             // The clipboard encodes the bitmap only when another program asks for it: it stays alive until the next image replaces it
             _clipboardBitmap?.Dispose();
             _clipboardBitmap = bitmap;
+        };
+        _vm.SetClipboardSelection = async copy =>
+        {
+            if (Clipboard is not { } clipboard) return;
+            // one item in several formats: every program takes the richest one it understands
+            var item = new DataTransferItem();
+            if (copy.Text.Length > 0) item.SetText(copy.Text);
+            var fragment = RichClipboard.HtmlFragment(copy.Parts);
+            var windows = OperatingSystem.IsWindows();
+            item.Set(DataFormat.CreateBytesPlatformFormat(windows ? RichClipboard.WindowsHtmlFormat : RichClipboard.HtmlMediaType),
+                windows ? RichClipboard.WindowsHtml(fragment) : RichClipboard.HtmlDocument(fragment));
+            item.Set(DataFormat.CreateBytesPlatformFormat(windows ? RichClipboard.WindowsRtfFormat : RichClipboard.RtfMediaType), RichClipboard.Rtf(copy.Parts));
+            if (copy.Single is { } single)
+            {
+                // one image and nothing else: also as a picture, for programs that paste only that
+                var bitmap = ToBitmap(single.Width, single.Height, single.Rgba);
+                item.SetBitmap(bitmap);
+                _clipboardBitmap?.Dispose();
+                _clipboardBitmap = bitmap;
+            }
+            var transfer = new DataTransfer();
+            transfer.Add(item);
+            await clipboard.SetDataAsync(transfer);
         };
         _vm.CommitFocusedInput = CommitFocusedInput;
         _vm.PropertyChanged += OnViewModelChanged;
@@ -158,6 +178,17 @@ public partial class MainWindow : Window
         ObserveDocument(_vm.SelectedDocument);
         ApplySidebar();
         ApplyCollapseIcon();
+    }
+
+    /// <summary>Pixels (RGBA, not premultiplied) as a bitmap for the clipboard.</summary>
+    private static Avalonia.Media.Imaging.WriteableBitmap ToBitmap(int width, int height, byte[] rgba)
+    {
+        var bitmap = new Avalonia.Media.Imaging.WriteableBitmap(new PixelSize(width, height), new Vector(96, 96),
+            Avalonia.Platform.PixelFormat.Rgba8888, Avalonia.Platform.AlphaFormat.Unpremul);
+        using var frame = bitmap.Lock();
+        for (var y = 0; y < height; y++)
+            System.Runtime.InteropServices.Marshal.Copy(rgba, y * width * 4, frame.Address + y * frame.RowBytes, width * 4);
+        return bitmap;
     }
 
     /// <summary>The panels that float over the page on the right (all 320 wide at the same place).</summary>
@@ -317,8 +348,8 @@ public partial class MainWindow : Window
             case Key.E when ctrl && _vm.HasSelection:
                 _vm.ToggleEditCommand.Execute(null);
                 break;
-            case Key.C when ctrl && _vm.SelectedDocument is { HasTextSelection: true }:
-                _vm.CopyTextCommand.Execute(null);
+            case Key.C when ctrl && _vm.SelectedDocument is { HasContentSelection: true }:
+                _vm.CopySelectionCommand.Execute(null);
                 break;
             case Key.F3 when _vm.SelectedDocument is { } doc:
                 if (!doc.IsSearchOpen) OpenSearch();

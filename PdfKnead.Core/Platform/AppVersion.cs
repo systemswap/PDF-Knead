@@ -14,7 +14,10 @@ public static class AppVersion
     /// <summary>Gets the version for the window title, e.g. “0.1.5 beta” (hyphens replaced by spaces).</summary>
     public static string Display => ForDisplay(Raw);
 
-    internal static string ForDisplay(string raw) => raw.Replace('-', ' ');
+    /// <summary>A version as the user reads it: the pre-release suffix set apart by a space („1.3.0 beta“).</summary>
+    /// <param name="raw">The version as written in files („1.3.0-beta“).</param>
+    /// <returns>The same version for the window.</returns>
+    public static string ForDisplay(string raw) => raw.Replace('-', ' ');
 
     private static string Read()
     {

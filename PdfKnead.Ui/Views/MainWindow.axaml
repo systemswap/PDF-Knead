@@ -284,7 +284,7 @@
                                     <c:RibbonToggleButton Icon="{StaticResource Icon.Cursor}" Label="{l:T 'Text markieren'}"
                                                           IsChecked="{Binding Tool, Converter={x:Static cv:EnumIs.Instance}, ConverterParameter=SelectText, Mode=OneWay}"
                                                           Command="{Binding SetToolCommand}" CommandParameter="{x:Static vm:ViewTool.SelectText}">
-                                        <ToolTip.Tip><l:T Text="Über Text ziehen markiert ihn, Doppelklick ein Wort, Dreifachklick die Zeile; daneben verschiebt Ziehen die Ansicht" /></ToolTip.Tip>
+                                        <ToolTip.Tip><l:T Text="Ziehen markiert Text und Bilder, auch über mehrere Seiten; Doppelklick ein Wort, Dreifachklick die Zeile, Strg+A alles. Die Ansicht verschieben: Mausrad, mittlere Maustaste oder „Verschieben“" /></ToolTip.Tip>
                                     </c:RibbonToggleButton>
                                     <c:RibbonToggleButton Icon="{StaticResource Icon.HandLeft}" Label="{l:T 'Verschieben'}"
                                                           IsChecked="{Binding Tool, Converter={x:Static cv:EnumIs.Instance}, ConverterParameter=Pan, Mode=OneWay}"
@@ -292,8 +292,8 @@
                                         <ToolTip.Tip><l:T Text="Ziehen verschiebt immer die Ansicht (mit der mittleren Maustaste geht das bei jedem Werkzeug)" /></ToolTip.Tip>
                                     </c:RibbonToggleButton>
                                     <c:RibbonButton Icon="{StaticResource Icon.Copy}" Label="{l:T 'Kopieren'}"
-                                                    Command="{Binding CopyTextCommand}">
-                                        <ToolTip.Tip><l:T Text="Markierten Text kopieren (Strg+C)" /></ToolTip.Tip>
+                                                    Command="{Binding CopySelectionCommand}">
+                                        <ToolTip.Tip><l:T Text="Die Auswahl kopieren: den markierten Text und die Bilder darin (Strg+C)" /></ToolTip.Tip>
                                     </c:RibbonButton>
                                 </StackPanel>
                                 <StackPanel Spacing="1">
@@ -2143,11 +2143,31 @@
                                                    Text="{l:T 'Auf diesem Rechner abgeschaltet (Einstellung der IT).'}" />
                                         <TextBlock Classes="small muted" TextWrapping="Wrap"
                                                    Text="{l:T 'Gefragt wird nur nach der Versionsdatei auf GitHub. Gesendet wird dabei nichts über Sie oder Ihre Dokumente; der Server sieht die Adresse Ihres Anschlusses, den Zeitpunkt und den Programmnamen mit Version. Updates sind signiert — ein Update ohne gültige Signatur wird nie installiert.'}" />
+                                        <!-- the installed version and, once found, the newer one — with the update right here, the same steps as the hint in the window -->
+                                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" Margin="0,4,0,0">
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Margin="0,0,12,2" Text="{l:T 'Installierte Version:'}" />
+                                            <TextBlock Grid.Row="0" Grid.Column="1" Name="InstalledVersionText" Text="{Binding InstalledVersion}" />
+                                            <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,0,12,0" Text="{l:T 'Neue Version:'}" IsVisible="{Binding Updates.HasNewVersion}" />
+                                            <TextBlock Grid.Row="1" Grid.Column="1" Name="NewVersionText" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"
+                                                       Text="{Binding Updates.NewVersion}" IsVisible="{Binding Updates.HasNewVersion}" />
+                                        </Grid>
                                         <WrapPanel>
-                                            <Button Margin="0,0,8,0" Content="{l:T 'Jetzt nach Updates suchen'}" Command="{Binding CheckForUpdatesCommand}" />
+                                            <Button Classes="soft" Margin="0,0,8,6" Content="{l:T 'Jetzt nach Updates suchen'}" Command="{Binding CheckForUpdatesCommand}" />
+                                            <Button Name="UpdateNowButton" Classes="primary" Margin="0,0,8,6" Content="{l:T 'Jetzt aktualisieren'}"
+                                                    ToolTip.Tip="{l:T 'Lädt die neue Version und prüft ihre Signatur. Danach genügt „Jetzt neu starten“.'}"
+                                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).DownloadUpdateCommand}" IsVisible="{Binding Updates.CanDownload}" />
+                                            <Button Name="UpdateRestartButton" Classes="primary" Margin="0,0,8,6" Content="{l:T 'Jetzt neu starten'}"
+                                                    ToolTip.Tip="{l:T 'Beendet PDF-Knead und startet die neue Version. Vorher alle Änderungen speichern.'}"
+                                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).RestartForUpdateCommand}" IsVisible="{Binding Updates.CanRestart}" />
+                                            <Button Name="UpdatePageButton" Classes="soft" Margin="0,0,8,6" Content="{l:T 'Download-Seite öffnen'}"
+                                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUpdatePageCommand}" IsVisible="{Binding Updates.ShowsDownloadPage}" />
                                         </WrapPanel>
+                                        <ProgressBar Minimum="0" Maximum="1" Value="{Binding Updates.Progress}" Height="4" MaxWidth="360" HorizontalAlignment="Left"
+                                                     IsVisible="{Binding Updates.State, Converter={x:Static cv:EnumIs.Instance}, ConverterParameter=Downloading}" />
                                         <TextBlock Classes="small muted" TextWrapping="Wrap" Text="{Binding Updates.Message}"
                                                    IsVisible="{Binding Updates.Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                        <TextBlock Name="UpdateNotesText" Classes="small muted" TextWrapping="Wrap" MaxHeight="160" Text="{Binding Updates.Notes}"
+                                                   IsVisible="{Binding Updates.CanDownload}" />
                                     </StackPanel>
                                 </Border>
 

@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/systemswap/PDF-Knead/releases"><img src="https://img.shields.io/badge/Download-17688c?style=for-the-badge" alt="Download"></a>
   <a href="docs/beispiel/pdf-knead-beispiel.pdf"><img src="https://img.shields.io/badge/Beispiel--PDF-37475a?style=for-the-badge" alt="Beispiel-PDF"></a>
-  <a href="#unterstuetzen"><img src="https://img.shields.io/badge/Unterstuetzen-37475a?style=for-the-badge" alt="Unterstuetzen"></a>
+  <a href="#unterstuetzen"><img src="https://img.shields.io/badge/Unterst%C3%BCtzen-37475a?style=for-the-badge" alt="Unterstützen"></a>
 </p>
 
 <p align="center"><a href="#mehr-als-ein-pdf-viewer">Funktionen</a> &nbsp;·&nbsp; <a href="#ihr-rechner-ihre-daten">Datenschutz</a> &nbsp;·&nbsp; <a href="#qualität-die-sich-überprüfen-lässt">Qualität</a> &nbsp;·&nbsp; <a href="#ein-programm-zwei-betriebssysteme">Download</a> &nbsp;·&nbsp; <a href="#unterstuetzen">Unterstützen</a>

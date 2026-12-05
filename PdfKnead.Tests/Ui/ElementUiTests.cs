@@ -1283,7 +1283,7 @@ public sealed class ElementUiTests
                 doc.Select(0, range);
                 vm.RedactTextCommand.Execute(null);
                 Assert.Equal(2, doc.ElementsOn(0).Count);
-                Assert.False(doc.HasTextSelection);
+                Assert.False(doc.HasContentSelection);
                 Assert.Equal(Tr.T("Text schwärzen"), doc.History.UndoDescription);
 
                 // 3. search and redact: name (twice), e-mail, phone, IBAN, all in one step
@@ -1568,7 +1568,7 @@ public sealed class ElementUiTests
                 var first = Assert.IsType<RedactionElement>(Assert.Single(doc.ElementsOn(0)));
                 Assert.InRange(first.Rect.Height, street.Bottom - street.Top, street.Bottom - street.Top + 2);   // line height, not 0
                 Assert.Equal(ViewTool.InsertRedaction, vm.Tool);
-                Assert.False(doc.HasTextSelection);
+                Assert.False(doc.HasContentSelection);
 
                 // 2. double-click on a word of the second line
                 Thread.Sleep(800);
@@ -2007,7 +2007,7 @@ public sealed class ElementUiTests
                     return Task.CompletedTask;
                 };
                 doc.Select(0, Assert.Single(text.Find(line)));
-                await vm.CopyTextCommand.ExecuteAsync(null);
+                await vm.CopySelectionCommand.ExecuteAsync(null);
                 Assert.NotNull(copied);
                 Assert.DoesNotContain("Musterstrasse", copied);
                 Assert.Contains("Max Mustermann,", copied);

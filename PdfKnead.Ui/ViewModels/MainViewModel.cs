@@ -385,7 +385,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Re-evaluates all commands that depend on the document (different document, permissions changed).</summary>
     private void NotifyDocumentCommands()
     {
-        foreach (var command in new IRelayCommand[] { ToggleNotesCommand, ZoomInCommand, ZoomOutCommand, FitWidthCommand, FitPageCommand, RotateLeftCommand, RotateRightCommand, SetLayoutCommand, SetToolCommand, OpenSearchCommand, CopyTextCommand, PrintCommand, CompressCommand, InsertSignatureCommand, InsertImageCommand, InsertShapeCommand, InsertCodeCommand, InsertNoteCommand, MeasureCommand, ToggleFormDesignCommand, ToggleEditCommand, InsertFormFieldCommand, ToggleTabOrderCommand, TestFormCommand, RecognizeFieldsCommand })
+        foreach (var command in new IRelayCommand[] { ToggleNotesCommand, ZoomInCommand, ZoomOutCommand, FitWidthCommand, FitPageCommand, RotateLeftCommand, RotateRightCommand, SetLayoutCommand, SetToolCommand, OpenSearchCommand, CopySelectionCommand, PrintCommand, CompressCommand, InsertSignatureCommand, InsertImageCommand, InsertShapeCommand, InsertCodeCommand, InsertNoteCommand, MeasureCommand, ToggleFormDesignCommand, ToggleEditCommand, InsertFormFieldCommand, ToggleTabOrderCommand, TestFormCommand, RecognizeFieldsCommand })
             command.NotifyCanExecuteChanged();
         NotifyPageCommands();
     }
@@ -419,8 +419,8 @@ public sealed partial class MainViewModel : ObservableObject
             case nameof(DocumentViewModel.SelectedImages):
                 MoveLayerCommand.NotifyCanExecuteChanged();
                 break;
-            case nameof(DocumentViewModel.HasTextSelection):
-                CopyTextCommand.NotifyCanExecuteChanged();
+            case nameof(DocumentViewModel.HasContentSelection):
+                CopySelectionCommand.NotifyCanExecuteChanged();
                 break;
             case nameof(DocumentViewModel.HasRestrictions) or nameof(DocumentViewModel.CanLiftRestrictions) or nameof(DocumentViewModel.IsProtected):
                 NotifyDocumentCommands();
@@ -808,6 +808,9 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Puts text on the clipboard (set by the view).</summary>
     public Func<string, Task>? SetClipboardText { get; set; }
 
+    /// <summary>Puts a selection with images on the clipboard, in every format it offers (set by the view).</summary>
+    public Func<SelectionCopy, Task>? SetClipboardSelection { get; set; }
+
     /// <summary>Puts an image on the clipboard: width, height, RGBA without premultiplied alpha (set by the view).</summary>
     public Func<int, int, byte[], Task>? SetClipboardImage { get; set; }
 
@@ -1002,21 +1005,51 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    private bool CanCopyText => SelectedDocument?.HasTextSelection == true;
+    private bool CanCopySelection => SelectedDocument?.HasContentSelection == true;
 
-    [RelayCommand(CanExecute = nameof(CanCopyText))]
-    private async Task CopyText()
+    /// <summary>
+    /// Copies what is selected in the document view: the text, and with it the images in its range — as plain text for every program,
+    /// as formatted text with the images for word processors, and a single image also as a picture.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanCopySelection))]
+    private async Task CopySelection()
     {
-        if (SelectedDocument is not { HasTextSelection: true } doc) return;
+        if (SelectedDocument is not { HasContentSelection: true } doc) return;
         if (!doc.CopyAllowed)
         {
             Message = Tr.T("Dieses Dokument erlaubt kein Kopieren von Text (Rechte der Datei) — aufheben mit Sicher → Einschränkungen entfernen.");
             return;
         }
-        // Text under redaction marks does not leave the document
-        var (text, omitted) = doc.CopyableSelectedText();
-        if (SetClipboardText is { } set) await set(text);
-        if (omitted) ShowNotice(Tr.T("Kopiert — ohne den Text unter den Schwärzungen."));
+        // a range over many pages reads each of them: say so in the meantime
+        var busy = doc.SelectionFrom is { } from && doc.SelectionTo is { } to && to.Page - from.Page >= 3;
+        try
+        {
+            if (busy) Busy = Tr.T("Kopiere die Auswahl …");
+            // text and images under redaction marks do not leave the document
+            if (await doc.CopySelectionAsync() is not { } copy) return;
+            if (copy.Text.Length == 0 && !copy.HasImages)
+            {
+                if (copy.OmittedText || copy.OmittedImages) ShowNotice(Tr.T("Nichts kopiert — die Auswahl liegt unter Schwärzungen."));
+                return;
+            }
+            if (copy.HasImages && SetClipboardSelection is { } rich) await rich(copy);
+            else if (SetClipboardText is { } set) await set(copy.Text);
+            if (copy.OmittedText || copy.OmittedImages) ShowNotice(Tr.T("Kopiert — ohne das, was unter den Schwärzungen liegt."));
+            else if (copy.Truncated) ShowNotice(Tr.T("Kopiert — für alle Bilder der Auswahl reicht die Zwischenablage nicht, die letzten fehlen."));
+            else if (copy.HasImages) ShowNotice(Tr.T("Kopiert — Text und Bilder der Auswahl."));
+        }
+        catch (OperationCanceledException)
+        {
+            // the document was closed or saved while its pages were read: nothing is copied
+        }
+        catch (Exception ex) when (Failure.Handled(ex))
+        {
+            Message = Tr.T("Kopieren fehlgeschlagen: {0}", Failure.Text(ex));
+        }
+        finally
+        {
+            if (busy) Busy = null;
+        }
     }
 
     [RelayCommand(CanExecute = nameof(HasSelection))]

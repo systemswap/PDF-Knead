@@ -598,14 +598,49 @@ public sealed partial class M7NormTests
         Assert.Equal(shown.Points, OpenTypeFont.Parse(TrueTypeSubsetter.Scrub(doubled, [a])).Outline(a).Points);
     }
 
-    /// <summary>OT 1.4.1 sentences 46–49: tables of other specifications are allowed — a table „zzzz“ stays unchanged in a subset with all tables and in the scrubbed font.</summary>
+    /// <summary>
+    /// OT 1.4.1 sentences 46–49: tables of other specifications are allowed — the reader passes a table „zzzz“ over, and it stays unchanged in a
+    /// subset with all tables. The scrubbed font leaves it out: what a table this program does not know holds of a glyph scrubbed would stay
+    /// readable (<see cref="Ot01_Scrub_LeavesOutTablesItDoesNotKnow"/>).
+    /// </summary>
     [Fact]
-    public void Ot01_UnknownTable_StaysUnchanged()
+    public void Ot01_UnknownTable_StaysInSubsetWithAllTables()
     {
         byte[] own = [9, 8, 7, 6, 5];
         var font = Ot01With(Ot01Liberation, ("zzzz", own));
+        Assert.False(OpenTypeFont.Parse(font).Outline(36).IsEmpty);
         Assert.Equal(own, Ot01Table(TrueTypeSubsetter.Subset(font, [36], keepAllTables: true), "zzzz"));
-        Assert.Equal(own, Ot01Table(TrueTypeSubsetter.Scrub(font, [36]), "zzzz"));
+    }
+
+    /// <summary>
+    /// Redaction: a scrubbed font holds only tables this program knows and has brought into line with the glyphs kept. A font carries the
+    /// outlines of all its glyphs a second time — in a table with the upper-case tag the fifth edition of the font format gives the glyph
+    /// data of fonts beyond 65 535 glyphs, with its table of locations, and in a table of a tag nobody registered. After scrubbing down to
+    /// one glyph neither table is in the file, and the bytes of the outline of a glyph scrubbed are nowhere in it; the glyph kept still
+    /// draws (docs/FEHLERGEDAECHTNIS.md, No. 1313).
+    /// </summary>
+    [Fact]
+    public void Ot01_Scrub_LeavesOutTablesItDoesNotKnow()
+    {
+        var glyf = Ot01Table(Ot01Liberation, "glyf");
+        var loca = Ot01Table(Ot01Liberation, "loca");
+        var font = Ot01With(Ot01Liberation, ("GLYF", glyf), ("LOCA", loca), ("zzzz", glyf));
+        var source = OpenTypeFont.Parse(font);
+        const int kept = 36, scrubbed = 37;
+        var secret = Ot01Glyphs(Ot01Liberation)[scrubbed];
+        Assert.True(secret.Length > 20);
+        Assert.True(font.AsSpan().IndexOf(secret) >= 0);
+
+        var cleaned = TrueTypeSubsetter.Scrub(font, [kept]);
+        var tags = Ot01Directory(cleaned).Select(d => d.Tag).ToList();
+        Assert.DoesNotContain("GLYF", tags);
+        Assert.DoesNotContain("LOCA", tags);
+        Assert.DoesNotContain("zzzz", tags);
+        Assert.True(cleaned.AsSpan().IndexOf(secret) < 0);
+        Assert.All(tags, tag => Assert.Contains(tag, new[] { "head", "hhea", "maxp", "OS/2", "name", "cmap", "post", "hmtx", "vhea", "vmtx", "VORG", "cvt ", "fpgm", "prep", "gasp", "glyf", "loca" }));
+        var parsed = OpenTypeFont.Parse(cleaned);
+        Assert.Equal(source.Outline(kept).Points, parsed.Outline(kept).Points);
+        Assert.True(parsed.Outline(scrubbed).IsEmpty);
     }
 
     /// <summary>The table tags of the OpenType table list (OT 1.6).</summary>

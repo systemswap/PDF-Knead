@@ -177,7 +177,7 @@ public sealed class CrossRoundUiTests
                     return Task.CompletedTask;
                 };
                 doc.Select(0, Assert.Single(text.Find("Max Mustermann wohnt hier")));
-                await vm.CopyTextCommand.ExecuteAsync(null);
+                await vm.CopySelectionCommand.ExecuteAsync(null);
                 Assert.NotNull(copied);
                 Assert.DoesNotContain("Mustermann", copied);
                 Assert.DoesNotContain("mann", copied);   // the partly covered „m“ is omitted too

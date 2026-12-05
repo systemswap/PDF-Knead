@@ -347,7 +347,7 @@ Local AI models for OCR and field detection require no internet access.
 A PDF application must also handle unusual, complex and damaged files. That is why automated testing, standards checks and validation with independent tools are part of development.
 
 <p align="center">
-  <img src="docs/bilder/readme/zahlen.png" width="100%" alt="Testing figures">
+  <img src="docs/bilder/readme/zahlen.en.png" width="100%" alt="Testing figures">
 </p>
 
 <details>
@@ -411,7 +411,7 @@ Build it yourself: `./publish.sh` (Linux) or `publish.ps1` (Windows) with the .N
 ## Keeping good software accessible to everyone.
 
 <p align="center">
-  <img src="docs/bilder/readme/unterstuetzen.png" width="100%" alt="Support the project">
+  <img src="docs/bilder/readme/unterstuetzen.en.png" width="100%" alt="Support the project">
 </p>
 
 > There is no corporation behind PDF-Knead, just a person investing their own time and money in this project. I want PDF-Knead to remain free for everyone – without advertising or trading in your data.

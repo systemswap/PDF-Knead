@@ -233,32 +233,6 @@ public sealed partial class DocumentViewModel
 
     [ObservableProperty] public partial ViewTool Tool { get; set; } = ViewTool.SelectText;
 
-    /// <summary>Page of the text selection; -1 = none.</summary>
-    public int SelectionPage { get; private set; } = -1;
-
-    public TextRange Selection { get; private set; }
-
-    public bool HasTextSelection => SelectionPage >= 0 && !Selection.IsEmpty;
-
-    /// <summary>Sets the text selection.</summary>
-    /// <param name="page">Page index; -1 = no selection.</param>
-    /// <param name="range">Range in the page text.</param>
-    public void Select(int page, TextRange range)
-    {
-        if (page == SelectionPage && range == Selection) return;
-        var had = HasTextSelection;
-        SelectionPage = page;
-        Selection = range;
-        if (had != HasTextSelection) OnPropertyChanged(nameof(HasTextSelection));
-        HighlightsChanged?.Invoke();
-    }
-
-    /// <summary>Clears the text selection.</summary>
-    public void ClearSelection() => Select(-1, default);
-
-    /// <summary>The selected text (for copying).</summary>
-    public string SelectedText => HasTextSelection && TryGetText(SelectionPage) is { } text ? text.GetText(Selection) : "";
-
     /// <summary>Whether the document permits copying text (permissions of a protected file; the owner may do everything).</summary>
     public bool CopyAllowed => HasAllRights || Document.Security!.Permissions.HasFlag(PdfPermissions.Copy);
 

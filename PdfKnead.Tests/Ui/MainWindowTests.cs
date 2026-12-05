@@ -358,7 +358,7 @@ public sealed class MainWindowTests
                 Shoot(window, "12-auswahl");
 
                 // copy with Ctrl+C
-                Assert.True(vm.CopyTextCommand.CanExecute(null));
+                Assert.True(vm.CopySelectionCommand.CanExecute(null));
                 window.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
                 WaitUntil(window, () => copied is not null);
                 Assert.Equal("Seite 1", copied);
@@ -367,10 +367,10 @@ public sealed class MainWindowTests
                 var beside = view.TranslatePoint(view.PagePointToView(0, 450, 700), window)!.Value;
                 window.MouseDown(beside, MouseButton.Left);
                 window.MouseUp(beside, MouseButton.Left);
-                Assert.False(doc.HasTextSelection);
+                Assert.False(doc.HasContentSelection);
                 view.Focus();
                 window.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
-                WaitUntil(window, () => doc.HasTextSelection);
+                WaitUntil(window, () => doc.HasContentSelection);
                 Assert.Contains("Seite 1", doc.SelectedText);
 
                 // pan tool: dragging over text does not select
@@ -379,7 +379,7 @@ public sealed class MainWindowTests
                 window.MouseDown(from, MouseButton.Left);
                 window.MouseMove(to);
                 window.MouseUp(to, MouseButton.Left);
-                Assert.False(doc.HasTextSelection);
+                Assert.False(doc.HasContentSelection);
             }
             finally
             {

@@ -157,6 +157,11 @@ public sealed record ImageInfo
     public bool LikelyScan => !FromElement && CoversPage && (Bilevel || TypicalScanResolution || HiddenTextGlyphs >= 10);
 }
 
+/// <summary>An image of a page with its place.</summary>
+/// <param name="Item">Index of the entry in the display list of the page.</param>
+/// <param name="Corners">The four corners of the image in page space, in the order of the unit square (0,0), (1,0), (1,1), (0,1).</param>
+public readonly record struct ImagePlace(int Item, (double X, double Y)[] Corners);
+
 /// <summary>One row of the display: label and value, already translated.</summary>
 /// <param name="Label">The label.</param>
 /// <param name="Value">The value.</param>
@@ -219,6 +224,30 @@ public static class ImageInspector
             found.Add(index);
         }
         found.Sort((a, b) => b.CompareTo(a));   // drawn later = further up
+        return found;
+    }
+
+    /// <summary>
+    /// Every image of a page with where it lies, in drawing order: the entries of the display list that draw an image which can be
+    /// seen — one without area (its matrix cannot be inverted) or cut away entirely by its clip is left out. For the selection in
+    /// the document view, which takes the images in its range along.
+    /// </summary>
+    /// <param name="list">The display list of the page.</param>
+    /// <returns>The images; empty if the page has none.</returns>
+    public static List<ImagePlace> Places(DisplayList list)
+    {
+        var items = list.Items.Span;
+        var found = new List<ImagePlace>();
+        for (var i = 0; i < items.Length; i++)
+        {
+            var item = items[i];
+            if (item.Kind != DisplayItemKind.Image) continue;
+            var matrix = list.Matrices[item.Matrix];
+            if (!matrix.IsInvertible) continue;
+            if (item.Clip != 0 && list.Clips[item.Clip].Bounds is var clip
+                && (clip.Right <= item.Left || clip.Left >= item.Right || clip.Bottom <= item.Top || clip.Top >= item.Bottom)) continue;
+            found.Add(new ImagePlace(i, [matrix.Transform(0, 0), matrix.Transform(1, 0), matrix.Transform(1, 1), matrix.Transform(0, 1)]));
+        }
         return found;
     }
 

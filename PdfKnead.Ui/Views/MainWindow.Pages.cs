@@ -21,6 +21,7 @@ public partial class MainWindow
 
     private DocumentViewModel? _observedDoc;
     private bool _syncingSelection;
+    private bool _userSelecting;   // the list is handling a press or a key: what it changes now comes from the user
 
     // Dragging in the sidebar
     private Point? _pressAt;
@@ -39,6 +40,10 @@ public partial class MainWindow
         PageList.AddHandler(PointerReleasedEvent, OnPageReleased, RoutingStrategies.Tunnel);
         PageList.AddHandler(PointerCaptureLostEvent, (_, _) => EndDrag(apply: false));
         PageList.SelectionChanged += OnPageSelectionChanged;
+        // what the list changes while it handles a press or a key comes from the user (OnPageSelectionChanged)
+        PageList.AddHandler(PointerPressedEvent, (_, _) => _userSelecting = false, RoutingStrategies.Bubble, handledEventsToo: true);
+        PageList.AddHandler(KeyDownEvent, (_, _) => _userSelecting = true, RoutingStrategies.Tunnel);
+        PageList.AddHandler(KeyDownEvent, (_, _) => _userSelecting = false, RoutingStrategies.Bubble, handledEventsToo: true);
         PageList.KeyDown += OnPageListKeyDown;
     }
 
@@ -311,10 +316,33 @@ public partial class MainWindow
         }, DispatcherPriority.Background);
     }
 
-    /// <summary>Click on a single page: jump there.</summary>
+    /// <summary>
+    /// The selection of the list changed; a click on a single page jumps there. The selection lives in the pages
+    /// (<see cref="PageViewModel.IsSelected"/>) and reaches them through the binding of their entry — but the list is virtualized,
+    /// and a page scrolled out of sight has no entry: deselected by a click elsewhere, it kept its mark. With that stale mark two
+    /// pages counted as selected, so the click did not jump (only a second one did, through the path for a click into a multiple
+    /// selection), and the page commands would have taken the stale page along (docs/FEHLERGEDAECHTNIS.md, No. 1315). So what
+    /// the user changes with the mouse or the keyboard in the list is set in the pages here, with or without an entry. A change the
+    /// list reports for another reason — pages moved or the list built anew drop out of its selection for a moment — is not: there
+    /// the marks of the pages are the truth and select the entries again.
+    /// </summary>
     private void OnPageSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_syncingSelection || _observedDoc is not { } doc || _dragging) return;
+        if (_syncingSelection || _observedDoc is not { } doc) return;
+        if (_userSelecting)
+        {
+            _syncingSelection = true;
+            try
+            {
+                foreach (var removed in e.RemovedItems.OfType<PageViewModel>()) removed.IsSelected = false;
+                foreach (var selected in e.AddedItems.OfType<PageViewModel>()) selected.IsSelected = true;
+            }
+            finally
+            {
+                _syncingSelection = false;
+            }
+        }
+        if (_dragging) return;
         if (e.AddedItems is [PageViewModel added] && doc.Pages.Count(p => p.IsSelected) == 1)
             doc.CurrentPage = added;
     }
@@ -338,6 +366,7 @@ public partial class MainWindow
     {
         _pressAt = null;
         _keepSelectionOnPress = false;
+        _userSelecting = true;   // until the press has been handled (handler above)
         if (!e.GetCurrentPoint(PageList).Properties.IsLeftButtonPressed || _observedDoc is not { } doc) return;
         if (PageAt(e) is not { } page) return;
         _pressAt = e.GetPosition(PageList);

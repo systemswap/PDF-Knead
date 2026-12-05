@@ -1106,6 +1106,57 @@ public sealed class PageText
         return t > 0.5 ? _firstChar[best] + g.Text.Length : _firstChar[best];
     }
 
+    /// <summary>
+    /// Caret position for an end of a selection set at a point. On a line of text it is the position at the nearest character
+    /// (<see cref="CaretAt"/>). Beside the text the nearest character may lie in the middle of a line the pointer never touched, and
+    /// the selection would take half of that line along: there the caret is the start of the nearest line where the point lies
+    /// before it — above it, seen along the line — and its end where the point lies after it. A drag across free space or an image
+    /// then holds whole lines only, or none.
+    /// </summary>
+    /// <param name="x">x in page space.</param>
+    /// <param name="y">y in page space.</param>
+    /// <returns>The caret position; -1 without text.</returns>
+    public int CaretForSelection(double x, double y)
+    {
+        var best = -1;
+        var bestLine = -1;
+        var bestDistance = double.MaxValue;
+        for (var l = 0; l < _lines.Length; l++)
+        {
+            var line = _lines[l];
+            if (DistanceToRect(line.Bounds, x, y) > bestDistance) continue;
+            for (var i = line.FirstGlyph; i <= line.LastGlyph; i++)
+            {
+                if (_firstChar[i] < 0) continue;
+                var d = DistanceToQuad(Quad(_glyphs[i]), x, y);
+                if (d < bestDistance) (bestDistance, best, bestLine) = (d, i, l);
+            }
+        }
+        if (best < 0) return -1;
+        // across the line: the normal points to the top of the glyphs (the side the text before this line lies on)
+        var glyph = _glyphs[best];
+        var geo = Geometry(glyph);
+        double nx = -geo.DirY, ny = geo.DirX;
+        double low = double.MaxValue, high = double.MinValue;
+        foreach (var (cx, cy) in new[] { (glyph.X0, glyph.Y0), (glyph.X1, glyph.Y1), (glyph.X2, glyph.Y2), (glyph.X3, glyph.Y3) })
+        {
+            var across = (cx - geo.StartX) * nx + (cy - geo.StartY) * ny;
+            low = Math.Min(low, across);
+            high = Math.Max(high, across);
+        }
+        var at = (x - geo.StartX) * nx + (y - geo.StartY) * ny;
+        var slack = (high - low) / 2;   // half a line above or below still counts as on the line
+        if (at >= low - slack && at <= high + slack) return CaretAt(x, y);
+        int start = int.MaxValue, end = -1;
+        for (var i = _lines[bestLine].FirstGlyph; i <= _lines[bestLine].LastGlyph; i++)
+        {
+            if (_firstChar[i] < 0) continue;
+            start = Math.Min(start, _firstChar[i]);
+            end = Math.Max(end, _firstChar[i] + _glyphs[i].Text.Length);
+        }
+        return at > high ? start : end;
+    }
+
     /// <summary>Word at a caret position (double click): everything up to the next white space.</summary>
     /// <param name="caret">The caret position.</param>
     /// <returns>The word; empty on white space or without text.</returns>

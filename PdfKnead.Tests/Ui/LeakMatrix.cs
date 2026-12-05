@@ -278,7 +278,7 @@ public sealed class LeakMatrix
                 copied = value;
                 return Task.CompletedTask;
             };
-            await vm.CopyTextCommand.ExecuteAsync(null);
+            await vm.CopySelectionCommand.ExecuteAsync(null);
             return copied ?? "";
         });
     }
