@@ -28,12 +28,15 @@ public enum OptionalContentUse
 /// </summary>
 public sealed class OptionalContent
 {
+    /// <summary>The most entries of /OCGs (the layers of the document) that are taken; layers beyond it are left out.</summary>
+    private const int MaxLayerGroupsHere = 10_000;
+
     private readonly HashSet<PdfDictionary> _on = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<PdfDictionary> _off = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>
-    /// The layers that count: the entries of /OCProperties /OCGs with /Type /OCG (8.11.2.1, 8.11.3.2). Before, every dictionary that was not
-    /// a membership dictionary counted as a layer, and /BaseState /OFF or an /OFF list hid content that every 2.0 reader shows — removing
+    /// The layers that count: the entries of /OCProperties /OCGs with /Type /OCG (ISO 32000-2, 8.11.2.1, 8.11.3.2). Before, every dictionary that
+    /// was not a membership dictionary counted as a layer, and /BaseState /OFF or an /OFF list hid content that every 2.0 reader shows — removing
     /// hidden content took it along (No. 1132).
     /// </summary>
     private readonly HashSet<PdfDictionary> _listed = new(ReferenceEqualityComparer.Instance);
@@ -42,7 +45,7 @@ public sealed class OptionalContent
     internal const int MaxListed = 100_000;
     private readonly bool _baseOff;
 
-    /// <summary>The intents of the configuration (8.11.2.3): null for all (/All); empty: no layer counts, everything is visible.</summary>
+    /// <summary>The intents of the configuration (ISO 32000-2, 8.11.2.3): null for all (/All); empty: no layer counts, everything is visible.</summary>
     private readonly HashSet<string>? _intents = ["View"];
 
     /// <summary>For <see cref="NeverShown"/>: the print state; hidden counts only what is hidden in it as well.</summary>
@@ -70,7 +73,7 @@ public sealed class OptionalContent
         };
         if (config.GetArray(PdfName.Get("AS")) is not { } usages) return;
         // the current states are those shown — PDF-Knead changes no layer by hand or by action, so they are /D with the /View dictionaries;
-        // printing and exporting apply their own dictionaries over them (8.11.4.5 sentences 21 and 23). Before, they started from /D alone,
+        // printing and exporting apply their own dictionaries over them (ISO 32000-2, 8.11.4.5 sentences 21 and 23). Before, they started from /D alone,
         // and a layer the screen turned off was printed (No. 1132)
         ApplyUsages(usages, OptionalContentUse.View, language, _forced);
         if (use == OptionalContentUse.View) return;
@@ -80,11 +83,11 @@ public sealed class OptionalContent
     }
 
     /// <summary>
-    /// The usage application dictionaries of /AS whose /Event is the use at hand (8.11.4.4, 8.11.4.5): for each of their layers, the entries
-    /// of its usage dictionary named by /Category give a recommendation; ON only if every one is ON, also across several dictionaries.
+    /// The usage application dictionaries of /AS whose /Event is the use at hand (ISO 32000-2, 8.11.4.4, 8.11.4.5): for each of their layers, the
+    /// entries of its usage dictionary named by /Category give a recommendation; ON only if every one is ON, also across several dictionaries.
     /// /View, /Print, /Export give their state (a missing one leaves the layer as it is); /Language compares with the language of the program.
     /// /Zoom (the drawn page is the same at every magnification) and /User (the reader is not known) give none — the layer stays as the
-    /// configuration has it. Only listed layers are set; the recommendations go into <paramref name="forced"/>.
+    /// configuration has it (S-A A84). Only listed layers are set; the recommendations go into <paramref name="forced"/>.
     /// </summary>
     private void ApplyUsages(PdfArray usages, OptionalContentUse use, string language, Dictionary<PdfDictionary, bool> forced)
     {
@@ -92,7 +95,7 @@ public sealed class OptionalContent
         // every layer and category of every dictionary counted together: 1 000 dictionaries × 10 000 layers × 100 categories were 10^9 steps,
         // at every page, mask and pattern cell (docs/FEHLERGEDAECHTNIS.md, No. 1122)
         var work = 0L;
-        for (var i = 0; i < usages.Count && i < 1000 && work < MaxUsageWork; i++)
+        for (var i = 0; i < usages.Count && i < PdfLimits.MaxUsageApplications && work < MaxUsageWork; i++)
         {
             if (usages.Get(i) is not PdfDictionary usage || usage.GetName(PdfName.Get("Event"))?.Value != eventName) continue;
             HashSet<string> categories = usage.Get(PdfName.Get("Category")) switch
@@ -142,7 +145,7 @@ public sealed class OptionalContent
         };
 
     /// <summary>
-    /// /Language (8.11.4.4): the layers whose language matches that of the program exactly are ON; without an exact match, those whose
+    /// /Language (ISO 32000-2, 8.11.4.4): the layers whose language matches that of the program exactly are ON; without an exact match, those whose
     /// language matches without the region and whose /Preferred is ON; all others OFF. Null without a language of the program.
     /// </summary>
     private static Dictionary<PdfDictionary, bool>? LanguageRecommendations(List<PdfDictionary> groups, string language)
@@ -184,7 +187,7 @@ public sealed class OptionalContent
         new(doc.Catalog?.GetDictionary(PdfName.Get("OCProperties")), use, language ?? ProgramLanguage());
 
     /// <summary>
-    /// The language of the program for /Language (8.11.4.4): the one chosen in PDF-Knead (<see cref="Tr.Current"/>), not the system's —
+    /// The language of the program for /Language (ISO 32000-2, 8.11.4.4): the one chosen in PDF-Knead (<see cref="Tr.Current"/>), not the system's —
     /// before, the system's language decided, and a German system showed the German layers to an English user (No. 1132).
     /// </summary>
     /// <returns>A language with region, see <see cref="ProgramLanguage(string, CultureInfo)"/>.</returns>
@@ -239,7 +242,7 @@ public sealed class OptionalContent
         var print = For(doc, print: true);
         var off = new PdfArray();
         var all = new PdfArray();
-        for (var i = 0; i < groups.Count && i < 10_000; i++)
+        for (var i = 0; i < groups.Count && i < MaxLayerGroupsHere; i++)
         {
             all.Add(groups[i]);
             if (groups.Get(i) is PdfDictionary group && print.GroupState(group) == false) off.Add(groups[i]);
@@ -273,7 +276,8 @@ public sealed class OptionalContent
         return visible == false && (_alsoPrint is null || _alsoPrint.IsHidden(dict, resources));
     }
 
-    /// <summary>Whether a layer counts for visibility: one of its intents (default /View) is among those of the configuration (8.11.2.3).</summary>
+    /// <summary>Whether a layer counts for visibility: one of its intents (default /View) is among those of the configuration
+    /// (ISO 32000-2, 8.11.2.3).</summary>
     private bool Counts(PdfDictionary ocg)
     {
         if (_intents is null) return true;
@@ -293,12 +297,12 @@ public sealed class OptionalContent
     /// <summary>Whether a layer is on as the configuration and /AS set it (for merging: an inserted layer keeps its state).</summary>
     internal bool IsOn(PdfDictionary ocg) => GroupOn(ocg);
 
-    /// <summary>Whether a dictionary is a layer that counts: listed in /OCProperties /OCGs, with /Type /OCG (8.11.3.2).</summary>
+    /// <summary>Whether a dictionary is a layer that counts: listed in /OCProperties /OCGs, with /Type /OCG (ISO 32000-2, 8.11.3.2).</summary>
     internal bool IsListed(PdfDictionary ocg) => _listed.Contains(ocg);
 
     /// <summary>
-    /// The state of a layer for visibility; null if it has no effect: it is not a listed layer (8.11.3.2), or its intent is not one of the
-    /// configuration's (8.11.2.3).
+    /// The state of a layer for visibility; null if it has no effect: it is not a listed layer (ISO 32000-2, 8.11.3.2), or its intent is not one of
+    /// the configuration's (8.11.2.3).
     /// </summary>
     private bool? GroupState(PdfDictionary ocg) => _listed.Contains(ocg) && Counts(ocg) ? GroupOn(ocg) : null;
 
@@ -317,7 +321,7 @@ public sealed class OptionalContent
 
     private bool? MembershipVisibleCore(PdfDictionary ocmd)
     {
-        // a visibility expression takes precedence over /OCGs and /P (Table 97); an invalid, cyclic or too deep one falls back to them
+        // a visibility expression takes precedence over /OCGs and /P (ISO 32000-2, Table 97); an invalid, cyclic or too deep one falls back to them
         // (docs/ABLAUFPLAN.md, 7.1; docs/FEHLERGEDAECHTNIS.md, No. 561)
         if (ocmd.Get(PdfName.Get("VE")) is PdfArray expression)
         {
@@ -331,11 +335,11 @@ public sealed class OptionalContent
                 groups.Add(single);
                 break;
             case PdfArray array:
-                for (var i = 0; i < array.Count && i < 10_000; i++)
+                for (var i = 0; i < array.Count && i < PdfLimits.MaxMembershipLayers; i++)
                     if (array.Get(i) is PdfDictionary d) groups.Add(d);
                 break;
         }
-        // layers without effect (8.11.2.3) count as if they were not listed; none left: no effect
+        // layers without effect (ISO 32000-2, 8.11.2.3) count as if they were not listed; none left: no effect
         var states = groups.Select(GroupState).OfType<bool>().ToList();
         if (states.Count == 0) return null;
         return ocmd.GetName(PdfName.Get("P"))?.Value switch
@@ -355,8 +359,8 @@ public sealed class OptionalContent
     /// <summary>
     /// A visibility expression: [/And op …], [/Or op …] (at least one operand), [/Not op] (exactly one); an operand is a layer or a nested
     /// expression. Invalid if it is malformed, cyclic, deeper than 32 or larger than 1 000 nodes. A membership dictionary as an operand is not
-    /// a layer (8.11.2.2): the expression is invalid — before, it counted as a layer that is on, and a public test file hid a frame that every
-    /// reader shows (docs/FEHLERGEDAECHTNIS.md, No. 600). Operands without effect (a layer whose intent does not count, 8.11.2.3) are left
+    /// a layer (ISO 32000-2, 8.11.2.2): the expression is invalid — before, it counted as a layer that is on, and a public test file hid a frame that
+    /// every reader shows (docs/FEHLERGEDAECHTNIS.md, No. 600). Operands without effect (a layer whose intent does not count, 8.11.2.3) are left
     /// out; an expression with none left has no effect itself.
     /// </summary>
     private Expression Evaluate(PdfArray expression, int depth, ref int budget, HashSet<PdfArray> open)

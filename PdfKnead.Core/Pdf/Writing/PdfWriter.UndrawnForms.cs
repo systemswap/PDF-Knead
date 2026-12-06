@@ -65,7 +65,7 @@ public static partial class PdfWriter
             }
             // forms named only in the resources of forms: walked like the resources of the pages (bounded as there)
             var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
-            while (pending.TryPop(out var next) && seen.Count < 10_000)
+            while (pending.TryPop(out var next) && seen.Count < PdfLimits.MaxResourceDictionaries)
             {
                 if (!seen.Add(next.Resources) || next.Resources.GetDictionary(XObject) is not { } xobjects) continue;
                 foreach (var (name, _) in xobjects.Entries.Take(10_000).ToList())

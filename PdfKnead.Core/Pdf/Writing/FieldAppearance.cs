@@ -8,11 +8,13 @@ namespace PdfKnead.Core.Pdf.Writing;
 /// <summary>
 /// Appearance for form fields that bring none (or an outdated one); otherwise their value would silently disappear
 /// when flattening. Text fields and choice fields with a value are set like a text element (font, size and colour
-/// from /DA, alignment from /Q, multiline from /Ff). 12.7.4.3, 12.7.5.
+/// from /DA, alignment from /Q, multiline from /Ff). ISO 32000-2, 12.7.4.3, 12.7.5.
 /// </summary>
 internal static class FieldAppearance
 {
-    private static readonly PdfName Parent = PdfName.Get("Parent");
+    /// <summary>The most operators a single pass through a content stream reads; operators beyond it are not read.</summary>
+    private const int MaxContentOperators = 100_000;
+
     private static readonly PdfName FT = PdfName.Get("FT");
     private static readonly PdfName V = PdfName.Get("V");
     private static readonly PdfName DA = PdfName.Get("DA");
@@ -74,13 +76,14 @@ internal static class FieldAppearance
                 ? ElementAppearance.For(new ForeignAnnotation { Rect = text.Rect, Document = doc, Original = annot, OriginalRect = text.Rect, Kind = "Widget", Value = field.StoredValue })
                 : ElementAppearance.For(text);
         if (subtype == "FreeText") appearance = FreeTextBox(annot, appearance, text.Color);
-        // an updated appearance holds what stays of the old one: drawn instead of it (12.7.4.3, sentences 46–47; docs/FEHLERGEDAECHTNIS.md, No. 815)
+        // an updated appearance holds what stays of the old one: drawn instead of it (ISO 32000-2, 12.7.4.3, sentences 46–47;
+        // docs/FEHLERGEDAECHTNIS.md, No. 815)
         return (appearance, over && !appearance.UpdatesAppearance);
     }
 
     /// <summary>
-    /// The appearance of a field without one that the display and a PDF 2.0 or PDF/A copy draw as readers do (12.5.5, 12.5.6.19 Table 192,
-    /// 12.7.5.2): a text or choice field without a value whose /MK asks for a border or a background (/BC, /BG) gets that frame (test file
+    /// The appearance of a field without one that the display and a PDF 2.0 or PDF/A copy draw as readers do (ISO 32000-2, 12.5.5, 12.5.6.19
+    /// Table 192, 12.7.5.2): a text or choice field without a value whose /MK asks for a border or a background (/BC, /BG) gets that frame (test file
     /// issue12750; docs/FEHLERGEDAECHTNIS.md, No. 888); a check box or radio button its frame and, in its on state, its symbol (/MK /CA, else
     /// the check mark; checkbox_no_appearance); a push button its caption (/MK /CA) and frame (resetform_parent; No. 889). Before, these
     /// copies got an empty appearance and the display drew nothing. Null otherwise.
@@ -188,7 +191,7 @@ internal static class FieldAppearance
 
     /// <summary>
     /// The box readers draw around free text without an appearance of its own: the background from /C (as the three reference readers and
-    /// common editors use it for free text), the border from /BS /W, else /Border (12.5.4, Table 166: default width 1; 0: none), dashed with
+    /// common editors use it for free text), the border from /BS /W, else /Border (ISO 32000-2, 12.5.4, Table 166: default width 1; 0: none), dashed with
     /// /BS /S /D or the dash array of /Border, in the colour of the text, around the inner rectangle /RD (Table 177). Before, only the text was
     /// drawn, in the display and in a PDF 2.0 copy (test file annotation_freetext; docs/FEHLERGEDAECHTNIS.md, No. 892).
     /// </summary>
@@ -215,7 +218,7 @@ internal static class FieldAppearance
 
     /// <summary>
     /// Free text annotation without an appearance (test file bug1865341): /Contents with font, size and colour from /DA,
-    /// alignment from /Q, multiline, as common PDF editors set it when opening. Null without text.
+    /// alignment from /Q, multiline, as common PDF editors set it when opening (S-A A54). Null without text.
     /// </summary>
     public static TextElement? FreeText(PdfDictionary annot)
     {
@@ -241,7 +244,7 @@ internal static class FieldAppearance
         try
         {
             var parser = new Content.ContentParser(doc.GetStreamData(stream));
-            for (var n = 0; n < 100_000 && parser.Next() is { } op; n++)
+            for (var n = 0; n < MaxContentOperators && parser.Next() is { } op; n++)
                 if (op is "Tj" or "TJ" or "'" or "\"" or "Do") return true;
             return false;
         }
@@ -289,17 +292,8 @@ internal static class FieldAppearance
         };
     }
 
-    /// <summary>Field attribute, also inherited from the parent field (12.7.4.1); depth limited against cycles.</summary>
-    private static PdfObject? Inherited(PdfDictionary field, PdfName key)
-    {
-        var current = field;
-        for (var depth = 0; depth < 32 && current is not null; depth++)
-        {
-            if (current.Get(key) is not PdfNull and var value) return value;
-            current = current.GetDictionary(Parent);
-        }
-        return null;
-    }
+    /// <summary>Field attribute, also inherited from the parent field (ISO 32000-2, 12.7.4.1).</summary>
+    private static PdfObject? Inherited(PdfDictionary field, PdfName key) => ParentChain.Value(field, key);
 
     private static string? AsName(this PdfObject obj) => (obj as PdfName)?.Value;
 

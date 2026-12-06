@@ -8,6 +8,9 @@ namespace PdfKnead.Core.Pdf.Document;
 /// </summary>
 public static class ReachableObjects
 {
+    /// <summary>The deepest nesting of dictionaries and arrays that a general walk through objects follows.</summary>
+    private const int MaxObjectDepth = 32;
+
     /// <summary>At most this many objects are visited.</summary>
     public const int MaxObjects = 200_000;
 
@@ -29,7 +32,7 @@ public static class ReachableObjects
 
         void Walk(PdfDocument doc, PdfObject obj, int depth)
         {
-            if (depth > 32) return;
+            if (depth > MaxObjectDepth) return;
             switch (obj)
             {
                 case PdfReference r:
@@ -54,7 +57,7 @@ public static class ReachableObjects
                     Entries(doc, dict, depth);
                     return;
                 case PdfArray array:
-                    for (var i = 0; i < array.Count && i < 100_000; i++) Walk(doc, array[i], depth + 1);
+                    for (var i = 0; i < array.Count && i < PdfLimits.MaxArrayItems; i++) Walk(doc, array[i], depth + 1);
                     return;
             }
         }

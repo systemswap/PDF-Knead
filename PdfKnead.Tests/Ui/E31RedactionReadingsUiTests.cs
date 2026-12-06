@@ -9,7 +9,7 @@ namespace PdfKnead.Tests.Ui;
 
 /// <summary>
 /// M7, package E31 (docs/FEHLERGEDAECHTNIS.md, No. 1235): „Suchen und schwärzen“ and „Jetzt schwärzen?“ on a page with a CID TrueType font that
-/// is not embedded and has no /ToUnicode, drawn through the glyph order of Arial (A210): a reference reader shows its CIDs as Unicode, so the
+/// is not embedded and has no /ToUnicode, drawn through the glyph order of Arial (S-A A210): a reference reader shows its CIDs as Unicode, so the
 /// words, the patterns and the other places of what was redacted count in that reading as well.
 /// </summary>
 [Collection(nameof(UiCollection))]
@@ -90,7 +90,7 @@ public sealed class E31RedactionReadingsUiTests
     /// reading, as „ABCD“ with the note „zweite Lesart der Schrift“ and „ABCD“ in its context (not as „^_`a“, the text of the glyphs drawn), the same
     /// word in Helvetica and „^_`a“ searched for as they read, without the note; the e-mail address drawn as glyph numbers as the address. The
     /// range stays the one of the text, so the bar covers the same glyphs. „Jetzt schwärzen?“ counts the Arial place as the whole redacted piece
-    /// after the Helvetica word was marked (before: „^_`a“, only a word of it). And where the CIDs select no glyph (A258), „^_“ searched for is
+    /// after the Helvetica word was marked (before: „^_`a“, only a word of it). And where the CIDs select no glyph (S-A A258), „^_“ searched for is
     /// shown as „^_“ with the note, „AB“ as „AB“ without it. Before, „Gefunden“ showed „^_`a“ and „AB“ for every hit there.
     /// </summary>
     [Fact]

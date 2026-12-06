@@ -25,7 +25,7 @@ public enum FieldFormatKind
 /// <summary>
 /// Format of a text field, taken from the standard form-script calls in its format script (/AA /F), e.g.
 /// <c>AFDate_FormatEx("dd.mm.yyyy")</c> or <c>AFNumber_Format(2, 2, 0, 0, " €", false)</c>. The script is never executed:
-/// only this one known call is read as text and reproduced here (as other readers without scripting do as well).
+/// only this one known call is read as text and reproduced here (as other readers without scripting do as well; S-A A56).
 /// </summary>
 /// <param name="Kind">Kind of format.</param>
 /// <param name="Decimals">Number of decimal places (0 … 10).</param>

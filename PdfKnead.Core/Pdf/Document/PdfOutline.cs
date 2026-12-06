@@ -47,9 +47,6 @@ public static class PdfOutline
 {
     private const int MaxItems = 100_000;
 
-    /// <summary>Maximum number of name tree nodes visited (protection against crafted trees).</summary>
-    private const int MaxNameTreeNodes = 200_000;
-
     /// <summary>Reads the outline of a document.</summary>
     /// <param name="doc">The document.</param>
     /// <returns>The top-level items; empty if the document has no outline or it cannot be read.</returns>
@@ -79,7 +76,7 @@ public static class PdfOutline
         Lazy<Dictionary<string, PdfObject>> names, HashSet<PdfDictionary> visited, ref int count, int depth)
     {
         var result = new List<OutlineItem>();
-        if (depth > 32) return result;
+        if (depth > PdfLimits.MaxOutlineDepth) return result;
         for (var node = parent.GetDictionary(PdfName.First); node is not null && count < MaxItems; node = node.GetDictionary(PdfName.Get("Next")))
         {
             if (!visited.Add(node)) break;   // loop
@@ -113,8 +110,8 @@ public static class PdfOutline
     }
 
     /// <summary>
-    /// The target of a link or bookmark with its view: a GoTo action first (its structure destination /SD before /D, 12.6.4.2), then /Dest
-    /// (an action wins over /Dest, 12.5.6.5); null if there is none or it cannot be resolved (docs/FEHLERGEDAECHTNIS.md, No. 563).
+    /// The target of a link or bookmark with its view: a GoTo action first (its structure destination /SD before /D, ISO 32000-2, 12.6.4.2),
+    /// then /Dest (an action wins over /Dest, 12.5.6.5); null if there is none or it cannot be resolved (docs/FEHLERGEDAECHTNIS.md, No. 563).
     /// </summary>
     /// <param name="doc">The document.</param>
     /// <param name="dest">The /Dest entry (or null).</param>
@@ -150,7 +147,7 @@ public static class PdfOutline
         return page is { } p ? View(p, array) : null;
     }
 
-    /// <summary>The view of a destination array (its first element, the page, already resolved): kind and values (Table 149).</summary>
+    /// <summary>The view of a destination array (its first element, the page, already resolved): kind and values (ISO 32000-2, Table 149).</summary>
     private static PdfDestination View(int page, PdfArray array)
     {
         double? At(int i)
@@ -179,13 +176,13 @@ public static class PdfOutline
         dict.GetName(PdfName.Type)?.Value is null or "StructElem" && dict.ContainsKey(PdfName.Get("S"));
 
     /// <summary>
-    /// The page of a structure element (12.3.2.3): its kids in order, the first piece of content decides — a marked-content id on the /Pg of
-    /// its element, a marked-content or object reference with its own /Pg (or that of the element), a structure element recursively; null if
-    /// there is none (then the first page). Depth and cycles are bounded.
+    /// The page of a structure element (ISO 32000-2, 12.3.2.3): its kids in order, the first piece of content decides — a marked-content id on
+    /// the /Pg of its element, a marked-content or object reference with its own /Pg (or that of the element), a structure element recursively;
+    /// null if there is none (then the first page). Depth and cycles are bounded.
     /// </summary>
     private static int? StructPage(PdfDictionary element, Dictionary<PdfObjectId, int> pages, int depth, HashSet<PdfDictionary> seen)
     {
-        if (depth > 64 || !seen.Add(element)) return null;
+        if (depth > PdfLimits.MaxStructureDepth || !seen.Add(element)) return null;
         int? PageOf(PdfDictionary holder) =>
             (holder.GetRaw(PdfName.Get("Pg")) ?? element.GetRaw(PdfName.Get("Pg"))) is PdfReference r && pages.TryGetValue(r.Id, out var i) ? i : null;
         var kids = element.Get(PdfName.Get("K")) switch
@@ -222,7 +219,7 @@ public static class PdfOutline
     private static int? ResolveDestination(PdfDocument doc, PdfObject dest, Dictionary<PdfObjectId, int> pages, int depth,
         Lazy<Dictionary<string, PdfObject>>? names)
     {
-        if (depth > 4) return null;
+        if (depth > PdfLimits.MaxDestinationChain) return null;
         switch (dest)
         {
             case PdfArray { Count: > 0 } array:
@@ -253,7 +250,7 @@ public static class PdfOutline
     /// <returns>The explicit destination array, or null if there is none.</returns>
     public static PdfArray? ExplicitDestination(PdfDocument doc, PdfObject dest, int depth = 0)
     {
-        if (depth > 4) return null;
+        if (depth > PdfLimits.MaxDestinationChain) return null;
         switch (dest)
         {
             case PdfArray { Count: > 0 } array:
@@ -290,53 +287,26 @@ public static class PdfOutline
     {
         var table = new Dictionary<string, PdfObject>(StringComparer.Ordinal);
         if (doc.Catalog?.GetDictionary(PdfName.Get("Names"))?.GetDictionary(PdfName.Get("Dests")) is not { } tree) return table;
-        Walk(tree, null, node =>
+        foreach (var (key, value) in NameTree.Entries(tree))
         {
-            if (node.GetArray(PdfName.Get("Names")) is { } names)
-                for (var i = 0; i + 1 < names.Count && table.Count < MaxItems; i += 2)
-                    if (names.Get(i) is PdfString s)
-                        table.TryAdd(System.Text.Encoding.Latin1.GetString(s.Bytes), names.Get(i + 1));
-            return null;
-        });
+            if (table.Count >= MaxItems) break;
+            if (key is PdfString s && value is not null) table.TryAdd(System.Text.Encoding.Latin1.GetString(s.Bytes), value);
+        }
         return table;
     }
 
-    /// <summary>Name tree lookup (ISO 32000-2, 7.9.6): /Names [key value …] in leaves, /Kids with /Limits.</summary>
-    internal static PdfObject? LookupNameTree(PdfDictionary root, string key) =>
-        Walk(root, kid => kid.GetArray(PdfName.Get("Limits")) is { Count: >= 2 } limits &&
-                          limits.Get(0) is PdfString lo && limits.Get(1) is PdfString hi &&
-                          (string.CompareOrdinal(key, System.Text.Encoding.Latin1.GetString(lo.Bytes)) < 0 ||
-                           string.CompareOrdinal(key, System.Text.Encoding.Latin1.GetString(hi.Bytes)) > 0),
-            node =>
-            {
-                if (node.GetArray(PdfName.Get("Names")) is { } names)
-                    for (var i = 0; i + 1 < names.Count; i += 2)
-                        if (names.Get(i) is PdfString s && System.Text.Encoding.Latin1.GetString(s.Bytes) == key)
-                            return names.Get(i + 1);
-                return null;
-            });
-
     /// <summary>
-    /// Visits the nodes of the tree in order (depth first), each at most once and with a total limit. A recursive
-    /// walk without a visited set is not safe: a node that points to itself several times in /Kids results in 4^32
-    /// calls. Stops as soon as <paramref name="visit"/> returns something; <paramref name="skip"/> skips subtrees
-    /// (bounds from /Limits).
+    /// Name tree lookup (ISO 32000-2, 7.9.6): /Names [key value …] in leaves, /Kids with /Limits — the first pair in the order of the tree
+    /// whose key is a string of these characters; kids whose /Limits do not hold the key are not looked into.
     /// </summary>
-    private static PdfObject? Walk(PdfDictionary root, Func<PdfDictionary, bool>? skip, Func<PdfDictionary, PdfObject?> visit)
+    internal static PdfObject? LookupNameTree(PdfDictionary root, string key)
     {
-        var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance) { root };
-        var stack = new Stack<(PdfDictionary Node, int Depth)>();
-        stack.Push((root, 0));
-        while (stack.Count > 0 && seen.Count <= MaxNameTreeNodes)
-        {
-            var (node, depth) = stack.Pop();
-            if (visit(node) is { } found) return found;
-            if (depth >= 32 || node.GetArray(PdfName.Kids) is not { } kids) continue;
-            // Pushed in reverse so that the first subtree is visited first (document order)
-            for (var i = kids.Count - 1; i >= 0; i--)
-                if (kids.Get(i) is PdfDictionary kid && (skip is null || !skip(kid)) && seen.Add(kid))
-                    stack.Push((kid, depth + 1));
-        }
+        bool Outside(PdfDictionary kid) => kid.GetArray(PdfName.Get("Limits")) is { Count: >= 2 } limits &&
+                                           limits.Get(0) is PdfString lo && limits.Get(1) is PdfString hi &&
+                                           (string.CompareOrdinal(key, System.Text.Encoding.Latin1.GetString(lo.Bytes)) < 0 ||
+                                            string.CompareOrdinal(key, System.Text.Encoding.Latin1.GetString(hi.Bytes)) > 0);
+        foreach (var (name, value) in NameTree.Entries(root, skip: Outside))
+            if (name is PdfString s && value is not null && System.Text.Encoding.Latin1.GetString(s.Bytes) == key) return value;
         return null;
     }
 }

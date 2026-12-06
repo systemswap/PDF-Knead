@@ -24,7 +24,7 @@ public partial class ProtectionWindow : Window
     /// <param name="isProtected">The file is (after the next save) encrypted; then “Remove protection” is offered.</param>
     /// <param name="permissions">Current permissions used to prefill the check boxes.</param>
     /// <param name="version">PDF version used when saving (determines the cipher).</param>
-    public ProtectionWindow(bool isProtected, PdfPermissions permissions, string version) : this()
+    public ProtectionWindow(bool isProtected, PdfPermissions permissions, PdfKnead.Core.Pdf.PdfVersion version) : this()
     {
         _isProtected = isProtected;
         _aes256 = PdfProtection.CipherFor(version) == PdfCipher.Aes256;

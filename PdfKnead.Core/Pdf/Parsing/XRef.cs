@@ -172,7 +172,7 @@ public static class XRefReader
 
     /// <summary>
     /// Checks the offset: "xref" or "n g obj" must stand there. Offsets count from the "%" of "%PDF-" (ISO 32000-2, 7.5.2), so with bytes
-    /// before the header that comes first; then, as some writers count them, from the start of the file (No. 747).
+    /// before the header that comes first; then, as some writers count them, from the start of the file (No. 747; S-A A04).
     /// </summary>
     private static long Locate(PdfSource source, long offset, long headerOffset)
     {
@@ -221,7 +221,7 @@ public static class XRefReader
             try
             {
                 // the stream belongs to this section: its free entries hide older ones if the section has older ones (its /Prev stands in
-                // the trailer of the table, the stream itself has none in a hybrid file; 7.5.8.4)
+                // the trailer of the table, the stream itself has none in a hybrid file; ISO 32000-2, 7.5.8.4)
                 ReadStreamSection(source, Locate(source, stm.Value, headerOffset), table, olderSections: trailer.ContainsKey(PdfName.Prev));
             }
             catch (PdfException)
@@ -232,7 +232,8 @@ public static class XRefReader
         return trailer;
     }
 
-    /// <summary>Classic table: subsections "start count", then "offset generation n|f" per object.</summary>
+    /// <summary>Classic table: subsections "start count", then "offset generation n|f" per object. Read token by token, so entries that are
+    /// not exactly 20 bytes long, other line ends and comments between the entries are read as common writers produce them (S-A A79).</summary>
     private static void ReadTable(PdfLexer lexer, XRefTable table)
     {
         var firstSection = true;
@@ -258,7 +259,7 @@ public static class XRefReader
                 if (offsetToken.Kind != PdfTokenKind.Integer || genToken.Kind != PdfTokenKind.Integer || typeToken.Kind != PdfTokenKind.Keyword)
                     throw new PdfException(Tr.T("Querverweistabelle kaputt."));
 
-                // Common error: the first subsection starts at 1 although the entry for object 0 is present
+                // Common error: the first subsection starts at 1 although the entry for object 0 is present (S-A A05)
                 if (firstSection && i == 0 && start == 1 && typeToken.IsKeyword("f") && genToken.Integer == 65535)
                     start = 0;
 
@@ -267,7 +268,7 @@ public static class XRefReader
                 var entry = typeToken.IsKeyword("n")
                     ? new XRefEntry(XRefEntryType.InFile, offsetToken.Integer, (int)Math.Clamp(genToken.Integer, 0, 65535))
                     : new XRefEntry(XRefEntryType.Free, 0, 0);
-                // Offset 0 for "n" is nonsense (the header is there): treat it as free
+                // Offset 0 for "n" is nonsense (the header is there): treat it as free (S-A A79)
                 if (entry.Type == XRefEntryType.InFile && entry.Offset <= 0) entry = new XRefEntry(XRefEntryType.Free, 0, 0);
                 table.AddIfMissing((int)number, entry);
             }
@@ -275,7 +276,7 @@ public static class XRefReader
         }
     }
 
-    /// <summary>Cross-reference stream (7.5.8): /W, /Index, entries of type 0/1/2.</summary>
+    /// <summary>Cross-reference stream (ISO 32000-2, 7.5.8): /W, /Index, entries of type 0/1/2.</summary>
     /// <param name="olderSections">Whether older sections follow this one (free entries hide theirs); null: the stream's own /Prev says so.</param>
     private static PdfDictionary ReadStreamSection(PdfSource source, long offset, XRefTable table, bool? olderSections = null)
     {
@@ -286,7 +287,7 @@ public static class XRefReader
         var dict = stream.Dictionary;
         // a damaged stream is no cross-reference section: its entries end where the damage begins, and the objects behind it would be
         // missing without a word — then the cross-references count as unreadable and are rebuilt from the file, as for any other damage
-        // (7.5.8; S-A A06; docs/FEHLERGEDAECHTNIS.md, No. 797 — a file of a public test collection showed no page, other readers its one)
+        // (ISO 32000-2, 7.5.8; S-A A06; docs/FEHLERGEDAECHTNIS.md, No. 797 — a file of a public test collection showed no page, other readers its one)
         var decoded = StreamFilters.Decode(source.ReadBytes(stream.DataOffset, stream.DataLength), dict);
         if (decoded.Truncated) throw new PdfException(Tr.T("Querverweis-Stream beschädigt."));
         var data = decoded.Data;
@@ -305,8 +306,8 @@ public static class XRefReader
         var size = dict.GetInteger(PdfName.Size) ?? 0;
         var index = dict.GetArray(PdfName.Index);
         var ranges = new List<(long Start, long Count)>();
-        // the pairs in the order they stand, also where they do not ascend (7.5.8.2, Table 17 asks for ascending ones; read as common
-        // readers do, S-A A116); the writer always writes them ascending
+        // the pairs in the order they stand, also where they do not ascend (ISO 32000-2, 7.5.8.2, Table 17 asks for ascending ones;
+        // read as common readers do, S-A A116); the writer always writes them ascending
         if (index is { Count: >= 2 })
         {
             for (var i = 0; i + 1 < index.Count; i += 2)
@@ -346,8 +347,8 @@ public static class XRefReader
                 }
                 table.AddIfMissing((int)number, entry);
             }
-            // the entries beyond Annex C are passed over without multiplying the count of the file: a count near 2^62 made the position
-            // negative and the next range read before the data (probe of M3, 23.11.2026, B11)
+            // the entries beyond ISO 32000-2, Annex C are passed over without multiplying the count of the file: a count near 2^62 made the
+            // position negative and the next range read before the data (probe of M3, 23.11.2026, B11)
             if (count > usable && count - usable >= (data.Length - pos) / entryLength) break;
             if (count > usable) pos += (count - usable) * entryLength;
             if (pos >= data.Length) break;
@@ -369,7 +370,7 @@ public static class XRefReader
 /// Rebuilds the cross-references when they are missing or wrong: searches the whole file for "n g obj", takes the
 /// last occurrence of numbers that appear several times (later updates), collects trailers and cross-reference
 /// streams for /Root, /Info, /Encrypt, /ID and /Size, and records the object streams (the document registers their
-/// contents afterwards).
+/// contents afterwards). Used only when the cross-references are unreadable or point to the wrong place (S-A A06).
 /// </summary>
 public static class XRefRebuilder
 {
@@ -388,7 +389,7 @@ public static class XRefRebuilder
         // every dictionary merged into the trailer, in that order (to fall back on an older one whose /Root is a catalogue, No. 813)
         var merged = new List<PdfDictionary>();
 
-        // 1. All "n g obj"
+        // 1. All "n g obj"; a number found again takes the later definition, as for a later update (S-A A106)
         for (var at = source.IndexOf(Obj, 0); at >= 0; at = source.IndexOf(Obj, at + Obj.Length))
         {
             if (PdfLexer.IsRegular(source.At(at + 3)) || (at > 0 && PdfLexer.IsRegular(source.At(at - 1)) && !IsDigit(source.At(at - 1))))
@@ -518,7 +519,7 @@ public static class XRefRebuilder
     }
 }
 
-/// <summary>Object streams (7.5.7): /N objects, with a header of "number offset" pairs; the objects start at /First.</summary>
+/// <summary>Object streams (ISO 32000-2, 7.5.7): /N objects, with a header of "number offset" pairs; the objects start at /First.</summary>
 public static class ObjectStreamReader
 {
     /// <summary>Reads the header: number and position (relative to /First) of each object.</summary>

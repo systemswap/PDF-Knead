@@ -522,7 +522,7 @@ public sealed partial class DocumentView : Control
     /// Shows a destination with its view (ISO 32000-2, 12.3.2.2, Table 149): Fit → the whole page, FitH → page width with top at the top,
     /// FitV → whole page with left at the left, FitR → zoom onto the rectangle, XYZ → the point (left, top) at the upper left and its zoom; a
     /// missing value keeps the current one. FitB, FitBH, FitBV as Fit, FitH, FitV — a deliberate approximation (the bounding box of the
-    /// content is not measured; KONZEPT). Page coordinates through the page's matrix (rotation, crop box).
+    /// content is not measured; KONZEPT; S-B B15). Page coordinates through the page's matrix (rotation, crop box).
     /// </summary>
     /// <param name="index">The page's position in the view.</param>
     /// <param name="target">The destination.</param>

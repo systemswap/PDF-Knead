@@ -14,15 +14,14 @@ public sealed record PageLabel(string? Style, string Prefix, int Number);
 /// </summary>
 public static class PageLabels
 {
-    private const int MaxDepth = 32, MaxEntries = 100_000;
+    private const int MaxEntries = 100_000;
 
     /// <summary>The label of each page; null if the document has no page labels (or none that can be read).</summary>
     public static IReadOnlyList<PageLabel>? Of(PdfDocument doc)
     {
         if (doc.Catalog?.GetDictionary(PdfName.Get("PageLabels")) is not { } root) return null;
         var ranges = new SortedDictionary<int, (PdfObject Stored, PdfDictionary Range)>();
-        var budget = MaxEntries;
-        Collect(root, 0, ranges, ref budget, new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance));
+        Collect(root, ranges);
         if (ranges.Count == 0) return null;
         var starts = ranges.Keys.ToArray();
         var labels = new PageLabel[doc.PageCount];
@@ -32,7 +31,7 @@ public static class PageLabels
             while (at + 1 < starts.Length && starts[at + 1] <= page) at++;
             if (at < 0)
             {
-                labels[page] = new PageLabel("D", "", page + 1);   // before the first range (a damaged tree): plain numbers
+                labels[page] = new PageLabel("D", "", page + 1);   // before the first range (a damaged tree): plain numbers (S-A A91)
                 continue;
             }
             var range = ranges[starts[at]].Range;
@@ -52,23 +51,17 @@ public static class PageLabels
     internal static IReadOnlyList<(long Key, PdfObject Value)>? Ranges(PdfDictionary root)
     {
         var ranges = new SortedDictionary<int, (PdfObject Stored, PdfDictionary Range)>();
-        var budget = MaxEntries;
-        Collect(root, 0, ranges, ref budget, new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance));
-        return budget < 0 ? null : [.. ranges.Select(r => ((long)r.Key, r.Value.Stored))];
+        return Collect(root, ranges) ? [.. ranges.Select(r => ((long)r.Key, r.Value.Stored))] : null;
     }
 
-    private static void Collect(PdfDictionary node, int depth, SortedDictionary<int, (PdfObject Stored, PdfDictionary Range)> ranges, ref int budget,
-        HashSet<PdfDictionary> seen)
+    /// <summary>Reads the ranges of the tree; false if it holds more pairs and nodes than the budget, so that it was not read whole.</summary>
+    private static bool Collect(PdfDictionary root, SortedDictionary<int, (PdfObject Stored, PdfDictionary Range)> ranges)
     {
-        if (depth > MaxDepth || !seen.Add(node)) return;
-        if (node.GetArray(PdfName.Get("Nums")) is { } nums)
-            for (var i = 0; i + 1 < nums.Count && budget-- > 0; i += 2)
-                if (nums.GetNumber(i) is { } key && key >= 0 && key < int.MaxValue && nums.Get(i + 1) is PdfDictionary range)
-                    ranges.TryAdd((int)key, (nums[i + 1], range));
-        if (node.GetArray(PdfName.Get("Kids")) is { } kids)
-            for (var i = 0; i < kids.Count && budget-- > 0; i++)
-                if (kids.Get(i) is PdfDictionary kid)
-                    Collect(kid, depth + 1, ranges, ref budget, seen);
+        var whole = true;
+        foreach (var (nums, i) in NumberTree.Slots(root, budget: MaxEntries, left: limit => whole &= limit is TreeLimit.Loop or TreeLimit.Depth))
+            if (nums.GetNumber(i) is { } key && key >= 0 && key < int.MaxValue && nums.Get(i + 1) is PdfDictionary range)
+                ranges.TryAdd((int)key, (nums[i + 1], range));
+        return whole;
     }
 
     /// <summary>

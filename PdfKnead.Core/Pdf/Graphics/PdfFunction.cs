@@ -12,6 +12,9 @@ namespace PdfKnead.Core.Pdf.Graphics;
 /// <remarks>Instances are immutable after creation and can be evaluated from several threads at once.</remarks>
 public abstract class PdfFunction
 {
+    /// <summary>The deepest nesting of stitching functions that is read; a deeper one counts as unreadable.</summary>
+    private const int MaxStitchingDepth = 8;
+
     private readonly double[] _domain;
     private readonly double[]? _range;
 
@@ -74,7 +77,7 @@ public abstract class PdfFunction
 
     private static PdfFunction? CreateUncached(PdfObject obj, PdfDocument doc, int depth)
     {
-        if (depth > 8 || obj.AsDictionary() is not { } dict) return null;
+        if (depth > MaxStitchingDepth || obj.AsDictionary() is not { } dict) return null;
         // /Domain is required for every type (ISO 32000-2, Table 38), /BitsPerSample for type 0 (Table 39), /N for type 2 (Table 40): a function
         // without them is refused, as all three reference readers do — before [0 1], 8 and 1 were taken (measured 23.11.2026, M5, 7.10)
         var domain = Numbers(dict.GetArray(PdfName.Get("Domain")));
@@ -116,6 +119,7 @@ public abstract class PdfFunction
         return parts.Count == 0 ? null : new CombinedFunction(parts);
     }
 
+    // an entry that is not a number reads as 0 (for /Bounds and /Encode of a stitching function: S-A A89)
     internal static double[]? Numbers(PdfArray? array)
     {
         if (array is null) return null;
@@ -201,9 +205,11 @@ internal sealed class StitchingFunction : PdfFunction
         var bounds = Numbers(dict.GetArray(PdfName.Get("Bounds"))) ?? [];
         var encode = Numbers(dict.GetArray(PdfName.Get("Encode"))) ?? [];
         // one bound too many, the last at the end of the domain (as some generators write it): read as the common readers do — without it
-        // the gradient of a page was left out (docs/FEHLERGEDAECHTNIS.md, No. 436)
+        // the gradient of a page was left out (docs/FEHLERGEDAECHTNIS.md, No. 436; S-A A19)
         if (bounds.Length == functions.Length && domain.Length >= 2 && bounds[^1] >= domain[1]) bounds = bounds[..^1];
         if (bounds.Length != functions.Length - 1) return null;
+        // S-A A89: a missing /Bounds with one subfunction reads as empty, a missing or too short /Encode as [0 1] per subfunction — each
+        // interval mapped onto the whole domain of its function, the gradient kept rather than lost
         if (encode.Length < 2 * functions.Length)
             encode = Enumerable.Range(0, functions.Length).SelectMany(_ => new[] { 0.0, 1.0 }).ToArray();
         return new StitchingFunction(functions, bounds, encode, domain, range);
@@ -271,8 +277,8 @@ internal sealed class SampledFunction : PdfFunction
     }
 
     /// <summary>
-    /// The inputs interpolated by cubic splines for /Order 3: those with at least 4 samples (with fewer, 7.10.2 has Order 3 ignored), however many
-    /// inputs (before, above 8 inputs or 4 096 samples per evaluation it went linear; No. 908); null if none.
+    /// The inputs interpolated by cubic splines for /Order 3: those with at least 4 samples (with fewer, ISO 32000-2, 7.10.2 has Order 3 ignored),
+    /// however many inputs (before, above 8 inputs or 4 096 samples per evaluation it went linear; No. 908); null if none.
     /// </summary>
     private static bool[]? CubicInputs(PdfDictionary dict, int[] size)
     {
@@ -296,6 +302,7 @@ internal sealed class SampledFunction : PdfFunction
         var decode = Numbers(dict.GetArray(PdfName.Get("Decode"))) ?? range;
 
         if (inputs > PdfLimits.MaxComponents || outputs > PdfLimits.MaxComponents) return null;
+        // S-A A122: an /Encode with fewer than two values per input is read with the default [0 Size−1]
         if (encode.Length < 2 * inputs) encode = size.SelectMany(s => new[] { 0.0, s - 1.0 }).ToArray();
         if (decode.Length < 2 * outputs) decode = range;
         // check the product of the sizes step by step (otherwise it overflows with several inputs and becomes small again)
@@ -312,6 +319,7 @@ internal sealed class SampledFunction : PdfFunction
             for (var b = 0; b < bps; b++, bit++)
             {
                 var byteIndex = bit >> 3;
+                // S-A A88: sample data shorter than the table — the missing bits count as 0, the function stays usable
                 var v = byteIndex < data.Length ? (data[byteIndex] >> (7 - (int)(bit & 7))) & 1 : 0;
                 value = (value << 1) | (uint)v;
             }
@@ -547,7 +555,7 @@ internal sealed partial class PostScriptFunction : PdfFunction
         return needs;
     }
 
-    /// <summary>The operators a program may name (Table 42), by their names; the internal jumps have none.</summary>
+    /// <summary>The operators a program may name (ISO 32000-2, Table 42), by their names; the internal jumps have none.</summary>
     private static readonly Dictionary<string, Op> Names = Enum.GetValues<Op>()
         .Where(o => o is not (Op.Push or Op.If or Op.IfElse or Op.Jump or Op.JumpIfFalse))
         .ToDictionary(o => o.ToString().ToLowerInvariant(), StringComparer.Ordinal);
@@ -571,8 +579,8 @@ internal sealed partial class PostScriptFunction : PdfFunction
     public static PostScriptFunction? Create(byte[] program, double[] domain, double[] range)
     {
         var text = System.Text.Encoding.Latin1.GetString(program);
-        // a comment runs from % to the end of its line (7.10.5.1, PostScript syntax): read as white space — before the function was refused for
-        // the unknown character (M5, 7.10.5.1, 23.11.2026)
+        // a comment runs from % to the end of its line (ISO 32000-2, 7.10.5.1, PostScript syntax): read as white space — before the function was
+        // refused for the unknown character (M5, 7.10.5.1, 23.11.2026)
         text = Comment().Replace(text, " ");
         var tokens = text.Replace("{", " { ").Replace("}", " } ").Split((char[])[' ', '\n', '\r', '\t', '\f', '\0'], StringSplitOptions.RemoveEmptyEntries);
         var pos = 0;
@@ -627,7 +635,7 @@ internal sealed partial class PostScriptFunction : PdfFunction
                 values.Add(number);
                 continue;
             }
-            // the operator names of Table 42 exactly, in small letters: before any case and comma lists were taken („Index,Jump“ gave an
+            // the operator names of ISO 32000-2, Table 42 exactly, in small letters: before any case and comma lists were taken („Index,Jump“ gave an
             // undefined operator; M5, 7.10.5.2, 23.11.2026)
             if (!Names.TryGetValue(t, out var op)) return false;
             code.Add(op);
@@ -668,22 +676,23 @@ internal sealed partial class PostScriptFunction : PdfFunction
             return;
         }
 
-        // result: the topmost values
+        // result: the topmost values, missing ones as 0 — also where the program leaves more or fewer values than /Range has outputs
+        // (S-A A107)
         for (var i = 0; i < _outputs; i++)
             output[i] = sp - _outputs + i >= 0 ? stack[sp - _outputs + i] : 0;
     }
 
     /// <summary>
     /// Runs the program. <paramref name="logical"/> marks the entries that are booleans (from a comparison, true or false): and, or, xor and not
-    /// work logically on booleans and bitwise on integers (Table 42) — before 0 and 1 counted as booleans whatever they were, and „1 not“ gave 0
-    /// instead of −2 (M5, 7.10.5.2, 23.11.2026). Every other operator leaves a number.
+    /// work logically on booleans and bitwise on integers (ISO 32000-2, Table 42) — before 0 and 1 counted as booleans whatever they were, and
+    /// „1 not“ gave 0 instead of −2 (M5, 7.10.5.2, 23.11.2026). Every other operator leaves a number.
     /// </summary>
     private void Run(Span<double> stack, Span<double> tmp, Span<bool> logical, Span<bool> logicalTmp, ref int sp)
     {
         for (var ip = 0; ip < _code.Length; ip++)
         {
             if (sp < 0) break;
-            // overflow (an error by 7.10.5.3): stop instead of crashing — only where the operator puts one more entry on a full stack
+            // overflow (an error by ISO 32000-2, 7.10.5.3): stop instead of crashing — only where the operator puts one more entry on a full stack
             if (sp >= StackSize && _code[ip] is Op.Push or Op.True or Op.False or Op.Dup) break;
             if (sp < Needs[(int)_code[ip]]) return;   // underflow (crafted files): stop instead of running into an IndexOutOfRangeException
             double a, b;
@@ -703,6 +712,7 @@ internal sealed partial class PostScriptFunction : PdfFunction
                 case Op.Cos: stack[sp - 1] = Math.Cos(stack[sp - 1] * Math.PI / 180); break;
                 case Op.Cvi: stack[sp - 1] = Math.Truncate(stack[sp - 1]); break;
                 case Op.Cvr: break;
+                // S-A A123: dividing by 0 in div, idiv and mod gives 0, and the program goes on
                 case Op.Div: b = stack[--sp]; stack[sp - 1] = b == 0 ? 0 : stack[sp - 1] / b; break;
                 case Op.Exp: b = stack[--sp]; stack[sp - 1] = Math.Pow(stack[sp - 1], b); break;
                 case Op.Floor: stack[sp - 1] = Math.Floor(stack[sp - 1]); break;

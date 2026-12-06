@@ -4,7 +4,7 @@ using PdfKnead.Core.Pdf.Objects;
 namespace PdfKnead.Core.Pdf.Filters;
 
 /// <summary>
-/// CCITTFaxDecode (ISO 32000-2, 7.4.6; ITU-T T.4 and T.6): Group 3 one-dimensional (K = 0),
+/// CCITTFaxDecode (ISO 32000-2, 7.4.6; ITU-T T.4 and ITU-T T.6): Group 3 one-dimensional (K = 0),
 /// Group 3 mixed one-/two-dimensional (K &gt; 0) and Group 4 (K &lt; 0). Output like an
 /// unfiltered 1-bit image: rows padded to whole bytes, black = 0 (black = 1 with /BlackIs1 true).
 /// Typical for scans and for logos that printer drivers embed as black-and-white images.
@@ -77,7 +77,7 @@ internal static class CcittFax
         var count = 0;
         var row = 0;
         var previousDamaged = false;
-        // the uncompressed mode running on into the next row (Group 4, T.6, 2.3.1)
+        // the uncompressed mode running on into the next row (Group 4, ITU-T T.6, 2.3.1)
         var carry = new UncompressedCarry();
         while (row < maxRows && (!reader.AtEnd || carry.Active))
         {
@@ -85,7 +85,7 @@ internal static class CcittFax
             var eols = 0;
             var tag = -1;
             // Group 4 with EncodedByteAlign: align to the byte boundary first, then look for EOFB; otherwise the fill zeros plus the start
-            // of the next code look like an EOL and the image ends after a few rows (test file issue16485; other readers do the same)
+            // of the next code look like an EOL and the image ends after a few rows (test file issue16485; other readers do the same; S-A A10)
             if (carry is { Active: true, Whites: 0, Black: false, Exit: false } && reader.Peek(11) == 0) carry = default;
             if (byteAlign && k < 0 && row > 0 && !carry.Active) reader.Align();
             while (!carry.Active && reader.TryEol())
@@ -126,7 +126,7 @@ internal static class CcittFax
             if (k < 0) break;
             // Group 3 resynchronises at the next EOL. The damaged row is replaced by the previous row if that one was not damaged, else by a
             // white row, and the replacement is the reference row of what follows (ISO 32000-2, 7.4.6, Table 11, DamagedRowsBeforeError;
-            // docs/FEHLERGEDAECHTNIS.md, No. 776) — before, the part decoded up to the fault was painted and referred to
+            // docs/FEHLERGEDAECHTNIS.md, No. 776; S-A A72) — before, the part decoded up to the fault was painted and referred to
             var damagedRow = output.AsSpan((row - 1) * rowBytes, rowBytes);
             if (row >= 2 && !previousDamaged)
             {
@@ -161,7 +161,7 @@ internal static class CcittFax
         var color = 0;   // 0 = white (every row starts white), 1 = black
         while (a0 < columns)
         {
-            // the entrance to the uncompressed mode in place of a run (T.4, Table 5: 000000001111)
+            // the entrance to the uncompressed mode in place of a run (ITU-T T.4, Table 5: 000000001111)
             if (reader.Peek(12) == 0b0000_0000_1111)
             {
                 reader.Skip(12);
@@ -178,7 +178,7 @@ internal static class CcittFax
         return true;
     }
 
-    /// <summary>Two-dimensional coding (ITU-T T.4, 4.2 / T.6): changing elements relative to the row above.</summary>
+    /// <summary>Two-dimensional coding (ITU-T T.4, 4.2 / ITU-T T.6): changing elements relative to the row above.</summary>
     private static bool Decode2D(ref BitReader reader, int[] reference, int[] changes, out int count, int columns, ref UncompressedCarry carry,
         bool runsOn)
     {
@@ -218,7 +218,7 @@ internal static class CcittFax
             if ((bi & 1) != color) bi++;
             int b1 = reference[bi], b2 = reference[bi + 1];
 
-            // the entrance to the uncompressed mode in place of a mode code (T.4, Table 4 extension 0000001 with 111; Table 5)
+            // the entrance to the uncompressed mode in place of a mode code (ITU-T T.4, Table 4 extension 0000001 with 111; Table 5)
             if (reader.Peek(10) == 0b00_0000_1111)
             {
                 reader.Skip(10);
@@ -258,11 +258,11 @@ internal static class CcittFax
     }
 
     /// <summary>
-    /// The uncompressed mode (ITU-T T.4, 4.2.1.3.3, Table 5; T.6, 2.3.1, Table 4), entered at <paramref name="position"/>: the pixels follow one
+    /// The uncompressed mode (ITU-T T.4, 4.2.1.3.3, Table 5; ITU-T T.6, 2.3.1, Table 4), entered at <paramref name="position"/>: the pixels follow one
     /// by one — k zeros and a one are k white pixels and a black one (k = 0 … 4), 000001 five white ones; 6 to 10 zeros and a one leave the mode
     /// after k − 6 white pixels, and the tag bit after it is the colour of the next run (1 black). The colour so far is that of the changing
     /// elements (white at an even count). In Group 4 (<paramref name="runsOn"/>) the last pixels of a row and the first of the next form one
-    /// pattern (T.6, 2.3.1): what does not fit goes into <paramref name="carry"/>, the row ends, and the next row goes on in the mode; in Group 3
+    /// pattern (ITU-T T.6, 2.3.1): what does not fit goes into <paramref name="carry"/>, the row ends, and the next row goes on in the mode; in Group 3
     /// a row ends with its EOL, so pixels beyond it make the row damaged. At 11 zeros or more (an EOL, or the end of the data) the row ends
     /// without taking them: complete where the mode filled it in Group 3, otherwise damaged (false). Reading the mode: FG 1020, decided by the
     /// user on 23.11.2026; before, every extension made the row damaged.

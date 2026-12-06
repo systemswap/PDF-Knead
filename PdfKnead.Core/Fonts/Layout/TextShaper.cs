@@ -130,16 +130,16 @@ public sealed partial class TextShaper
 
     /// <summary>
     /// Substitution features in the usual order (they are applied in LookupList order); rclt cannot be switched off (OpenType 67.12). Besides
-    /// them rvrn always applies as a stage of its own before all others (67.20), and the features of the direction of the run (66.7, 66.8, 67.17,
-    /// 67.18) — before, neither rvrn, rclt nor the direction features were applied (docs/FEHLERGEDAECHTNIS.md, No. 1174). Since No. 1223 also
-    /// rand, which should be on where the font has it (67.11 sentence 9): its alternates are chosen by a fixed function of the text
-    /// (<see cref="RandomAlternate"/>).
+    /// them rvrn always applies as a stage of its own before all others (OpenType 67.20), and the features of the direction of the run
+    /// (OpenType 66.7, 66.8, 67.17, 67.18) — before, neither rvrn, rclt nor the direction features were applied (docs/FEHLERGEDAECHTNIS.md,
+    /// No. 1174). Since No. 1223 also rand, which should be on where the font has it (OpenType 67.11 sentence 9): its alternates are chosen by a
+    /// fixed function of the text (<see cref="RandomAlternate"/>).
     /// </summary>
     public static readonly IReadOnlyList<string> DefaultSubstitutions = ["ccmp", "locl", "rlig", "liga", "clig", "calt", "rclt", "rand"];
 
     /// <summary>
     /// Positioning features enabled by default; cpsp only in words of capitals (OpenType 64.19), kern not at glyphs palt covers while palt is off
-    /// (66.1), and in a run of CJK text chws or halt instead of kern (64.15, 65.10; No. 1174).
+    /// (OpenType 66.1), and in a run of CJK text chws or halt instead of kern (OpenType 64.15, 65.10; No. 1174).
     /// </summary>
     public static readonly IReadOnlyList<string> DefaultPositioning = ["kern", "curs", "mark", "mkmk", "dist", "cpsp"];
 
@@ -248,7 +248,7 @@ public sealed partial class TextShaper
                 disabled.Remove(f);
             }
         }
-        // required contextual alternates cannot be switched off (OpenType 67.12), nor can rvrn (67.20, its own stage in ShapeRun)
+        // required contextual alternates cannot be switched off (OpenType 67.12), nor can rvrn (OpenType 67.20, its own stage in ShapeRun)
         substitutions.Add("rclt");
         disabled.Remove("rclt");
 
@@ -263,7 +263,7 @@ public sealed partial class TextShaper
         foreach (var rune in text.EnumerateRunes())
         {
             if (rune.IsBmp) unswapped = Bidi.SwappingInhibitedAfter(unswapped, (char)rune.Value);
-            // the character shaping selectors switch the shaping of presentation forms; they do not nest (The Unicode Standard 23.3.1, No. 1221)
+            // the character shaping selectors switch the shaping of presentation forms; they do not nest (The Unicode Standard 23.3.1, No. 1221; S-A A279)
             if (rune.Value is InhibitFormShaping or ActivateFormShaping) forms = rune.Value == ActivateFormShaping;
             else if (forms && NominalLetters(rune.Value) is { } nominal && run.Count + nominal.Length <= MaxGlyphs)
             {
@@ -432,7 +432,7 @@ public sealed partial class TextShaper
         {
             // OpenType Arabic: composition, local forms and the direction features first, then each joining feature only where the letter
             // takes that form (the Syriac Alaph forms fin2, fin3, med2 among them, No. 1174), then the required and other ligatures and the
-            // remaining features (the specification's order of stages); ccmp leads only here, as with the reference shaper (special rule)
+            // remaining features (the specification's order of stages); ccmp leads only here, as with the reference shaper (special rule; S-A A218)
             string[] first = ["ccmp", "locl", .. direction];
             foreach (var (lookup, gate) in Gated(_gsub, first, scripts, language, true))
                 new Substitution(this, run, work, gate).ApplyLookup(lookup);
@@ -452,7 +452,7 @@ public sealed partial class TextShaper
             var g = run[i];
             g.XAdvance = _font.AdvanceWidth(g.Glyph);
             // Marks (GDEF class 3, or derived from Unicode without a GlyphClassDef) do not advance — except in Indic and Khmer text, where the
-            // font's advance of a mark stays, as with the reference shaper (No. 1175)
+            // font's advance of a mark stays, as with the reference shaper (No. 1175; S-A A223)
             if (ClassOf(g) == 3 && _gpos is not null && complex is not (Complex.Indic or Complex.Khmer)) g.XAdvance = 0;
             run[i] = g;
         }
@@ -477,7 +477,7 @@ public sealed partial class TextShaper
     }
 
     /// <summary>
-    /// A default ignorable character the font has no glyph for (glyph 0 after GSUB, or one a ligature passed over) is drawn as nothing: the
+    /// A default ignorable character the font has no glyph for (glyph 0 after GSUB, or one a ligature passed over) is drawn as nothing (S-A A242): the
     /// glyph of the space without an advance or offset, its text kept (The Unicode Standard, chapter 23: invisible unless supported otherwise);
     /// always the soft hyphen, which shows only at the end of a line (23.2.1), and a variation selector, which only chooses the form of the
     /// character before it (23.4) and stays a glyph only for the font's ligatures. A font without a space glyph: the text goes to the glyph
@@ -487,7 +487,7 @@ public sealed partial class TextShaper
     /// </summary>
     private void HideIgnorables(List<ShapedGlyph> run)
     {
-        // the character shaping and numeric shape selectors are interpreted, so never drawn (23.3.1, No. 1221)
+        // the character shaping and numeric shape selectors are interpreted, so never drawn (The Unicode Standard 23.3.1, No. 1221)
         static bool Always(string text) => text is "\u00AD" or "\u206C" or "\u206D" or "\u206E" or "\u206F"
             || text.Length is 1 or 2 && System.Text.Rune.TryGetRuneAt(text, 0, out var r) && r.Utf16SequenceLength == text.Length
                 && OpenTypeFont.IsVariationSelector(r.Value);
@@ -658,7 +658,7 @@ public sealed partial class TextShaper
 
         /// <summary>
         /// Whether the substitution being applied passes over a ZWJ in its input (<see cref="Passable"/>): set for the lookups of the features of
-        /// general reach in a script that does not join, clear for those of the syllabic stages and of the joining scripts (No. 1183).
+        /// general reach in a script that does not join, clear for those of the syllabic stages and of the joining scripts (No. 1183; S-A A243).
         /// </summary>
         public bool AutoZwj;
 
@@ -683,14 +683,14 @@ public sealed partial class TextShaper
     /// for or prevent joining and ligatures between their neighbours (The Unicode Standard, 23.2): kerning, distances, cursive joins and marks see
     /// the glyphs on either side of a joiner as neighbours (in a context see <see cref="MatchContext"/>). Before, a joiner broke a pair of kerning
     /// (measured with Nirmala UI: 586 Gujarati and 804 Telugu samples with ZWJ or ZWNJ placed otherwise than by the shaping library;
-    /// docs/FEHLERGEDAECHTNIS.md, No. 1179).
+    /// docs/FEHLERGEDAECHTNIS.md, No. 1179; S-A A229).
     /// </summary>
     private bool Skips(Lookup lookup, ShapedGlyph g) => SkipsByFlags(lookup, g) || lookup.Positioning && g.Joiner is > 0 and < JoinerHeld;
 
     private bool SkipsByFlags(Lookup lookup, ShapedGlyph g) => GlyphDefinitions.Skips(_gdef, lookup, g.Glyph, ClassOf(g));
 
     /// <summary>
-    /// Whether a context may pass over a joiner that does not match it: in GPOS ZWJ and ZWNJ everywhere, in GSUB a ZWJ in backtrack and lookahead
+    /// Whether a context may pass over a joiner that does not match it (S-A A229, S-A A243): in GPOS ZWJ and ZWNJ everywhere, in GSUB a ZWJ in backtrack and lookahead
     /// (a ZWJ asks for a joining or ligature of its neighbours and does not stand between them for the context of a substitution — the half form
     /// chosen by the consonant after the ZWJ that asked for it; measured with Nirmala UI: 30 Gujarati samples otherwise than the shaping library);
     /// a ZWNJ, which prevents joining, and the joiners in the input of a substitution stay glyphs of their own. A joiner the context names
@@ -824,10 +824,13 @@ public sealed partial class TextShaper
     /// <param name="italic">Whether the lookup is one of the feature ital (the glyphs it replaces are marked <see cref="ShapedGlyph.Italic"/>).</param>
     /// <param name="mask">The bit of <see cref="ShapedGlyph.Mask"/> a glyph must carry for the lookup to apply at it (0: everywhere; No. 1175).</param>
     /// <param name="firstAlternate">Whether an alternate substitution (type 3) takes the first alternate — in the stages of a syllabic script, whose
-    /// fonts use it as the form of a required feature, as the reference shaper does (No. 1175); elsewhere the glyph of the cmap stays.</param>
+    /// fonts use it as the form of a required feature, as the reference shaper does (No. 1175; S-A A222); elsewhere the glyph of the cmap stays.</param>
     private readonly struct Substitution(TextShaper shaper, List<ShapedGlyph> run, Work work, byte gate = 0, bool italic = false, ushort mask = 0,
         bool firstAlternate = false)
     {
+        /// <summary>The deepest nesting of lookups that contextual lookups call; a lookup called deeper is not applied.</summary>
+        private const int MaxLookupNesting = 8;
+
         private TableData T => shaper._gsub!.T;
 
         /// <summary>Whether the lookup may apply at a glyph (its gate, No. 1174, and its mask in a syllable, No. 1175).</summary>
@@ -858,7 +861,7 @@ public sealed partial class TextShaper
         private bool ApplyAt(Lookup lookup, int i, int depth, out int next)
         {
             next = i + 1;
-            if (depth > 8 || !work.Take()) return false;
+            if (depth > MaxLookupNesting || !work.Take()) return false;
             foreach (var sub in lookup.Subtables)
                 if (!work.Spend(1)) return false;
                 else if (ApplySubtable(lookup, sub, i, depth, out next)) return true;
@@ -876,7 +879,7 @@ public sealed partial class TextShaper
                 case 1:
                 {
                     var c = t.Coverage(sub + t.U16(sub + 2), glyph);
-                    // format 2: the coverage index names an entry of the substitute array (GSUB 21.4.2); other formats are not defined
+                    // format 2: the coverage index names an entry of the substitute array (OpenType GSUB 21.4.2); other formats are not defined
                     if (c < 0 || format is not (1 or 2) || format == 2 && c >= t.U16(sub + 4)) return false;
                     Replace(i, format == 1 ? (glyph + t.I16(sub + 4)) & 0xFFFF : t.U16(sub + 6 + c * 2));
                     return true;
@@ -887,14 +890,14 @@ public sealed partial class TextShaper
                     if (c < 0 || c >= t.U16(sub + 4)) return false;
                     var seq = sub + t.U16(sub + 6 + c * 2);
                     var count = t.U16(seq);
-                    // A count of 0 (deleting the glyph, not allowed by the specification) would otherwise skip the next glyph
+                    // A count of 0 (deleting the glyph, not allowed by the specification) would otherwise skip the next glyph (S-A A34)
                     if (count == 0 || run.Count + count > MaxGlyphs || !work.Move(count + run.Count - i)) return false;
                     var original = run[i];
                     // the glyphs of a ligature taken apart are no ligatures (No. 1161)
                     if (original.LigatureComponents > 0) original = original with { LigatureComponents = 0, Class = 1 };
                     var glyphs = new ShapedGlyph[count];
                     var formed = (byte)(original.Formed | FormedSubstituted | FormedMultiplied);
-                    // a joiner the font replaces by glyphs of its own is no longer passed over in GPOS (No. 1179)
+                    // a joiner the font replaces by glyphs of its own is no longer passed over in GPOS (No. 1179; S-A A229)
                     for (var k = 0; k < count; k++)
                         glyphs[k] = original with { Glyph = t.U16(seq + 2 + k * 2), Text = k == 0 ? original.Text : "", Formed = formed, Joiner = 0 };
                     // in one block: inserting glyph by glyph moved the rest of the run once per glyph (No. 1137)
@@ -962,7 +965,7 @@ public sealed partial class TextShaper
             var g = run[i];
             g.Glyph = glyph;
             g.Formed |= FormedSubstituted;
-            g.Joiner = 0;   // a joiner the font replaces by a glyph of its own is positioned like any glyph (No. 1179)
+            g.Joiner = 0;   // a joiner the font replaces by a glyph of its own is positioned like any glyph (No. 1179; S-A A229)
             if (italic) g.Italic = true;
             run[i] = g;
         }
@@ -1088,6 +1091,9 @@ public sealed partial class TextShaper
     /// for a pair or a cursive join both glyphs.</param>
     private readonly struct Positioning(TextShaper shaper, List<ShapedGlyph> run, Work work, byte gate = 0)
     {
+        /// <summary>The deepest nesting of lookups that contextual lookups call; a lookup called deeper is not applied.</summary>
+        private const int MaxLookupNesting = 8;
+
         private TableData T => shaper._gpos!.T;
 
         /// <summary>The glyphs joined so far by cursive attachment with the RIGHT_TO_LEFT flag (one connected sequence; see <see cref="Join"/>).</summary>
@@ -1109,7 +1115,7 @@ public sealed partial class TextShaper
         private bool ApplyAt(Lookup lookup, int i, int depth, out int next)
         {
             next = i + 1;
-            if (depth > 8 || !work.Take()) return false;
+            if (depth > MaxLookupNesting || !work.Take()) return false;
             foreach (var sub in lookup.Subtables)
                 if (!work.Spend(1)) return false;
                 else if (ApplySubtable(lookup, sub, i, depth, out next)) return true;
@@ -1127,7 +1133,8 @@ public sealed partial class TextShaper
                 case 1:
                 {
                     var c = t.Coverage(sub + t.U16(sub + 2), glyph);
-                    // format 2: the coverage index names a value record (GPOS 20.4.2) — before, an index beyond them read what follows (No. 1144)
+                    // format 2: the coverage index names a value record (OpenType GPOS 20.4.2) — before, an index beyond them read what follows
+                    // (No. 1144)
                     if (c < 0 || format is not (1 or 2) || format == 2 && c >= t.U16(sub + 6)) return false;
                     var valueFormat = t.U16(sub + 4);
                     var value = format == 1 ? sub + 6 : sub + 8 + c * ValueSize(valueFormat);
@@ -1230,8 +1237,8 @@ public sealed partial class TextShaper
             run[i] = g;
         }
 
-        /// <summary>An anchor (GPOS 20.4.11.2, formats 1–3: x and y; device and contour point data are not used); null for NULL or another format
-        /// (before read as coordinates, No. 1144).</summary>
+        /// <summary>An anchor (OpenType GPOS 20.4.11.2, formats 1–3: x and y; device and contour point data are not used); null for NULL or
+        /// another format (before read as coordinates, No. 1144).</summary>
         private (int X, int Y)? Anchor(int at) => at == 0 || T.U16(at) is not (1 or 2 or 3) ? null : (T.I16(at + 2), T.I16(at + 4));
 
         /// <summary>

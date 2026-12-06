@@ -131,6 +131,28 @@ public sealed record CleanupKeep(CleanupItems Item, int Page, PdfRectangle Area)
 /// </summary>
 public static class DocumentCleanup
 {
+    /// <summary>The deepest nesting of dictionaries and arrays that a general walk through objects follows.</summary>
+    private const int MaxObjectDepth = 16;
+
+    /// <summary>
+    /// The most forms and images a walk through the resources of a page and of the forms in them yields; the rest is not looked at.
+    /// </summary>
+    private const int MaxResourceXObjects = 10_000;
+
+    /// <summary>
+    /// The deepest nesting of forms, and of tiling patterns, soft-mask groups and Type 3 glyphs with resources of their own, that is followed; what
+    /// lies deeper is not looked at.
+    /// </summary>
+    private const int MaxFormNestingHere = 4;
+
+    /// <summary>
+    /// The most entries of the list of layers of the document (/OCGs of /OCProperties) that are looked at; layers beyond it are not looked at.
+    /// </summary>
+    private const int MaxLayerGroupsHere = 10_000;
+
+    /// <summary>The most layers of a membership dictionary (/OCGs of an OCMD) that are looked at; layers beyond it are not looked at.</summary>
+    private const int MaxMembershipLayersHere = 1_000;
+
     private static readonly PdfName Metadata = PdfName.Get("Metadata"), PieceInfo = PdfName.Get("PieceInfo"), Thumb = PdfName.Get("Thumb"),
         EmbeddedFiles = PdfName.Get("EmbeddedFiles"), AF = PdfName.Get("AF"), JavaScript = PdfName.Get("JavaScript"), Js = PdfName.Get("JS"), AA = PdfName.Get("AA"),
         A = PdfName.Get("A"), OpenAction = PdfName.Get("OpenAction"), S = PdfName.Get("S"), Next = PdfName.Get("Next"),
@@ -201,7 +223,7 @@ public static class DocumentCleanup
     {
         if (Resolve(value, doc) is not PdfArray list) return null;
         var result = new PdfArray { Resolver = list.Resolver };
-        for (var i = 0; i < list.Count && i < 10_000; i++)
+        for (var i = 0; i < list.Count && i < PdfLimits.MaxAssociatedFiles; i++)
             if (KeepsFile(list[i], kept, doc)) result.Add(list[i]);
         return result.Count > 0 ? result : null;
     }
@@ -211,18 +233,10 @@ public static class DocumentCleanup
     {
         if (Resolve(value, doc) is not PdfDictionary root) return null;
         var pairs = new List<(PdfString Name, PdfObject Value)>();
-        var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance) { root };
-        var stack = new Stack<(PdfDictionary Node, int Depth)>();
-        stack.Push((root, 0));
-        while (stack.Count > 0 && seen.Count <= 100_000)
+        foreach (var (names, i) in NameTree.Slots(root))
         {
-            var (node, depth) = stack.Pop();
-            if (node.GetArray(Names) is { } names)
-                for (var i = 0; i + 1 < names.Count && pairs.Count < 10_000; i += 2)
-                    if (names.Get(i) is PdfString name && KeepsFile(names[i + 1], kept, doc)) pairs.Add((name, names[i + 1]));
-            if (depth >= 32 || node.GetArray(PdfName.Kids) is not { } kids) continue;
-            for (var i = 0; i < kids.Count; i++)
-                if (kids.Get(i).AsDictionary() is { } kid && seen.Add(kid)) stack.Push((kid, depth + 1));
+            if (pairs.Count >= 10_000) break;
+            if (names.Get(i) is PdfString name && KeepsFile(names[i + 1], kept, doc)) pairs.Add((name, names[i + 1]));
         }
         if (pairs.Count == 0) return null;
         // a name tree keeps its keys sorted (ISO 32000-2, 7.9.6)
@@ -325,21 +339,13 @@ public static class DocumentCleanup
         var result = new List<PdfPage>();
         if (doc.Catalog?.GetDictionary(Names)?.GetDictionary(Templates) is not { } root) return result;
         var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance) { root };
-        var stack = new Stack<(PdfDictionary Node, int Depth)>();
-        stack.Push((root, 0));
-        while (stack.TryPop(out var entry) && result.Count < 1000)
+        foreach (var (pairs, i) in NameTree.Slots(root))
         {
-            if (entry.Node.GetArray(Names) is { } pairs)
-                for (var i = 1; i < pairs.Count && result.Count < 1000; i += 2)
-                    if (pairs.Get(i) is PdfDictionary page && seen.Add(page))
-                    {
-                        var media = PdfRectangle.From(page.Get(PdfName.MediaBox)) ?? PdfPage.DefaultMediaBox;
-                        result.Add(new PdfPage(result.Count, page, (pairs[i] as PdfReference)?.Id, page.GetDictionary(PdfName.Resources), media,
-                            PdfRectangle.From(page.Get(PdfName.Get("CropBox"))), (int)(page.GetInteger(PdfName.Rotate) ?? 0)));
-                    }
-            if (entry.Depth < 32 && entry.Node.GetArray(PdfName.Kids) is { } kids)
-                for (var i = 0; i < kids.Count && i < 10_000; i++)
-                    if (kids.Get(i) is PdfDictionary kid && seen.Add(kid)) stack.Push((kid, entry.Depth + 1));
+            if (result.Count >= 1000) break;
+            if (pairs.Get(i + 1) is not PdfDictionary page || !seen.Add(page)) continue;
+            var media = PdfRectangle.From(page.Get(PdfName.MediaBox)) ?? PdfPage.DefaultMediaBox;
+            result.Add(new PdfPage(result.Count, page, (pairs[i + 1] as PdfReference)?.Id, page.GetDictionary(PdfName.Resources), media,
+                PdfRectangle.From(page.Get(PdfName.Get("CropBox"))), (int)(page.GetInteger(PdfName.Rotate) ?? 0)));
         }
         return result;
     }
@@ -363,7 +369,7 @@ public static class DocumentCleanup
     /// <returns>A filtered copy, or the same object if nothing is dropped.</returns>
     public static PdfObject Filter(PdfObject obj, CleanupItems items, PdfDocument doc, int depth = 0, IReadOnlySet<PdfObjectId>? kept = null)
     {
-        if (items == CleanupItems.None || depth > 16) return obj;
+        if (items == CleanupItems.None || depth > MaxObjectDepth) return obj;
         switch (obj)
         {
             case PdfStream stream:
@@ -443,7 +449,7 @@ public static class DocumentCleanup
     /// <summary>Each action once: otherwise follow-up actions that point to the same one several times result in 32^8 calls.</summary>
     private static bool IsRisky(PdfObject action, PdfDocument doc, int depth, HashSet<PdfDictionary> seen)
     {
-        if (depth > 8 || action.AsDictionary() is not { } dict || !seen.Add(dict)) return false;
+        if (depth > PdfLimits.MaxActionChain || action.AsDictionary() is not { } dict || !seen.Add(dict)) return false;
         if (dict.GetName(S)?.Value is { } type && RiskyActions.Contains(type)) return true;
         // Links that lead neither to the web nor to an e-mail address (file:, smb:, javascript:, \\server …): treated like GoToR
         if (dict.GetName(S)?.Value == "URI" && dict.GetString(Uri)?.ToText().TrimStart() is { } target && !IsWebLink(target))
@@ -501,7 +507,7 @@ public static class DocumentCleanup
         var annotationsSeen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
         foreach (var item in pages)
             if (item.Page.Dictionary.Get(Annots) is PdfArray list)
-                for (var i = 0; i < list.Count && i < 10_000; i++)
+                for (var i = 0; i < list.Count && i < PdfLimits.MaxPageAnnotations; i++)
                     if (list.Get(i) is PdfDictionary a && annotationsSeen.Add(a) && IsMarkup(a) && !ElementStore.IsOwn(doc, item.Page, a) &&
                         (a.ContainsKey(PdfName.Get("T")) || a.ContainsKey(PdfName.Get("CreationDate")) || a.ContainsKey(PdfName.Get("M"))))
                         authored++;
@@ -516,7 +522,7 @@ public static class DocumentCleanup
             if (value?.AsDictionary() is { } spec) counted.Add(spec);
         foreach (var item in pages)
             if (item.Page.Dictionary.Get(Annots) is PdfArray list)
-                for (var i = 0; i < list.Count && i < 10_000; i++)
+                for (var i = 0; i < list.Count && i < PdfLimits.MaxPageAnnotations; i++)
                     if (list.Get(i) is PdfDictionary a && a.GetName(PdfName.Subtype)?.Value == "FileAttachment" && a.GetDictionary(PdfName.Get("FS")) is { } fs)
                         counted.Add(fs);
         int associated = 0, objectXmp = 0;
@@ -857,7 +863,7 @@ public static class DocumentCleanup
         var seen = new HashSet<PdfStream>(ReferenceEqualityComparer.Instance);
         var pending = new Stack<(PdfDictionary Resources, int Depth)>();
         if (resources is not null) pending.Push((resources, 0));
-        while (pending.Count > 0 && seen.Count < 10_000)
+        while (pending.Count > 0 && seen.Count < MaxResourceXObjects)
         {
             var (current, depth) = pending.Pop();
             if (current.GetDictionary(PdfName.Get("XObject")) is not { } xobjects) continue;
@@ -865,7 +871,7 @@ public static class DocumentCleanup
             {
                 if (xobjects.Get(key) is not PdfStream x || !seen.Add(x)) continue;
                 yield return x;
-                if (depth < 4 && x.Dictionary.GetDictionary(PdfName.Resources) is { } inner) pending.Push((inner, depth + 1));
+                if (depth < MaxFormNestingHere && x.Dictionary.GetDictionary(PdfName.Resources) is { } inner) pending.Push((inner, depth + 1));
             }
         }
     }
@@ -876,7 +882,7 @@ public static class DocumentCleanup
         var names = new List<string>();
         if (doc.Catalog?.GetDictionary(PdfName.Get("OCProperties"))?.GetArray(PdfName.Get("OCGs")) is not { } groups) return names;
         var visibility = Content.OptionalContent.NeverShown(doc);
-        for (var i = 0; i < groups.Count && i < 10_000; i++)
+        for (var i = 0; i < groups.Count && i < MaxLayerGroupsHere; i++)
             if (groups.Get(i) is PdfDictionary group && visibility.IsHidden(group, null))
                 names.Add(group.GetString(PdfName.Name)?.ToText() is { Length: > 0 } name ? name : "?");
         // a membership rule can hide content with every layer on ([/Not A], /P /AllOff): named once (docs/FEHLERGEDAECHTNIS.md, No. 561, 590)
@@ -900,7 +906,7 @@ public static class DocumentCleanup
             // hidden because a layer of it is hidden: that layer is named already
             if (ocmd.Get(PdfName.Get("OCGs")) is PdfDictionary single) return !visibility.IsHidden(single, null);
             if (ocmd.Get(PdfName.Get("OCGs")) is PdfArray groups)
-                for (var i = 0; i < groups.Count && i < 1_000; i++)
+                for (var i = 0; i < groups.Count && i < MaxMembershipLayersHere; i++)
                     if (groups.Get(i) is PdfDictionary group && visibility.IsHidden(group, null)) return false;
             return true;
         }
@@ -918,7 +924,7 @@ public static class DocumentCleanup
             foreach (var x in EmbeddedForms(page.Resources))
                 if (Hides(x.Dictionary.Get(PdfName.Get("OC"))) || InProperties(x.Dictionary.GetDictionary(PdfName.Resources))) return true;
             if (page.Dictionary.Get(PdfName.Get("Annots")) is PdfArray annots)
-                for (var i = 0; i < annots.Count && i < 10_000; i++)
+                for (var i = 0; i < annots.Count && i < PdfLimits.MaxPageAnnotations; i++)
                     if (annots.Get(i) is PdfDictionary annot && Hides(annot.Get(PdfName.Get("OC")))) return true;
         }
         return false;
@@ -936,7 +942,7 @@ public static class DocumentCleanup
         var budget = 100_000;
         void Walk(PdfObject? expression, int depth)
         {
-            if (depth > 32 || --budget < 0) return;
+            if (depth > PdfLimits.MaxVisibilityExpressionDepth || --budget < 0) return;
             if (expression is PdfDictionary group) layers.Add(group);
             else if (expression is PdfArray array)
                 for (var i = 1; i < array.Count; i++) Walk(array.Get(i), depth + 1);
@@ -960,7 +966,7 @@ public static class DocumentCleanup
                 InProperties(x.Dictionary.GetDictionary(PdfName.Resources));
             }
             if (page.Dictionary.Get(PdfName.Get("Annots")) is PdfArray annots)
-                for (var i = 0; i < annots.Count && i < 10_000; i++)
+                for (var i = 0; i < annots.Count && i < PdfLimits.MaxPageAnnotations; i++)
                     if (annots.Get(i) is PdfDictionary annot) Take(annot.Get(PdfName.Get("OC")));
         }
         return layers;
@@ -1000,7 +1006,7 @@ public static class DocumentCleanup
             if (raw is not PdfReference reference || !seen.Add(reference.Id.Number) || doc.Resolve(reference.Id) is not PdfStream stream) return;
             if (ShowsInvisibleText(doc, AsPage(page, stream))) result[reference.Id.Number] = stream;
         }
-        for (var i = 0; i < annots.Count && i < 10_000; i++)
+        for (var i = 0; i < annots.Count && i < PdfLimits.MaxPageAnnotations; i++)
         {
             if (annots.Get(i) is not PdfDictionary annot || annot.GetDictionary(PdfName.Get("AP")) is not { } ap) continue;
             foreach (var (key, _) in ap.Entries)
@@ -1094,7 +1100,7 @@ public static class DocumentCleanup
         var count = catalog?.GetDictionary(Names) is { } names ? CountNameTree(names.GetDictionary(EmbeddedFiles), named) : 0;
         var counted = new HashSet<PdfDictionary>(named.Select(v => v?.AsDictionary()).OfType<PdfDictionary>(), ReferenceEqualityComparer.Instance);
         if (catalog?.GetArray(AF) is { } af)
-            for (var i = 0; i < af.Count && i < 10_000; i++)
+            for (var i = 0; i < af.Count && i < PdfLimits.MaxAssociatedFiles; i++)
                 if (af.Get(i) is PdfDictionary spec && counted.Add(spec)) count++;
         return count;
     }
@@ -1119,21 +1125,10 @@ public static class DocumentCleanup
     {
         if (root is null) return 0;
         var count = 0;
-        var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance) { root };
-        var stack = new Stack<(PdfDictionary Node, int Depth)>();
-        stack.Push((root, 0));
-        while (stack.Count > 0 && seen.Count <= 100_000)
+        foreach (var (names, i) in NameTree.Slots(root))
         {
-            var (node, depth) = stack.Pop();
-            if (node.GetArray(Names) is { } names)
-            {
-                count += names.Count / 2;
-                if (values is not null)
-                    for (var i = 1; i < names.Count && values.Count < 100_000; i += 2) values.Add(names.Get(i));
-            }
-            if (depth >= 32 || node.GetArray(PdfName.Kids) is not { } kids) continue;
-            for (var i = 0; i < kids.Count; i++)
-                if (kids.Get(i).AsDictionary() is { } kid && seen.Add(kid)) stack.Push((kid, depth + 1));
+            count++;
+            if (values is not null && values.Count < 100_000) values.Add(names.Get(i + 1));
         }
         return count;
     }

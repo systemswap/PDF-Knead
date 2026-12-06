@@ -20,7 +20,7 @@ public sealed partial class TextShaper
     /// <summary>
     /// The adjustment of a glyph at an end of a horizontal line by the optical bounds of the font (No. 1220): at the left end the lookups of lfbd,
     /// at the right end those of rtbd (OpenType 66.2 sentence 7, 67.16 sentence 7) — where the font has neither of them for the script but the
-    /// deprecated opbd, the lookups of opbd, which apply lfbd and rtbd at the ends of the line (66.20 sentence 10). The lookups are applied to the
+    /// deprecated opbd, the lookups of opbd, which apply lfbd and rtbd at the ends of the line (OpenType 66.20 sentence 10). The lookups are applied to the
     /// glyph alone (GPOS type 1: placement and advance, 66.2 sentence 5). Nothing where a feature of fixed widths applies to the glyph's run (66.2
     /// sentence 11, 67.16 sentence 11: in a run of CJK text the shaper applies chws or halt where the font has them, <see cref="PositioningFor"/>).
     /// </summary>
@@ -73,7 +73,7 @@ public sealed partial class TextShaper
     /// U+FE81 ALEF WITH MADDA ABOVE ISOLATED FORM → U+0622); null for any other character and for one without such a decomposition (an ornate
     /// parenthesis, a noncharacter, U+FEFF). While U+206D is in force these letters are shaped in place of the presentation form, so that it takes
     /// the form its neighbours ask for (The Unicode Standard 23.3.1 sentence 27); the nominal Arabic letters are always shaped (sentence 28), and
-    /// without U+206D a presentation form keeps its own glyph (sentences 25–26, the default state; No. 1221).
+    /// without U+206D a presentation form keeps its own glyph (sentences 25–26, the default state; No. 1221; S-A A279).
     /// </summary>
     internal static int[]? NominalLetters(int c)
     {
@@ -106,7 +106,7 @@ public sealed partial class TextShaper
     /// <summary>
     /// The alternate rand takes for glyph <paramref name="i"/> among <paramref name="count"/>: a fixed function of the glyph and of the text of
     /// the glyph and the <see cref="RandomContext"/> glyphs before it in its run (a hash, FNV-1a with a final mixing) — the pseudo-random choice
-    /// of the registry (OpenType 67.11 sentence 8), the same wherever and whenever the text is set again (opening, printing, saving): neither
+    /// of the registry (OpenType 67.11 sentence 8), the same wherever and whenever the text is set again (opening, printing, saving; S-A A276): neither
     /// time, process nor a random number generator takes part. Equal letters at different places mostly differ in their context and so in their
     /// alternate; an edit changes the alternates of at most the following <see cref="RandomContext"/> glyphs (No. 1223).
     /// </summary>

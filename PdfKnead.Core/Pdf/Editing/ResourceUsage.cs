@@ -104,7 +104,7 @@ internal static class ResourceUsage
     /// <param name="body">The content.</param>
     /// <param name="resources">Its resources.</param>
     /// <returns>Font dictionary → bytes shown with it; a font that shows nothing is missing.</returns>
-    /// <param name="page">The resources of the page (content without its own draws with them, 7.8.3, sentence 18; No. 791); null:
+    /// <param name="page">The resources of the page (content without its own draws with them, ISO 32000-2, 7.8.3, sentence 18; No. 791); null:
     /// <paramref name="resources"/> are the page's.</param>
     public static Dictionary<PdfDictionary, HashSet<byte>>? FontCodes(PdfDocument doc, byte[] body, PdfDictionary resources, PdfDictionary? page = null)
     {
@@ -236,7 +236,7 @@ internal static class ResourceUsage
         };
         var visited = new HashSet<PdfStream>(ReferenceEqualityComparer.Instance);
         long budget = MaxOperations;
-        // the parts of the content in one: an operator may be split between two (7.8.2) — each part on its own could misread its names. Each
+        // the parts of the content in one: an operator may be split between two (ISO 32000-2, 7.8.2) — each part on its own could misread its names. Each
         // part in a pooled buffer, one part read where it lies, more joined into one counted buffer: before, the parts went into a growing list
         // and were copied out of it — four times a stream at the limit at once (docs/FEHLERGEDAECHTNIS.md, No. 1003)
         var pieces = new List<PooledBytes>();
@@ -310,7 +310,7 @@ internal static class ResourceUsage
 
     /// <param name="resources">The resources this content names its resources in.</param>
     /// <param name="page">The resources of the page: names count only in content drawn with them; content with resources of its own is searched
-    /// through for what draws with the page's for want of its own — also inside it (7.8.3, sentence 18; No. 791).</param>
+    /// through for what draws with the page's for want of its own — also inside it (ISO 32000-2, 7.8.3, sentence 18; No. 791).</param>
     private static bool UsedNames(PdfDocument doc, byte[] body, int length, PdfDictionary resources, PdfDictionary page,
         Dictionary<PdfName, HashSet<PdfName>> used, HashSet<PdfStream> visited, int depth, ref long budget)
     {
@@ -377,7 +377,7 @@ internal static class ResourceUsage
                     break;
                 case "BI" when parser.InlineImage is { } image:
                     InlineSpace(image.Dictionary.Get(ColorSpaceName));
-                    // both spellings (Table 91): an inline image that has the abbreviation and the full name with different values is read
+                    // both spellings (ISO 32000-2, Table 91): an inline image that has the abbreviation and the full name with different values is read
                     // one way by some readers and the other way by others — the resource the overridden full name gives stays too
                     // (docs/FEHLERGEDAECHTNIS.md, No. 885; before, it went, and a reader taking the full name drew nothing there)
                     if (image.Overridden?.Get(ColorSpaceName) is { } overridden and not PdfNull) InlineSpace(overridden);
@@ -491,7 +491,7 @@ internal static class ResourceUsage
     /// <summary>
     /// Forms, tiling patterns, soft-mask groups and Type 3 fonts the page draws that have no resources of their own: each (its dictionary as
     /// read) with the resources it is drawn with — merged where it is drawn with several. PDF 2.0 asks writers to give them (ISO 32000-2,
-    /// 7.8.3; docs/FEHLERGEDAECHTNIS.md, No. 549). Pages that hold none such are not decoded (<see cref="MayBorrow"/>).
+    /// 7.8.3; docs/FEHLERGEDAECHTNIS.md, No. 549; S-B B07). Pages that hold none such are not decoded (<see cref="MayBorrow"/>).
     /// </summary>
     /// <param name="doc">The document.</param>
     /// <param name="page">The page as written (a redacted page with its new content and resources).</param>
@@ -574,7 +574,7 @@ internal static class ResourceUsage
             if (depth < MaxDepth) pending.Push((inner, depth + 1));
             return false;
         }
-        while (pending.Count > 0 && seen.Count < 10_000)
+        while (pending.Count > 0 && seen.Count < PdfLimits.MaxResourceDictionaries)
         {
             var (resources, depth) = pending.Pop();
             if (!seen.Add(resources)) continue;
@@ -600,7 +600,7 @@ internal static class ResourceUsage
     /// <param name="borrowed">Where given: owners without resources of their own and those they are drawn with (<see cref="Borrowed"/>).</param>
     /// <param name="ambiguous">Where given: owners whose resources collide (<see cref="Borrowed"/>).</param>
     /// <param name="page">The resources of the page: a form, pattern, glyph or group without its own draws with them, wherever it is invoked
-    /// (7.8.3, sentence 18; No. 791).</param>
+    /// (ISO 32000-2, 7.8.3, sentence 18; No. 791).</param>
     private static void CollectObjects(PdfDocument doc, byte[] body, int length, PdfDictionary? resources, PdfDictionary? page, PdfDictionary? font,
         HashSet<int> used, HashSet<(PdfStream, PdfDictionary?)> visited, int depth, ref long budget, Dictionary<PdfDictionary, PdfDictionary>? borrowed = null,
         HashSet<PdfDictionary>? ambiguous = null, Dictionary<PdfDictionary, List<PdfDictionary>>? givens = null)
@@ -742,7 +742,7 @@ internal static class ResourceUsage
         var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
         var pending = new Stack<(PdfDictionary Resources, int Depth)>();
         if (page.Resources is { } top) pending.Push((top, 0));
-        while (pending.Count > 0 && seen.Count < 10_000)
+        while (pending.Count > 0 && seen.Count < PdfLimits.MaxResourceDictionaries)
         {
             var (resources, depth) = pending.Pop();
             if (!seen.Add(resources)) continue;
@@ -797,7 +797,7 @@ internal static class ResourceUsage
             CollectObjects(doc, content.Array, content.Length, page.Resources, page.Resources, null, used, visited, 0, ref budget);
         }
         if (page.Dictionary.Get(PdfName.Get("Annots")) is not PdfArray annots) return;
-        for (var i = 0; i < annots.Count && i < 10_000; i++)
+        for (var i = 0; i < annots.Count && i < PdfLimits.MaxPageAnnotations; i++)
         {
             if (annots.Get(i) is not PdfDictionary annot || annot.GetDictionary(PdfName.Get("AP")) is not { } ap) continue;
             foreach (var (_, value) in ap.Entries)

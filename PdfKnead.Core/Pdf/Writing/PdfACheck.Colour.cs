@@ -68,10 +68,10 @@ public static partial class PdfACheck
             other is not null && (ReferenceEquals(profile, other) || profile.Id is { } a && other.Id is { } b && a.Number == b.Number ||
                                   Graphics.Icc.IccProfile.SameProfile(data, StreamData(other)));
 
-        /// <summary>A colour space in use: device spaces must be covered by the output intent or a default space (6.2.4.3).</summary>
+        /// <summary>A colour space in use: device spaces must be covered by the output intent or a default space (ISO 19005-2, 6.2.4.3).</summary>
         private void ColorSpace(PdfObject? space, PdfDictionary? resources, int depth)
         {
-            if (space is null || depth > 8) return;
+            if (space is null || depth > PdfLimits.MaxColorSpaceNesting) return;
             switch (space)
             {
                 case PdfName name when name.Value is "DeviceRGB" or "DeviceCMYK" or "DeviceGray":
@@ -118,7 +118,7 @@ public static partial class PdfACheck
                             // description, copyright and media white point are required (ICC.1, 8.2; docs/FEHLERGEDAECHTNIS.md, No. 1133)
                             else if (Graphics.Icc.CalibratedProfile.MissingRequiredTags(profileData).Length > 0)
                                 Add(PdfARules.IccProfileValid, Tr.T("Dem Profil eines ICC-Farbraums fehlt eine Pflichtangabe (Beschreibung, Urheberrecht oder Medienweiß)."));
-                            // part 4: not the output intent's CMYK profile, nor the blending space's (6.2.4.2)
+                            // part 4: not the output intent's CMYK profile, nor the blending space's (ISO 19005-4, 6.2.4.2)
                             // (on a page with an output intent of its own that one is the current one, PDF 2.0; No. 520)
                             if (components == 4 && SameProfile(profile, profileData, _pageIntentProfile ?? _intentProfile))
                                 Add(PdfARules.IccNotIntent, Tr.T("Ein ICC-Farbraum nutzt das CMYK-Profil der Ausgabebedingung oder des Mischfarbraums."));
@@ -136,7 +136,7 @@ public static partial class PdfACheck
             }
         }
 
-        /// <summary>Every spot colour of a DeviceN space (not None, not a process colour) is described in its /Colorants (6.2.4.4); the
+        /// <summary>Every spot colour of a DeviceN space (not None, not a process colour) is described in its /Colorants (ISO 19005-2, 6.2.4.4); the
         /// Separation spaces there count as all others.</summary>
         private void Colorants(PdfArray space, PdfDictionary? resources, int depth)
         {
@@ -160,7 +160,7 @@ public static partial class PdfACheck
                 ColorSpace(processSpace, resources, depth + 1);
         }
 
-        /// <summary>All Separation spaces of one colourant have the same alternate space and tint transform (6.2.4.4).</summary>
+        /// <summary>All Separation spaces of one colourant have the same alternate space and tint transform (ISO 19005-2, 6.2.4.4).</summary>
         private void Separation(PdfName colorant, PdfObject alternate, PdfObject tint)
         {
             if (!Utf8(colorant.Value)) Add(PdfARules.NamesUtf8, Tr.T("Der Name einer Sonderfarbe ist kein gültiges UTF-8."));

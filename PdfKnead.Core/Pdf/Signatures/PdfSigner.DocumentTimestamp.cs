@@ -31,7 +31,7 @@ public static partial class PdfSigner
             cancel.ThrowIfCancellationRequested();
             var (bytes, gap, attach) = PrepareDocumentTimestamp(doc, reserve, writeMac);
             var token = SignatureTimestamps.TokenFor(Digest(doc, bytes, gap), authority, cancel);
-            // the MAC of the revision on the time stamp token's signer (6.5.2: „digital signature or document time stamp signature“)
+            // the MAC of the revision on the time stamp token's signer (ISO/TS 32004, 6.5.2: „digital signature or document time stamp signature“)
             if (attach) token = Security.PdfMac.AttachTo(token, Security.PdfMac.KekOf(doc), Digest(doc, bytes, gap));
             if (2 * token.Length > gap.End - gap.Start - 2)
             {

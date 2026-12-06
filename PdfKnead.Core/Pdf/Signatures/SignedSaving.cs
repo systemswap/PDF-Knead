@@ -89,7 +89,7 @@ public static class SignedSaving
         // the certificate of each signature: its own (chosen for it alone) or the default
         SigningCertificate? For(PageElement element) => certificateFor?.Invoke(element.Digital!) ?? certificate;
         if (pending.Any(p => For(p.Element) is null)) throw new ArgumentNullException(nameof(certificate));
-        // a key that signs once per signature learns beforehand how many there are (a remote service: one release for all; 9.4.2)
+        // a key that signs once per signature learns beforehand how many there are (a remote service: one release for all; docs/ABLAUFPLAN.md, 9.4.2)
         foreach (var group in pending.GroupBy(p => For(p.Element)!))
             if (group.Key.Key is Platform.IRemoteKey remote) remote.Expect(group.Count());
         var without = pages.Select(p => p.Elements.Any(e => e.Digital is not null)
@@ -145,7 +145,7 @@ public static class SignedSaving
             }).ToList();
             var found = RevocationInfo.Collect(chains, revocation, when, cancel);
             // what the new CMS blocks carry is not repeated in /DSS — only what a checker cannot find there; the root stays (also an own
-            // certificate, which is its own root), as do the responders' certificates (EN 319 142-1, 6.3; No. 534); older and foreign
+            // certificate, which is its own root), as do the responders' certificates (ETSI EN 319 142-1, 6.3; No. 534); older and foreign
             // signatures keep theirs (AddArchiveTimestamp)
             var carried = made.SelectMany(LongTermValidation.CertificatesOf).Select(Convert.ToBase64String).ToHashSet(StringComparer.Ordinal);
             found.Certificates.RemoveAll(c => carried.Contains(Convert.ToBase64String(c)) && !RevocationInfo.SelfIssued(c));

@@ -76,7 +76,7 @@ public sealed partial class TextShaper
     /// OO, reversed I, U+0F72, U+0F7A–U+0F7D, U+0F80) that the canonical order puts before it — the signs below the stack stand next to it,
     /// as the fonts form them (Nya with U as one glyph, I above it). Marks of different classes are canonically equivalent in either order,
     /// so every equivalent spelling still gets the same glyphs; marks of one class keep their order. Measured with Microsoft Himalaya: with the
-    /// plain canonical order 44 samples otherwise than the shaping library, none with this order (docs/FEHLERGEDAECHTNIS.md, No. 1183).
+    /// plain canonical order 44 samples otherwise than the shaping library, none with this order (docs/FEHLERGEDAECHTNIS.md, No. 1183; S-A A228).
     /// </summary>
     private static void TibetanBelowVowelsFirst(List<ShapedGlyph> run, List<int> codePoints)
     {
@@ -95,7 +95,7 @@ public sealed partial class TextShaper
     /// <summary>
     /// Composes two neighbouring characters of the block <paramref name="first"/> … <paramref name="last"/> that compose canonically (NFC) into
     /// the composed character, where the font has its glyph — in Myanmar U+1025 U+102E into U+1026, so that the vowel letter UU looks the same
-    /// typed either way (The Unicode Standard 3.11; before, the two spellings gave different glyphs). The composed glyph stands for the text of
+    /// typed either way (The Unicode Standard 3.11; before, the two spellings gave different glyphs; S-A A245). The composed glyph stands for the text of
     /// both characters.
     /// </summary>
     private void ComposeCanonically(List<ShapedGlyph> run, List<int> codePoints, int first, int last, Work work)
@@ -130,7 +130,7 @@ public sealed partial class TextShaper
     /// signs (classes 103 and 107), but SARA U and SARA UU must stand below the consonant diacritic and the tone mark above the tilde (The
     /// Unicode Standard 16.1.1). The mark moves before the first Thai sign of its side in the sequence of marks, so that the font's
     /// mark-to-mark stacks the Thai sign outside it; the consonant and its marks become one cluster with the text as typed. No other
-    /// canonical reordering in Thai (fonts are built for the typed order there, docs/FEHLERGEDAECHTNIS.md, No. 1179). Before, the macron below
+    /// canonical reordering in Thai (fonts are built for the typed order there, docs/FEHLERGEDAECHTNIS.md, No. 1179; S-A A228). Before, the macron below
     /// stood under SARA U and the tilde over the tone mark (No. 1183).
     /// </summary>
     private static void ThaiConsonantDiacritics(List<ShapedGlyph> run, List<int> codePoints, Work work)

@@ -13,6 +13,12 @@ namespace PdfKnead.Core.Pdf.Writing;
 /// </summary>
 internal static class PdfAFileSyntax
 {
+    /// <summary>The most cross-reference sections followed back along /Prev.</summary>
+    private const int MaxSectionsFollowed = 1000;
+
+    /// <summary>The most subsections of one cross-reference table that are read; a table with more is not followed to its trailer.</summary>
+    private const int MaxXRefSubsections = 1_000_000;
+
     /// <summary>The largest object read byte by byte; a stream's data is skipped by its length, not read.</summary>
     private const int MaxObjectHead = 1 << 20;
 
@@ -96,7 +102,7 @@ internal static class PdfAFileSyntax
 
     /// <summary>
     /// Reads an object's body from <paramref name="from"/> to the keyword „stream“ or „endobj“ (<paramref name="keyword"/>; null if neither
-    /// follows) and returns the position after it; checks the hexadecimal strings on the way (6.1.6).
+    /// follows) and returns the position after it; checks the hexadecimal strings on the way (ISO 19005-2, 6.1.6).
     /// </summary>
     private static int Body(ReadOnlySpan<byte> data, int from, Action<PdfARule, string> add, out string? keyword, PdfALimits limits)
     {
@@ -133,7 +139,7 @@ internal static class PdfAFileSyntax
                     while (i + 1 < data.Length && !White(data[i + 1]) && !Delimiter(data[i + 1])) i++;
                     break;
                 case (byte)'+' or (byte)'-' or (byte)'.' or >= (byte)'0' and <= (byte)'9' when i == 0 || White(data[i - 1]) || Delimiter(data[i - 1]):
-                    // numbers as written (the parser rounds what lies beyond its precision, 6.1.13)
+                    // numbers as written (the parser rounds what lies beyond its precision, ISO 19005-2, 6.1.13)
                     var start = i;
                     while (i + 1 < data.Length && !White(data[i + 1]) && !Delimiter(data[i + 1])) i++;
                     var faults = ContentConformance.Number(data[start..(i + 1)], limits.Real);
@@ -164,7 +170,7 @@ internal static class PdfAFileSyntax
 
     /// <summary>
     /// A stream's data from <paramref name="start"/> on: /Length is the number of bytes up to the end-of-line marker before „endstream“
-    /// (6.1.7.1). Where /Length does not lead to „endstream“, the real length is where the keyword first follows.
+    /// (ISO 19005-2, 6.1.7.1). Where /Length does not lead to „endstream“, the real length is where the keyword first follows.
     /// </summary>
     private static void Stream(PdfDocument doc, int number, long start, Action<PdfARule, string> add)
     {
@@ -190,7 +196,8 @@ internal static class PdfAFileSyntax
         return tail.StartsWith("endstream"u8);
     }
 
-    /// <summary>Each classic cross-reference section from „startxref“ back along /Prev: „xref“ followed by one end-of-line marker (6.1.4).</summary>
+    /// <summary>Each classic cross-reference section from „startxref“ back along /Prev: „xref“ followed by one end-of-line marker
+    /// (ISO 19005-2, 6.1.4).</summary>
     /// <summary>
     /// The cross-reference sections from the last on (by /Prev): „xref“ followed by one end-of-line marker; in PDF/A-1 (ISO 19005-1, 6.1.4)
     /// no cross-reference streams, also not those of a hybrid file (/XRefStm), and each subsection header „first count“ with a single space.
@@ -203,7 +210,7 @@ internal static class PdfAFileSyntax
         if (at < 0 || !long.TryParse(tail[(at + 9)..].Trim().Split('\n', '\r')[0].Trim(), out var section)) return;
         var header = HeaderOffset(doc);
         var seen = new HashSet<long>();
-        while (section >= 0 && section + header < doc.FileSize && seen.Add(section) && seen.Count < 1000)
+        while (section >= 0 && section + header < doc.FileSize && seen.Add(section) && seen.Count < MaxSectionsFollowed)
         {
             var bytes = At(doc, section + header, 64 * 1024);
             if (!bytes.StartsWith("xref"u8))
@@ -236,7 +243,7 @@ internal static class PdfAFileSyntax
     /// <returns>Where the trailer starts; -1 where the table cannot be followed.</returns>
     private static long Subsections(PdfDocument doc, long position, Action<PdfARule, string> add)
     {
-        for (var n = 0; n < 1_000_000 && position < doc.FileSize; n++)
+        for (var n = 0; n < MaxXRefSubsections && position < doc.FileSize; n++)
         {
             var line = At(doc, position, 64);
             var end = line.IndexOfAny((byte)'\r', (byte)'\n');

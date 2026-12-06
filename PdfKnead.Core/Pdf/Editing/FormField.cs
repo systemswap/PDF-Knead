@@ -3,7 +3,7 @@ using PdfKnead.Core.Pdf.Objects;
 
 namespace PdfKnead.Core.Pdf.Editing;
 
-/// <summary>Kind of a form field (12.7.4).</summary>
+/// <summary>Kind of a form field (ISO 32000-2, 12.7.4).</summary>
 public enum FormFieldKind
 {
     /// <summary>Text field (/FT /Tx).</summary>
@@ -23,7 +23,7 @@ public enum FormFieldKind
 }
 
 /// <summary>
-/// Form field behind a widget of another program: kind, flags and value, also inherited from parent fields (12.7.4.1).
+/// Form field behind a widget of another program: kind, flags and value, also inherited from parent fields (ISO 32000-2, 12.7.4.1).
 /// <see cref="Field"/> is the terminal field (it carries /V); for a merged field and widget it is the widget itself.
 /// </summary>
 public sealed class FormField
@@ -112,21 +112,30 @@ public sealed class FormField
     /// <summary>Whether the field can be filled in (not read-only, not a push button, not a signature field — that has its own tool).</summary>
     public bool Fillable => !ReadOnly && Kind is not (FormFieldKind.PushButton or FormFieldKind.Signature);
 
-    /// <summary>Full name (names of the parents joined with points, 12.7.4.2).</summary>
-    public string Name
+    /// <summary>Full name (names of the parents joined with points, ISO 32000-2, 12.7.4.2).</summary>
+    public string Name => FullName(Field);
+
+    /// <summary>
+    /// The full name of a field dictionary: the names (/T) of the field and of its parents, the topmost first, joined with points
+    /// (ISO 32000-2, 12.7.4.2); a node without a name adds nothing. The one place the name is put together — the programs that fill,
+    /// link, compare and check fields all ask here.
+    /// </summary>
+    /// <remarks>
+    /// In a damaged file the parents can form a circle (a field naming itself as its parent). Each node is named once, and the node at
+    /// which the circle closes once more in front: the field so reads as one within another field, as it is stored, and is not linked to
+    /// other fields by its name (<see cref="FieldLinks"/> leaves names with points alone). Named once only, it would carry the bare name
+    /// of unrelated fields, be made one field with them when the file is written, and lose its value to theirs.
+    /// </remarks>
+    /// <param name="field">The field (or a widget that is its own field).</param>
+    /// <returns>The name; empty if no node has one.</returns>
+    public static string FullName(PdfDictionary field)
     {
-        get
-        {
-            var parts = new List<string>();
-            var current = Field;
-            for (var depth = 0; depth < 32 && current is not null; depth++)
-            {
-                if (current.Get(T) is PdfString t) parts.Add(t.ToText());
-                current = current.Get(Parent) as PdfDictionary;
-            }
-            parts.Reverse();
-            return string.Join('.', parts);
-        }
+        var parts = new List<string>();
+        foreach (var current in Document.ParentChain.Of(field))
+            if (current.Get(T) is PdfString t) parts.Add(t.ToText());
+        if (Document.ParentChain.Closing(field)?.Get(T) is PdfString closing) parts.Add(closing.ToText());
+        parts.Reverse();
+        return string.Join('.', parts);
     }
 
     /// <summary>Stored value: text, selected option (export value) or state of the field (/V); "" without one.</summary>
@@ -148,7 +157,7 @@ public sealed class FormField
     /// <summary>
     /// On state of this widget: the name in /AP /N other than "Off" (check boxes and radio buttons); without appearance states the state it is
     /// in (/AS) or, for a check box, the value of its field (/V) when either is not "Off" — the name the appearance states would carry
-    /// (12.7.5.2.3; docs/FEHLERGEDAECHTNIS.md, No. 889); null otherwise.
+    /// (ISO 32000-2, 12.7.5.2.3; docs/FEHLERGEDAECHTNIS.md, No. 889); null otherwise.
     /// </summary>
     public string? OnState
     {
@@ -224,15 +233,6 @@ public sealed class FormField
             if (kids.Get(i) is PdfDictionary kid && kid.Get(T) is not PdfString) yield return kid;
     }
 
-    /// <summary>Field property, also inherited from parent fields; depth limited against cycles.</summary>
-    internal static PdfObject? Inherited(PdfDictionary field, PdfName key)
-    {
-        var current = field;
-        for (var depth = 0; depth < 32 && current is not null; depth++)
-        {
-            if (current.Get(key) is not PdfNull and var value) return value;
-            current = current.Get(Parent) as PdfDictionary;
-        }
-        return null;
-    }
+    /// <summary>Field property, also inherited from parent fields.</summary>
+    internal static PdfObject? Inherited(PdfDictionary field, PdfName key) => Document.ParentChain.Value(field, key);
 }

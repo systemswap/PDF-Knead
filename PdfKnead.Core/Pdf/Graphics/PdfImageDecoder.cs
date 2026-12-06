@@ -315,7 +315,7 @@ public static class PdfImageDecoder
         return size;
     }
 
-    // the full key, else its abbreviation (inline images); an entry whose reference leads nowhere counts as absent (7.3.9; S-A A67,
+    // the full key, else its abbreviation (inline images); an entry whose reference leads nowhere counts as absent (ISO 32000-2, 7.3.9; S-A A67,
     // docs/FEHLERGEDAECHTNIS.md, No. 948)
     internal static PdfObject Get(PdfDictionary d, string full, string abbr) =>
         d.Get(PdfName.Get(full)) is not PdfNull and var value ? value : d.Get(PdfName.Get(abbr));
@@ -328,17 +328,20 @@ public static class PdfImageDecoder
         var height = (int)(Get(dict, "Height", "H").AsNumber() ?? 0);
         if (width <= 0 || height <= 0 || width > MaxSide || height > MaxSide || (long)width * height > MaxPixels) return null;
 
+        // S-A A179: an image without /BitsPerComponent is read with 8 bits instead of being left out
         var bpc = stencil ? 1 : (int)(Get(dict, "BitsPerComponent", "BPC").AsNumber() ?? 8);
         var decodeArray = PdfFunction.Numbers(Get(dict, "Decode", "D") as PdfArray);
         var spaceObj = Get(dict, "ColorSpace", "CS");
         // the variant for the rendering intent and black point compensation (ISO 32000-2, 8.6.5.8, 8.6.5.9); for CMYK JPEGs it also gives
         // the profile handed to the codec (docs/FEHLERGEDAECHTNIS.md, No. 573)
+        // S-A A180: an image without /ColorSpace (other than JPEG 2000 and masks) is read in DeviceGray instead of being left out
         var space = stencil || spaceObj is PdfNull ? ColorSpace.DeviceGray : ColorSpace.Create(spaceObj, resources, doc).WithRendering(renderingIntent, blackPoint);
         var n = Math.Max(space.Components, 1);
         var rowBytesLong = ((long)width * n * Math.Clamp(bpc, 1, 32) + 7) / 8;
         if (rowBytesLong > int.MaxValue / 2) return null;
         var rowBytes = (int)rowBytesLong;
         // a colour key (/Mask as an array) — unless an /SMask overrides it (ISO 32000-2, 8.9.5.1, Table 87; docs/FEHLERGEDAECHTNIS.md, No. 764)
+        // S-A A183: the colour key applies to an inline image as well, although the norm does not list /Mask for one
         var colorKey = stencil || dict.Get(PdfName.Get("SMask")) is PdfStream ? null : Get(dict, "Mask", "Mask") as PdfArray;
         var keyRanges = colorKey is null ? null : PdfFunction.Numbers(colorKey);
         var inverted = decodeArray is { Length: >= 2 } && decodeArray[0] > decodeArray[1];
@@ -372,6 +375,8 @@ public static class PdfImageDecoder
         {
             // expected size of the raw data, so that Flate decodes into an array of exactly the right size
             var hint = (int)Math.Min(int.MaxValue / 2, (long)rowBytes * height);
+            // S-A A86, S-A A110: an inline image with /JBIG2Decode or /JPXDecode, which inline images may not use, is read like the same
+            // image as an XObject — display, text and blacking out take it from this one decoder
             var decoded = stream is not null ? doc.DecodeStream(stream, hint) : StreamFilters.Decode(inlineData ?? [], InlineFilters(dict), hint);
             if (decoded.ImageFilter is { Value: "JBIG2Decode" }) decoded = Jbig2(decoded, doc, width, height);
 
@@ -381,15 +386,16 @@ public static class PdfImageDecoder
                 // a /ColorSpace of the image that fits the channels determines them, the colour specifications of the data are ignored
                 // (ISO 32000-2, 7.4.9)
                 ColorSpace? declared = spaceObj is not PdfNull && !stencil ? space : null;
-                // /SMaskInData for data without a channel definition, channels no colour fits (docs/FEHLERGEDAECHTNIS.md, No. 996)
+                // /SMaskInData for data without a channel definition, channels no colour fits (docs/FEHLERGEDAECHTNIS.md, No. 996; S-A A114, S-A A115)
                 if (Jpx(decoded.Data, doc, applyPalette: !(declared?.IsIndexed ?? false), n => declared is null || declared.Components != n, limits.Full,
                         declared is { IsIndexed: true } ? decodeArray : null, SMaskInData(dict), declared?.Components) is not { } decodedJpx) return null;
                 var jpx = stencil ? decodedJpx : decodedJpx.Fitted(declared?.Components);
+                // S-A A76: the size of the JPEG 2000 data counts where /Width and /Height say another — the image fills its rectangle either way
                 (width, height) = (jpx.Width, jpx.Height);
                 if (stencil) return JpxStencil(jpx, inverted, stencilColor);
                 var jpxSpace = JpxSpace(declared, jpx, doc, renderingIntent, blackPoint);
                 // /Decode counts with a /ColorSpace of the image (on the samples stretched to 8 bits, the same mapping), without one it is
-                // ignored (ISO 32000-2, 7.4.9); for /Indexed the decoder has mapped the raw indices with their own bits already
+                // ignored (ISO 32000-2, 7.4.9; S-A A191); for /Indexed the decoder has mapped the raw indices with their own bits already
                 // (docs/FEHLERGEDAECHTNIS.md, No. 739, 945)
                 // an image in the wide working space from its colours at 16 bits: its 8-bit steps are coarser than those of sRGB
                 // (docs/FEHLERGEDAECHTNIS.md, No. 1092)
@@ -515,7 +521,7 @@ public static class PdfImageDecoder
     /// The matte colour of a soft mask (/Matte, ISO 32000-2, 11.6.5.2): the image colours are premultiplied with it. As many finite numbers as
     /// the image's space has components (an indexed space: its base, whose palette colours are premultiplied); null otherwise. The colour is
     /// unblended after the conversion to RGB — exact for DeviceGray and DeviceRGB (also as base of an indexed space), where the conversion is
-    /// linear; an approximation for other spaces (docs/FEHLERGEDAECHTNIS.md, No. 562).
+    /// linear; an approximation for other spaces (docs/FEHLERGEDAECHTNIS.md, No. 562; S-B B05).
     /// </summary>
     private static Rgb? Matte(PdfDictionary mask, ColorSpace space)
     {

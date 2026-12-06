@@ -60,7 +60,7 @@ public sealed partial class PageInterpreter
 
     /// <summary>
     /// Begins a form as a transparency group (/Group /S /Transparency): composited as a whole with the current opacity
-    /// (ca), blend mode and mask; inside, these start afresh (11.6.6). A non-isolated, non-knockout group without any of these looks
+    /// (ca), blend mode and mask; inside, these start afresh (ISO 32000-2, 11.6.6). A non-isolated, non-knockout group without any of these looks
     /// the same as no group, so everything stays as it is. Not so under a mask: inside, the mask starts afresh (an inner one or
     /// /SMask /None) and the outer one applies to the group as a whole, which would be lost without the group.
     /// −1 if no group was begun.
@@ -73,8 +73,8 @@ public sealed partial class PageInterpreter
         var knockout = group.GetBoolean(PdfName.Get("K")) ?? false;
         if (_gs.FillAlpha >= 1 && _gs.BlendMode == 0 && !isolated && !knockout && _gs.SoftMask < 0)
         {
-            // no group needed for the fill, but inside a group the stroking alpha starts at 1 as well (8.4.1, Table 51; before, the outer CA
-            // stayed — docs/FEHLERGEDAECHTNIS.md, No. 1123); the state is the form's own and restored after it
+            // no group needed for the fill, but inside a group the stroking alpha starts at 1 as well (ISO 32000-2, 8.4.1, Table 51; before,
+            // the outer CA stayed — docs/FEHLERGEDAECHTNIS.md, No. 1123); the state is the form's own and restored after it
             if (_gs.StrokeAlpha < 1)
             {
                 _gs.StrokeAlpha = 1;
@@ -157,7 +157,7 @@ public sealed partial class PageInterpreter
     /// a DeviceCMYK fill in a group with an ICC CMYK profile takes that profile, not the output intent. A device space as /CS takes that of
     /// the nearest group around it with the same number of components (11.7.2), so it keeps a redefinition from outside (No. 594; before,
     /// it ended it); another /CS (Lab, CalRGB …) ends it; without /CS, or in a non-isolated group, everything stays as it is. The blending
-    /// itself stays in sRGB (deliberate deviation, No. 567).
+    /// itself stays in sRGB (deliberate deviation, No. 567; S-B B01).
     /// </summary>
     /// <returns>The previous state for <see cref="LeaveGroupSpace"/>.</returns>
     private ColorSpace?[]? EnterGroupSpace(PdfDictionary owner, PdfDictionary? resources, bool page)
@@ -225,7 +225,7 @@ public sealed partial class PageInterpreter
     }
 
     /// <summary>
-    /// /SMask from the ExtGState: /None or a mask dictionary. The mask lies in the space of the current CTM (11.6.5.2): its
+    /// /SMask from the ExtGState: /None or a mask dictionary. The mask lies in the space of the current CTM (ISO 32000-2, 11.6.5.2): its
     /// content is built once per mask and used for each placement with only this matrix (building it per placement made a symbol
     /// with a mask, placed 100,000 times, hold 60 MB).
     /// </summary>
@@ -269,7 +269,7 @@ public sealed partial class PageInterpreter
             var content = inner._builder.Build(inner._currentPageBox);
             // Empty luminosity mask: according to the standard it would block everything (black backdrop), but other readers ignore it
             // (issue14200: a photo with "q Q" as its mask). An empty alpha mask, by contrast, blocks in other readers too
-            // (nonisolated_blend_smask: the red must stay invisible)
+            // (nonisolated_blend_smask: the red must stay invisible; S-A A44)
             if (content.Count == 0 && luminosity) return null;
             // BBox of the group in mask space (after the /Matrix of the group)
             var bbox = Document.PdfRectangle.From(g.Dictionary.Get(PdfName.Get("BBox")));

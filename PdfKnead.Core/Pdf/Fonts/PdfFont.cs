@@ -176,13 +176,13 @@ public abstract class PdfFont
     /// <summary>
     /// Redaction (<see cref="Writing.FontScrub"/>): the glyphs of the embedded font program that this code may show, by every way a
     /// reader may look it up — glyph indices (TrueType, CFF) and glyph names (Type 1). What no code still shown reaches can leave the
-    /// font. Empty if the font is not embedded.
+    /// font (S-A A38). Empty if the font is not embedded.
     /// </summary>
     internal virtual (IReadOnlyList<int> Gids, IReadOnlyList<string> Names) ProgramGlyphs(uint code, int length) => ([], []);
 
     /// <summary>
     /// PDF/A (ISO 19005-2, 6.2.11): a code against the embedded font program, looked up as ISO 32000-1 prescribes (9.6.6, 9.7.4) — without
-    /// the fallbacks of drawing, which other readers do not share.
+    /// the fallbacks of drawing, which other readers do not share (S-A A38).
     /// </summary>
     /// <param name="code">The code.</param>
     /// <param name="length">Length of the code in bytes.</param>
@@ -280,6 +280,7 @@ public abstract class PdfFont
         "WinAnsiEncoding" => FontTables.WinAnsiEncoding,
         "MacRomanEncoding" => FontTables.MacRomanEncoding,
         "MacExpertEncoding" => FontTables.MacExpertEncoding,
+        // S-A A194: /StandardEncoding is no name the norm allows for /Encoding, but it is read as its table, as common readers read it
         "StandardEncoding" => FontTables.StandardEncoding,
         _ => null,
     };
@@ -356,7 +357,7 @@ internal sealed partial class SimpleFont : PdfFont
             if (embedded is null && isSymbol) baseTable = FontTables.SymbolSetEncoding;
             else if (embedded is null && isDingbats) baseTable = FontTables.ZapfDingbatsEncoding;
             else if (embedded is { Type1: not null } || embedded is { Cff: not null, IsTrueType: false }) baseTable = null;   // built-in encoding
-            // nonsymbolic: StandardEncoding (ISO 32000-2, Table 112), a TrueType font WinAnsi as widely used readers (No. 571, E-11). Without an
+            // nonsymbolic: StandardEncoding (ISO 32000-2, Table 112), a TrueType font WinAnsi as widely used readers (No. 571, E-11; S-B B06). Without an
             // embedded program the font's /Subtype decides, not the substitute the reader draws with — a TrueType file for every standard font,
             // so Helvetica read 0x27 as ' instead of ’ (docs/FEHLERGEDAECHTNIS.md, No. 769)
             else if (!_symbolic)
@@ -372,7 +373,7 @@ internal sealed partial class SimpleFont : PdfFont
         }
         _namesFromPdf = baseTable is not null || hasDifferences;
         // only an embedded program with a (3,0) subtable can show that its codes are those of the Windows code page (the code at U+F000
-        // plus its value); a subset whose (1,0) subtable numbers its glyphs from 33 on says nothing about its characters
+        // plus its value); a subset whose (1,0) subtable numbers its glyphs from 33 on says nothing about its characters (S-A A291)
         _codesReadAsWinAnsi = _toUnicode is null && _symbolic && embedded is { IsTrueType: true, OpenType: { } table } && table.HasCmap(3, 0);
 
         // widths (1/1000 em)
@@ -432,7 +433,7 @@ internal sealed partial class SimpleFont : PdfFont
                    // Windows code page and holds its glyphs in the (3,0) subtable at U+F000 plus the code (the symbol encoding of
                    // OpenType, cmap, platform 3 encoding 0): such a code reads as WinAnsiEncoding gives it, as three of four reference
                    // readers — before, this text read as nothing: no search, no copy, no further matches when redacting
-                   // (docs/FEHLERGEDAECHTNIS.md, No. 1289). The strict reading for PDF/A (PdfFont.Strict) stays without it
+                   // (docs/FEHLERGEDAECHTNIS.md, No. 1289). The strict reading for PDF/A (PdfFont.Strict) stays without it (S-A A291)
                    ?? (_codesReadAsWinAnsi && FontTables.WinAnsiEncoding[c] is { Length: > 0 } ansi
                        && _program.OpenType!.Lookup(3, 0, 0xF000 + c) > 0 ? GlyphNames.ToUnicode(ansi) : null);
         var glyph = new PdfGlyph(outline, toText, width, text);
@@ -512,8 +513,8 @@ internal sealed partial class SimpleFont : PdfFont
         var scale = _program.FontMatrix.A;
         if (_program.Type1 is { } t1)
         {
-            // a name of /Differences the program lacks is replaced by .notdef (9.6.5.2; before the glyph of the built-in encoding at the code,
-            // as one of three reference readers — probe K11, No. 1153); other codes without a glyph keep the built-in encoding
+            // a name of /Differences the program lacks is replaced by .notdef (ISO 32000-2, 9.6.5.2; before the glyph of the built-in encoding
+            // at the code, as one of three reference readers — probe K11, No. 1153); other codes without a glyph keep the built-in encoding
             var n = name is not null && t1.HasGlyph(name) ? name
                 : name is not null && _fromDifferences[code] ? ".notdef"
                 : t1.Encoding[code] is { Length: > 0 } builtin ? builtin : name ?? ".notdef";
@@ -543,7 +544,7 @@ internal sealed partial class SimpleFont : PdfFont
     /// The Symbolic bit decides (ISO 32000-2, 9.8.2: Symbolic and Nonsymbolic both set is an error, a reader checks the Symbolic bit) —
     /// unless both are set and the font brings an /Encoding: a symbolic TrueType font has none (9.6.5.4), so the producer meant the names
     /// (test file issue20232: code 71 named Ccedilla, the (3,0) cmap keyed by Latin-1 codes; the code itself finds an empty glyph). As before
-    /// then (docs/FEHLERGEDAECHTNIS.md, No. 571).
+    /// then (docs/FEHLERGEDAECHTNIS.md, No. 571; S-A A39, S-B B06).
     /// </summary>
     internal static bool SymbolicFlag(int flags, PdfDictionary font) =>
         (flags & 4) != 0 && ((flags & 32) == 0 || font.Get(PdfName.Get("Encoding")) is null or PdfNull);
@@ -577,7 +578,7 @@ internal sealed partial class SimpleFont : PdfFont
             if (gid <= 0) gid = Math.Max(0, ot.GlyphByName(name));
             // neither the name's character in (3,1) nor its glyph in post (a name outside the glyph list, as „g5167“, or a character (3,1)
             // lacks): the code itself through (3,1), as all three reference readers draw names outside the glyph list and two of three the
-            // others (probes N2a–N2h, real file issue13316; docs/FEHLERGEDAECHTNIS.md, No. 1199) — still not through (1,0)
+            // others (probes N2a–N2h, real file issue13316; docs/FEHLERGEDAECHTNIS.md, No. 1199) — still not through (1,0) (S-A A255)
             if (gid <= 0 && only31 && !_symbolic) gid = ot.Lookup(3, 10, code) is > 0 and var wideCode ? wideCode : Math.Max(0, ot.Lookup(3, 1, code));
             if (gid <= 0 && !_program.IsEmbedded && _toUnicode?.ToUnicode((uint)code, 1) is { Length: > 0 } text) gid = ot.GlyphForText(text);
         }
@@ -585,7 +586,7 @@ internal sealed partial class SimpleFont : PdfFont
         {
             // a code without a glyph name in a font that is not embedded (StandardEncoding leaves 0x7F–0xA0 and others empty): the raw code means
             // nothing in the substitute program — its (1,0) cmap drew 0x9B as „õ“. /ToUnicode first, as widely used readers, then the code as
-            // Latin-1 (special rule A85; docs/FEHLERGEDAECHTNIS.md, No. 769)
+            // Latin-1 (S-A A85; docs/FEHLERGEDAECHTNIS.md, No. 769)
             // white space (space, tab, line feed, carriage return, no-break space) as the space, also where the file names it .notdef: it
             // keeps its width (test file issue4304: /Differences [32 /.notdef] without /Widths — the words ran together; test file bug_white_space:
             // a tab between words); any other code the file names .notdef draws nothing (test file issue11403 — before, a substitute glyph)
@@ -597,7 +598,8 @@ internal sealed partial class SimpleFont : PdfFont
         }
         // the subtable the norm names decides alone: a symbolic font with (3,0) (without names of the file) takes the code from it only, a
         // non-symbolic one with (3,1) the name through it and post — what they lack draws glyph 0 (it has a width) or nothing, as the reference
-        // readers (probes CM30, CM30p: not the glyph (1,0) gives); the further ways below only where that subtable is missing (9.6.5.4 sentence 54)
+        // readers (probes CM30, CM30p: not the glyph (1,0) gives); the further ways below only where that subtable is missing
+        // (ISO 32000-2, 9.6.5.4 sentence 54)
         var alone = _symbolic ? ot.HasCmap(3, 0) && !_namesFromPdf : name is not null && ot.HasCmap(3, 1);
         if (gid <= 0 && !alone)
         {
@@ -609,13 +611,13 @@ internal sealed partial class SimpleFont : PdfFont
             if (gid <= 0 && (ot.HasCmap(3, 1) || !_program.IsEmbedded)) gid = ot.GlyphForUnicode(code);
             if (gid <= 0 && ot.CmapSubtables.Count == 0 && code < ot.GlyphCount) gid = code;   // broken subset without a cmap
             // otherwise every existing cmap with the raw code, as in common font engines (issue5501: only a (0,0) cmap, shifted codes;
-            // without this step the characters would appear as placeholder boxes)
+            // without this step the characters would appear as placeholder boxes; S-A A40)
             if (gid <= 0)
                 foreach (var (platform, encoding) in ot.CmapSubtables)
                     if (ot.Lookup(platform, encoding, code) is > 0 and var g) { gid = g; break; }
         }
         // Nothing found, but the PDF gives the code a width: draw glyph 0 as common PDF readers do (issue8234:
-        // the cmap maps "ä" to glyph 0). Without a width it stays empty; otherwise placeholder boxes would appear
+        // the cmap maps "ä" to glyph 0). Without a width it stays empty; otherwise placeholder boxes would appear (S-A A41)
         if (gid <= 0 && _program.IsEmbedded && code is >= 0 and < 256 && _hasWidth[code] && _widths[code] > 0) return 0;
         return gid <= 0 ? -1 : gid;
     }
@@ -633,6 +635,9 @@ internal sealed partial class SimpleFont : PdfFont
 /// <summary>Composite font (Type0) with a CIDFont (ISO 32000-2, 9.7): codes are mapped to CIDs through a CMap.</summary>
 internal sealed partial class CompositeFont : PdfFont
 {
+    /// <summary>The longest chain of embedded CMaps followed through /UseCMap; a CMap beyond it is not read.</summary>
+    private const int MaxUseCMapChain = 4;
+
     private readonly CMap _cmap;
     private readonly CMap? _toUnicode;
     private readonly FontProgram? _program;
@@ -712,7 +717,7 @@ internal sealed partial class CompositeFont : PdfFont
             // Unicode, and the substitute draws those characters (Select) — measured: one reference reader draws so and two show the real file
             // that way, all three reference readers read the text so (probes U1a, U1d, U1e; docs/FEHLERGEDAECHTNIS.md, No. 1198). Before, the
             // name was passed over and the CID taken as a glyph of the installed font. Only for a font that is not embedded and not CJK:
-            // an embedded program draws by its codes, a CJK collection has the characters of its CIDs
+            // an embedded program draws by its codes, a CJK collection has the characters of its CIDs (S-A A210)
             if (_toUnicode is null && !cjk && dict.Get(PdfName.Get("ToUnicode")) is PdfName { Value: "Identity-H" or "Identity-V" })
             {
                 _toUnicode = IdentityToUnicode();
@@ -721,7 +726,7 @@ internal sealed partial class CompositeFont : PdfFont
                 if (_cidFontType2 && (_program.IsSystem || _glyphOrder is not null)) _alternate = AlternateReading.CidAsGlyph;
             }
             // No /ToUnicode, the collection Adobe-Identity or Adobe-UCS with Identity-H/-V, and neither an installed font nor the glyph order of
-            // the family, so the CID selects no glyph: the text is the CID read as Unicode (9.10.2 sentence 11 leaves the way to the reader) —
+            // the family, so the CID selects no glyph: the text is the CID read as Unicode (ISO 32000-2, 9.10.2 sentence 11 leaves the way to the reader) —
             // measured: two of the three reference readers read such a CID so, the third through the glyph of its own substitute (probes T9,
             // T13, T15, T17, T18), and one draws those characters, so „Suchen und schwärzen“ must find them. Drawn is what the other two draw: the
             // CID as a glyph number of the substitute in the standard Macintosh order (Select, No. 1245; where the
@@ -732,10 +737,10 @@ internal sealed partial class CompositeFont : PdfFont
                            && dict.Get(PdfName.Get("Encoding")) is PdfName { Value: "Identity-H" or "Identity-V" };
             _cidAsText = identity && !_program.IsSystem && _glyphOrder is null;
             // Security: under the same conditions with an installed font or the glyph order the CID draws that glyph and the text is the one of
-            // the glyph (A258), but one reference reader draws and reads the CID as Unicode (probe T1: codes 0041 0042 show „AB“ there, „^_“ here) — a
+            // the glyph (S-A A258), but one reference reader draws and reads the CID as Unicode (probe T1: codes 0041 0042 show „AB“ there, „^_“ here) — a
             // search for „AB“ must find the place, or „Suchen und schwärzen“ would leave it visible in that reader. The CID read as Unicode is
             // therefore the second reading of each such glyph; a glyph without a text of its own takes it as its text, as two of the three
-            // reference readers read it (No. 1235)
+            // reference readers read it (No. 1235; S-A A290)
             if (identity && !_cidAsText) _alternate = AlternateReading.CidAsUnicode;
             // there two of the three reference readers draw the CID as a glyph number of their substitute, whose first 258 glyphs follow the
             // standard Macintosh order (probes T9, T13, T15, T17: codes 0041 0042 show „^_“ there, the third draws „AB“), and so does PDF-Knead
@@ -774,7 +779,7 @@ internal sealed partial class CompositeFont : PdfFont
         {
             // the program decides the writing mode and its usecmap the CIDs — before a /WMode 1 of the dictionary against 0 in the program
             // replaced the CMap it uses by Identity-V (wrong CIDs). Measured (probes K12, K13): two of three reference readers write such a
-            // font horizontally, and those that draw the glyphs take the CIDs of the base (special rule; docs/FEHLERGEDAECHTNIS.md, No. 1153)
+            // font horizontally, and those that draw the glyphs take the CIDs of the base (special rule; S-A A197; docs/FEHLERGEDAECHTNIS.md, No. 1153)
             return ParseUsing(stream, doc, 0);
         }
         catch (PdfException)
@@ -783,10 +788,10 @@ internal sealed partial class CompositeFont : PdfFont
         }
     }
 
-    /// <summary>A CMap stream with what its /UseCMap supplies (see <see cref="ParseCMap"/>); also for ToUnicode CMaps (9.10.3).</summary>
+    /// <summary>A CMap stream with what its /UseCMap supplies (see <see cref="ParseCMap"/>); also for ToUnicode CMaps (ISO 32000-2, 9.10.3).</summary>
     internal static CMap ParseUsing(PdfStream stream, PdfDocument doc, int depth)
     {
-        var parent = depth < 4 ? stream.Dictionary.Get(PdfName.Get("UseCMap")) switch
+        var parent = depth < MaxUseCMapChain ? stream.Dictionary.Get(PdfName.Get("UseCMap")) switch
         {
             PdfName name => PredefinedCMaps.Get(name.Value),
             PdfStream other when !ReferenceEquals(other, stream) => ParseUsing(other, doc, depth + 1),
@@ -972,14 +977,14 @@ internal sealed partial class CompositeFont : PdfFont
             // without text: glyph IDs of the installed font, otherwise through the glyph order of the family
             // the CID itself: a CIDToGIDMap belongs to an embedded program (ISO 32000-2, 9.7.4.2 — before it was applied to the installed
             // font too, unlike two of three reference readers: probes K14, U1b, No. 1153; with /ToUnicode /Identity-H as a name the text above
-            // decides, No. 1198)
+            // decides, No. 1198; S-A A210)
             var number = cid;
             if (program.IsSystem) return (sub.Outline(number), toText, ReverseCmap(sub, number));
             if (_glyphOrder is { } order && number > 0 && number < order.Length && order[number] > 0)
                 return (sub.Outline(sub.GlyphForUnicode(order[number])), toText, ((char)order[number]).ToString());
             // the CID selects no glyph (_cidAsText): drawn as a glyph number of the substitute in the standard Macintosh order, as two of the
             // three reference readers draw it (their substitutes follow that order in their first 258 glyphs; probes T9, T13, T15, T17, T18) —
-            // the glyph found by its name, else by its character; the text stays the CID as Unicode (special rule A258; docs/FEHLERGEDAECHTNIS.md,
+            // the glyph found by its name, else by its character; the text stays the CID as Unicode (S-A A258; docs/FEHLERGEDAECHTNIS.md,
             // No. 1205, 1245)
             if (_cidAsText && StandardOrderGlyph(sub, number) is > 0 and var standard) return (sub.Outline(standard), toText, null);
             return (GlyphOutline.Empty, toText, null);
@@ -989,8 +994,9 @@ internal sealed partial class CompositeFont : PdfFont
             // CFF under CIDFontType2 with a CIDToGIDMap (bug1186827): the mapping applies here as well. If the CFF is CID-keyed, its
             // result is again a CID that only the charset of the CFF turns into a glyph, as in common font engines (issue15559).
             // Under CIDFontType0 the mapping is not actually intended, but other readers follow it there too (issue7901: name-keyed
-            // OpenType CFF, garbled text without the mapping); there only for name-keyed CFF, not for CID-keyed CFF
+            // OpenType CFF, garbled text without the mapping); there only for name-keyed CFF, not for CID-keyed CFF (S-A A42)
             var number = _cidToGid is { } cffMap && (_cidFontType2 || !cff.IsCidKeyed) ? MappedGid(cffMap, cid) : cid;
+            // S-A A198: a CID the font has no glyph for draws nothing — neither the notdef CID of its code nor the glyph of CID 0
             var gid = cff.IsCidKeyed ? cff.GlyphByCid(number) : number;
             return (cff.Outline(gid), toText, null);
         }
@@ -1003,7 +1009,7 @@ internal sealed partial class CompositeFont : PdfFont
         }
         if (program.Type1 is { } t1)
         {
-            // Type 1 as a CIDFont (issue11740): CID = glyph in the order of the CharStrings, as in widely used readers
+            // Type 1 as a CIDFont (issue11740): CID = glyph in the order of the CharStrings, as in widely used readers (S-A A43)
             var gid = cid;
             if (_cidToGid is { } map) gid = MappedGid(map, cid);
             return t1.GlyphNameAt(gid) is { } name ? (t1.Outline(name), toText, null) : (GlyphOutline.Empty, toText, null);

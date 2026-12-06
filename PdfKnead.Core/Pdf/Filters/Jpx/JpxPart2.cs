@@ -1,8 +1,8 @@
 namespace PdfKnead.Core.Pdf.Filters.Jpx;
 
 /// <summary>
-/// The extensions of ISO/IEC 15444-2 a JPX baseline reader needs for its codestream (M.9.2.3), which ISO 32000-2, 7.4.9 requires: the
-/// array-based multiple component transformation (Annex J; marker segments MCT, MCC, MCO and CBD, A.3.6–A.3.9) — of it the irreversible
+/// The extensions of ITU-T T.801 a JPX baseline reader needs for its codestream (M.9.2.3), which ISO 32000-2, 7.4.9 requires: the
+/// array-based multiple component transformation (ITU-T T.801, Annex J; marker segments MCT, MCC, MCO and CBD, A.3.6–A.3.9) — of it the irreversible
 /// decorrelation (J.3.1.1.1), with the restrictions of M.9.2.3 — and the non-linearity point transformation (Annex K; NLT, A.3.10) in all three
 /// forms. Other transformations (dependency, reversible decorrelation, wavelet-based) are refused: no baseline file needs them.
 /// </summary>
@@ -14,11 +14,11 @@ internal static class JpxPart2
     /// <summary>Most bytes the intermediate components of one stage of one tile may take: the budget of the machine, at most 1 GB.</summary>
     private static long MaxStageBytes => PdfLimits.Budget(1L << 30);
 
-    /// <summary>Rsiz: extended capabilities of ISO/IEC 15444-2 (the two most significant bits 10 or 11, Table A.2).</summary>
+    /// <summary>Rsiz: extended capabilities of ITU-T T.801 (the two most significant bits 10 or 11, Table A.2).</summary>
     public static bool Extended(int rsiz) => (rsiz & 0x8000) != 0;
 
     /// <summary>
-    /// Rsiz: capabilities ISO/IEC 15444-2, Table A.2 calls required to decode (no useful image without them) and the decoder does not implement:
+    /// Rsiz: capabilities ITU-T T.801, Table A.2 calls required to decode (no useful image without them) and the decoder does not implement:
     /// variable DC offset, variable scalar quantisation, single sample overlap, arbitrary decomposition styles, arbitrary and whole sample
     /// symmetric transformation kernels, arbitrary shaped region of interest, precinct-dependent quantisation. The multiple component
     /// transformation (bit 8) is implemented; the capabilities only useful to decode (trellis coded quantisation, visual masking, non-linearity)
@@ -34,11 +34,12 @@ internal static class JpxPart2
 
     private static int U16(byte[] d, int i) => d[i] << 8 | d[i + 1];
 
-    // ---- Marker segments: series of segments with the same index in the same header, joined in the order of Z (J.2)
+    // ---- Marker segments: series of segments with the same index in the same header, joined in the order of Z (ITU-T T.801, J.2)
 
     /// <summary>
-    /// One MCT segment (A.3.7): appended to its series by Zmct. A segment too short for Zmct and Imct (and Ymct in the first) is passed over and
-    /// counts as damaged (<see cref="JpxPart2Header.Damaged"/>), as MCO and NLT — before it went without a word (probe of 23.11.2026).
+    /// One MCT segment (ITU-T T.801, A.3.7): appended to its series by Zmct. A segment too short for Zmct and Imct (and Ymct in the first) is
+    /// passed over and counts as damaged (<see cref="JpxPart2Header.Damaged"/>), as MCO and NLT — before it went without a word (probe of 23.11.2026;
+    /// S-A A158).
     /// </summary>
     public static void ReadMct(JpxPart2Header h, byte[] d, int s, int e)
     {
@@ -61,8 +62,8 @@ internal static class JpxPart2
     }
 
     /// <summary>
-    /// One MCC segment (A.3.8): appended to its series by Zmcc; the first carries Qmcc. A segment too short for Zmcc and Imcc (and Ymcc, Qmcc in
-    /// the first) is passed over and counts as damaged, as MCO and NLT — before it went without a word (probe of 23.11.2026).
+    /// One MCC segment (ITU-T T.801, A.3.8): appended to its series by Zmcc; the first carries Qmcc. A segment too short for Zmcc and Imcc (and
+    /// Ymcc, Qmcc in the first) is passed over and counts as damaged, as MCO and NLT — before it went without a word (probe of 23.11.2026; S-A A158).
     /// </summary>
     public static void ReadMcc(JpxPart2Header h, byte[] d, int s, int e)
     {
@@ -91,9 +92,9 @@ internal static class JpxPart2
     }
 
     /// <summary>
-    /// The MCO segment (A.3.9): the MCC index of each stage. A segment whose length is not 3 + Nmco (Equation A-6) — without Nmco, with fewer
-    /// indices than Nmco or with bytes beyond them — gives the stages it has, at most Nmco, as before, and the header counts as damaged
-    /// (<see cref="JpxPart2Header.Damaged"/>), as with NLT; before a short segment went without a word.
+    /// The MCO segment (ITU-T T.801, A.3.9): the MCC index of each stage. A segment whose length is not 3 + Nmco (Equation A-6) — without Nmco,
+    /// with fewer indices than Nmco or with bytes beyond them — gives the stages it has, at most Nmco, as before, and the header counts as damaged
+    /// (<see cref="JpxPart2Header.Damaged"/>), as with NLT; before a short segment went without a word (S-A A158).
     /// </summary>
     public static void ReadMco(JpxPart2Header h, byte[] d, int s, int e)
     {
@@ -108,10 +109,10 @@ internal static class JpxPart2
     }
 
     /// <summary>
-    /// An NLT segment (A.3.10) for one component or (65 535) all. A damaged segment or one with reserved values — too short, a reserved type,
-    /// BDnlt above 38 bits, PTval outside 1 to 32, fewer than two table values — is passed over as before; values the reader can use although
-    /// they are reserved — Cnlt 16 384 to 65 534 (Table A.42: no component), Npoints above 8 191 (Table A.46), Dmax not above Dmin (K-6) — are
-    /// kept; either way the header counts as damaged (<see cref="JpxPart2Header.Damaged"/>; docs/FEHLERGEDAECHTNIS.md, No. 1049).
+    /// An NLT segment (ITU-T T.801, A.3.10) for one component or (65 535) all. A damaged segment or one with reserved values — too short, a reserved type,
+    /// BDnlt above 38 bits, PTval outside 1 to 32, fewer than two table values — is passed over as before (S-A A143); values the reader can use
+    /// although they are reserved — Cnlt 16 384 to 65 534 (Table A.42: no component; S-A A140), Npoints above 8 191 (Table A.46; S-A A141), Dmax
+    /// not above Dmin (K-6; S-A A142) — are kept; either way the header counts as damaged (<see cref="JpxPart2Header.Damaged"/>; docs/FEHLERGEDAECHTNIS.md, No. 1049).
     /// </summary>
     public static void ReadNlt(JpxPart2Header h, byte[] d, int s, int e)
     {
@@ -131,7 +132,7 @@ internal static class JpxPart2
         switch (type)
         {
             case 1 when e - p >= 15:
-                // E, S, T, A, B: each an 8-bit integer and a 16-bit fraction of 65 535 steps (Table A.45; docs/FEHLERGEDAECHTNIS.md, No. 971)
+                // E, S, T, A, B: each an 8-bit integer and a 16-bit fraction of 65 535 steps (ITU-T T.801, Table A.45; docs/FEHLERGEDAECHTNIS.md, No. 971)
                 parameters = [.. Enumerable.Range(0, 5).Select(i => d[p + 3 * i] + U16(d, p + 3 * i + 1) / 65535.0)];
                 break;
             case 2 when e - p >= 11:
@@ -170,8 +171,8 @@ internal static class JpxPart2
                 h.Damaged = true;
                 return;
         }
-        // BDnlt above 38 bits is reserved (Table A.43): read as a damaged segment, as before a reserved type — up to 128 bits ran the shifts
-        // of the decoder over without a word (probe of T.801, 23.11.2026, B17)
+        // BDnlt above 38 bits is reserved (ITU-T T.801, Table A.43): read as a damaged segment, as before a reserved type — up to 128 bits ran the shifts
+        // of the decoder over without a word (probe of ITU-T T.801, 23.11.2026, B17)
         if ((depth & 0x7F) + 1 > 38)
         {
             h.Damaged = true;
@@ -180,7 +181,7 @@ internal static class JpxPart2
         h.Nlt[component] = new JpxNonLinearity((depth & 0x7F) + 1, (depth & 0x80) != 0, type, parameters, table, dmin, dmax);
     }
 
-    /// <summary>The CBD segment (A.3.6): bit depth and sign of the reconstructed components; null if damaged.</summary>
+    /// <summary>The CBD segment (ITU-T T.801, A.3.6): bit depth and sign of the reconstructed components; null if damaged (S-A A143).</summary>
     public static JpxComponentDepth[]? ReadCbd(byte[] d, int s, int e)
     {
         if (e - s < 3) return null;
@@ -192,7 +193,7 @@ internal static class JpxPart2
         for (var i = 0; i < count; i++)
         {
             var bd = d[s + 2 + (one ? 0 : i)];
-            // a bit depth above 38 is reserved (Table A.31): the segment counts as damaged (probe of T.801, 23.11.2026, B17)
+            // a bit depth above 38 is reserved (ITU-T T.801, Table A.31): the segment counts as damaged (probe of ITU-T T.801, 23.11.2026, B17)
             if ((bd & 0x7F) + 1 > 38) return null;
             result[i] = new JpxComponentDepth((bd & 0x7F) + 1, (bd & 0x80) != 0);
         }
@@ -212,7 +213,7 @@ internal static class JpxPart2
     }
 
     /// <summary>
-    /// A series of MCT or MCC segments as ISO/IEC 15444-2, A.3.7 sentence 29 and A.3.8 sentence 28 have it: the first segment (Z = 0) names how
+    /// A series of MCT or MCC segments as ITU-T T.801, A.3.7 sentence 29 and A.3.8 sentence 28 have it: the first segment (Z = 0) names how
     /// many follow (Y), and Z runs from 0 to Y without a gap and without a number twice. Before the parts were joined by Z whatever they were;
     /// a gap showed only where the array came out too short, a doubled part counted twice (docs/FEHLERGEDAECHTNIS.md, No. 984).
     /// </summary>
@@ -253,9 +254,10 @@ internal static class JpxPart2
     }
 
     /// <summary>
-    /// The component collections of an MCC series (A.3.8). Values outside their range are read as given and reported (<paramref name="state"/>;
-    /// docs/FEHLERGEDAECHTNIS.md, No. 1049): a number of inputs or outputs of 0 or above 16 384 (Tables A.36 and A.37: 1 to 16 384), and an
-    /// output index named twice in the collections of one MCC (J.2.3.3) — the later collection gives that component, as before.
+    /// The component collections of an MCC series (ITU-T T.801, A.3.8). Values outside their range are read as given and reported
+    /// (<paramref name="state"/>; docs/FEHLERGEDAECHTNIS.md, No. 1049): a number of inputs or outputs of 0 or above 16 384 (Tables A.36 and A.37: 1 to
+    /// 16 384; S-A A145), and an output index named twice in the collections of one MCC (J.2.3.3; S-A A144) — the later collection gives that
+    /// component, as before.
     /// </summary>
     private static List<JpxCollection> ParseCollections(int count, List<(int Z, byte[] Data)> parts, JpxDecodeState? state)
     {
@@ -297,11 +299,11 @@ internal static class JpxPart2
         return list;
     }
 
-    // ---- The inverse multiple component transformation (J.2) of one tile
+    // ---- The inverse multiple component transformation (ITU-T T.801, J.2) of one tile
 
     /// <summary>
-    /// The reconstructed components of a tile from its spatially reconstructed ones (J.2.1): stage by stage after the MCO segment, each
-    /// collection an irreversible decorrelation, W = T·C + o (J.3.1.1.1; without an array the identity, without offsets zero). Components no
+    /// The reconstructed components of a tile from its spatially reconstructed ones (ITU-T T.801, J.2.1): stage by stage after the MCO segment,
+    /// each collection an irreversible decorrelation, W = T·C + o (J.3.1.1.1; without an array the identity, without offsets zero). Components no
     /// stage fills stay zero (null components, J.2.3.1). No MCO, or Nmco = 0: the components as they are.
     /// </summary>
     /// <param name="tile">The tile's own values (first tile-part header).</param>
@@ -332,11 +334,11 @@ internal static class JpxPart2
         var samples = input.Length > 0 ? input[0].Length : 0;
         var current = input;
         // all stages and collections of the tile together: up to 255 stages (the same collection again and again) of up to 65 535 collections
-        // each, every one within the limit alone, made trillions of multiplications from a header of some kilobytes (probe of T.801,
+        // each, every one within the limit alone, made trillions of multiplications from a header of some kilobytes (probe of ITU-T T.801,
         // 23.11.2026, B16)
         long total = 0;
         // each MCC and MCT series put together and read once per tile: a stage repeating the same collection, or many collections naming the
-        // same array, joined and converted the whole series again each time (probe of T.801, 23.11.2026)
+        // same array, joined and converted the whole series again each time (probe of ITU-T T.801, 23.11.2026)
         var collectionsOf = new Dictionary<int, List<JpxCollection>>();
         var arrays = new Dictionary<(int Index, int Type), double[]?>();
         double[]? ArrayOf(int index, int type) =>
@@ -357,7 +359,7 @@ internal static class JpxPart2
                 int n = c.Inputs.Length, m = c.Outputs.Length;
                 // crafted files: thousands of components in one collection would cost hours (m · n operations per sample)
                 // a collection without inputs still fills m components (from its offsets), and outputs named twice make count small: every output
-                // counts as at least one operation per sample (probe of T.801, 23.11.2026)
+                // counts as at least one operation per sample (probe of ITU-T T.801, 23.11.2026)
                 var work = (long)Math.Max(1, m) * Math.Max(1, n) * Math.Max(1, samples);
                 if (work > MaxWork || (total += work) > MaxWork) throw new JpxException("JPX: Komponenten-Transformation zu groß");
                 state?.AddWork(work);
@@ -382,6 +384,7 @@ internal static class JpxPart2
                         var offset = T.CreateTruncating(o[i]);
                         for (var k = 0; k < samples; k++) w[k] += offset;
                     }
+                    // S-A A144: an output index two collections name keeps the values of the later one, which overwrites the earlier
                     next[c.Outputs[i]] = w;
                 }
             }
@@ -392,7 +395,7 @@ internal static class JpxPart2
         return result;
     }
 
-    // ---- The reverse non-linearity (Annex K) of one value
+    // ---- The reverse non-linearity (ITU-T T.801, Annex K) of one value
 
     /// <summary>The NLT of a reconstructed component: its own (tile, then main header), else the default for all; null: none.</summary>
     public static JpxNonLinearity? NonLinearityOf(JpxPart2Header tile, JpxPart2Header main, int component) =>
@@ -401,9 +404,9 @@ internal static class JpxPart2
 
     /// <summary>
     /// A decoded value of a non-linearity (in its BDnlt) in the depth of the output component. The output depth comes from the NLT of the main
-    /// header (K.1.3); an NLT of a tile-part header with another depth — or one where the main header has none — gives values of its own depth,
-    /// scaled here: before they were taken as values of the output depth (docs/FEHLERGEDAECHTNIS.md, No. 986). Unsigned values count from 0 to
-    /// their maximum, signed ones from minus to plus their half range.
+    /// header (ITU-T T.801, K.1.3); an NLT of a tile-part header with another depth — or one where the main header has none — gives values of its
+    /// own depth, scaled here: before they were taken as values of the output depth (docs/FEHLERGEDAECHTNIS.md, No. 986). Unsigned values count from 0
+    /// to their maximum, signed ones from minus to plus their half range.
     /// </summary>
     public static double ToDepth(double z, int fromBits, bool fromSigned, int toBits, bool toSigned)
     {
@@ -414,7 +417,7 @@ internal static class JpxPart2
     }
 
     /// <summary>
-    /// The decoded value Z of a reconstructed value y (K.2): gamma style (K.2.1.2, Equation K-2: y/S up to the threshold T, otherwise
+    /// The decoded value Z of a reconstructed value y (ITU-T T.801, K.2): gamma style (K.2.1.2, Equation K-2: y/S up to the threshold T, otherwise
     /// ((|y| + B) / A)^(1/E), odd for negative values — the example of the standard is the curve of ITU-R BT.709; before the threshold was S·T
     /// and A and B were swapped, docs/FEHLERGEDAECHTNIS.md, No. 971), LUT style (K.2.2, K-6 to K-8:
     /// clipped to Dmin … Dmax, linear between the table values), or binary complement to sign-magnitude (K.2.3).
@@ -446,7 +449,7 @@ internal static class JpxPart2
                 var step = (nlt.Dmax - nlt.Dmin) / (table.Length - 1);
                 double zn;
                 // Dmax not above Dmin (reserved, reported when read): every value clips to Dmin, where K-6 puts T_0 — the value at the one point
-                // the range has; before the result was 0 (docs/FEHLERGEDAECHTNIS.md, No. 1049)
+                // the range has; before the result was 0 (docs/FEHLERGEDAECHTNIS.md, No. 1049; S-A A142)
                 if (step <= 0) zn = table[0];
                 else
                 {
@@ -465,13 +468,14 @@ internal static class JpxPart2
     }
 }
 
-/// <summary>Bit depth and sign of a reconstructed component (CBD, A.3.6).</summary>
+/// <summary>Bit depth and sign of a reconstructed component (CBD, ITU-T T.801, A.3.6).</summary>
 internal readonly record struct JpxComponentDepth(int Bits, bool Signed);
 
-/// <summary>A component collection of an MCC segment (A.3.8): transform kind (Xmcc), input and output indices, arrays, reversibility.</summary>
+/// <summary>A component collection of an MCC segment (ITU-T T.801, A.3.8): transform kind (Xmcc), input and output indices, arrays,
+/// reversibility.</summary>
 internal sealed record JpxCollection(int Kind, int[] Inputs, int[] Outputs, int TransformIndex, int OffsetIndex, bool Reversible);
 
-/// <summary>An NLT segment (A.3.10): bit depth and sign of the decoded component, type, parameters (gamma), table (LUT).</summary>
+/// <summary>An NLT segment (ITU-T T.801, A.3.10): bit depth and sign of the decoded component, type, parameters (gamma), table (LUT).</summary>
 internal sealed record JpxNonLinearity(int Bits, bool Signed, int Type, double[] Parameters, double[]? Table, double Dmin, double Dmax);
 
 /// <summary>The Part 2 marker segments of one header (main or first tile-part).</summary>

@@ -136,6 +136,21 @@ public static class PdfLimits
     public const int MaxPageTreeDepth = 128;
 
     /// <summary>
+    /// The most nodes read on the way up along /Parent, from a page through the page tree or from a widget through its fields
+    /// (<see cref="Document.ParentChain"/>) — the depth of the page tree.
+    /// </summary>
+    public const int MaxParentChain = MaxPageTreeDepth;
+
+    /// <summary>Maximum depth of a name tree or number tree below its root (ISO 32000-2, 7.9.6, 7.9.7).</summary>
+    public const int MaxTreeDepth = 32;
+
+    /// <summary>The most kids read from one node of a name tree or number tree.</summary>
+    public const int MaxTreeKids = 100_000;
+
+    /// <summary>The most pairs and kids a walk through a name tree or number tree reads, unless its caller sets less.</summary>
+    public const int MaxTreeItems = 1_000_000;
+
+    /// <summary>
     /// Maximum number of objects that depend on each other while being read (the /Length of a stream points
     /// to a stream whose /Length …). Without a limit, a chain of a few thousand objects would be enough for a
     /// stack overflow, which terminates the process.
@@ -145,4 +160,88 @@ public static class PdfLimits
     /// <summary>Maximum number of colour components (DeviceN) and of function inputs and outputs; the buffers
     /// for them are allocated on the stack.</summary>
     public const int MaxComponents = 32;
+
+    // What follows bounds one thing at several places of the program; what a place does with what lies beyond the limit is its own
+    // matter and stands there. A place that takes another number for the same thing has a constant of its own whose name ends in
+    // Here: the difference is known and kept, not yet decided (docs/normabgleich/neupruefung/PLAN.md, find Z51).
+
+    /// <summary>The deepest nesting of actions that is followed: along /Next, through arrays of actions and the objects an action names.</summary>
+    public const int MaxActionChain = 8;
+
+    /// <summary>The most entries of any one array a walk through all kinds of objects looks at.</summary>
+    public const int MaxArrayItems = 100_000;
+
+    /// <summary>The most entries of an /AF array (associated files) that are looked at.</summary>
+    public const int MaxAssociatedFiles = 10_000;
+
+    /// <summary>The deepest nesting of colour spaces (a colour space as the base or alternate of another) that is read.</summary>
+    public const int MaxColorSpaceNesting = 8;
+
+    /// <summary>The most streams of a /Contents array that are read.</summary>
+    public const int MaxContentParts = 10_000;
+
+    /// <summary>The most indirections followed while a destination is resolved (a named destination, a dictionary with /D).</summary>
+    public const int MaxDestinationChain = 4;
+
+    /// <summary>The most entries of /Fields or of the /Kids of one field that are looked at.</summary>
+    public const int MaxFieldKids = 10_000;
+
+    /// <summary>The most entries of a list of values or options of a field (/V, /DV, /Opt) that are read.</summary>
+    public const int MaxFieldOptions = 10_000;
+
+    /// <summary>The deepest level of the field tree (/Fields and the /Kids of fields) that is followed.</summary>
+    public const int MaxFieldTreeDepth = 32;
+
+    /// <summary>The deepest nesting of form XObjects (a form in the resources of a form) that is followed.</summary>
+    public const int MaxFormNesting = 8;
+
+    /// <summary>The deepest nesting of halftones (the halftones of the colourants of a type 5 halftone) that is looked at.</summary>
+    public const int MaxHalftoneNesting = 4;
+
+    /// <summary>The most entries of the tag table of an ICC profile that are accepted.</summary>
+    public const int MaxIccTags = 1000;
+
+    /// <summary>The deepest nesting of boxes of a JPEG 2000 file that is entered.</summary>
+    public const int MaxJpxBoxNesting = 8;
+
+    /// <summary>The most entries of /Configs (the alternate configurations of the layers) that are looked at.</summary>
+    public const int MaxLayerConfigs = 1000;
+
+    /// <summary>The most entries of one list of layers (/OCGs, /Order and its sub-lists, /ON, /OFF, /Locked) that are read.</summary>
+    public const int MaxLayerGroups = 100_000;
+
+    /// <summary>The deepest nesting of sub-lists in /Order (the order of the layers) that is read.</summary>
+    public const int MaxLayerOrderDepth = 32;
+
+    /// <summary>The most layers in the /OCGs of one membership dictionary that are looked at.</summary>
+    public const int MaxMembershipLayers = 10_000;
+
+    /// <summary>The deepest level of the outline that is read.</summary>
+    public const int MaxOutlineDepth = 32;
+
+    /// <summary>The most outline items that are read or counted, over all levels.</summary>
+    public const int MaxOutlineItems = 100_000;
+
+    /// <summary>The most entries of the /Annots of one page that are looked at.</summary>
+    public const int MaxPageAnnotations = 10_000;
+
+    /// <summary>The most steps of the search for the first page the content of a structure element lies on, along its /Pg and its kids.</summary>
+    public const int MaxPageSearchSteps = 5000;
+
+    /// <summary>
+    /// The most resource dictionaries a walk through the resources of a page and of the forms, patterns and Type 3 fonts in them visits.
+    /// </summary>
+    public const int MaxResourceDictionaries = 10_000;
+
+    /// <summary>The deepest level of the structure tree a walk follows.</summary>
+    public const int MaxStructureDepth = 64;
+
+    /// <summary>The most kids (/K) of one structure element that are looked at.</summary>
+    public const int MaxStructureKids = 100_000;
+
+    /// <summary>The most usage application dictionaries of /AS that are applied.</summary>
+    public const int MaxUsageApplications = 1000;
+
+    /// <summary>The deepest nesting of a visibility expression (/VE) that is followed.</summary>
+    public const int MaxVisibilityExpressionDepth = 32;
 }

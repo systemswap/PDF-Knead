@@ -7,7 +7,7 @@ namespace PdfKnead.Core.Fonts.Layout;
 /// first separator were not there (each of its UTF-16 units taken as a character of class BN, which X9 removes); each annotating text between two
 /// separators, or between a separator and the terminator, is ordered as a paragraph of its own (P2, P3 from its own first strong character, the
 /// main paragraph's level without one). Its levels are then raised by an even number to the first level above the main text at its separator that
-/// has the parity of its paragraph level, as the levels of an isolate are: in a line the annotation stays one unit (L2) beside the annotated text
+/// has the parity of its paragraph level, as the levels of an isolate are (S-A A280): in a line the annotation stays one unit (L2) beside the annotated text
 /// and is reversed within as its own paragraph would be. The display stays otherwise as it was (no ruby setting): the anchor, separators and
 /// terminator, which are not default ignorable (23.2.6), are drawn as characters of their own, the annotating text after the annotated text in
 /// the line. Annotations nest up to <see cref="MaxDepth"/> deep (an annotation inside an annotating text is ordered within that one; deeper ones
@@ -18,7 +18,7 @@ internal static class BidiAnnotations
 {
     internal const char Anchor = '\uFFF9', Separator = '\uFFFA', Terminator = '\uFFFB';
 
-    /// <summary>How deep annotations within annotating texts are ordered on their own.</summary>
+    /// <summary>How deep annotations within annotating texts are ordered on their own (S-A A280).</summary>
     private const int MaxDepth = 8;
 
     /// <summary>One annotation in the text: its anchor, its separators (none: an annotated text without annotation) and its terminator.</summary>

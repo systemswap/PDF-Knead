@@ -257,7 +257,7 @@ public sealed record WindowSize(double Width, double Height);
 
 /// <summary>Generated JSON code instead of reflection (fast start-up, Native AOT).</summary>
 /// <summary>
-/// Which certificate signs: the own one, a PKCS#12 file (its path; the password is asked when signing and never stored) or a
+/// Which certificate signs: the own one, a PKCS #12 file (its path; the password is asked when signing and never stored) or a
 /// certificate of the Windows store (its SHA-256 fingerprint).
 /// </summary>
 /// <param name="Source">Where it comes from.</param>

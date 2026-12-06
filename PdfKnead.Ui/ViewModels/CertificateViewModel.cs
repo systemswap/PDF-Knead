@@ -263,7 +263,7 @@ public sealed partial class CertificateViewModel : ObservableObject, IDisposable
     /// </summary>
     [ObservableProperty] public partial bool UseArchive { get; set; }
 
-    // B-LTA needs B-LT (EN 319 142-1, 6.3): the archive time stamp switches the long-term validation on, switching that off takes the archive
+    // B-LTA needs B-LT (ETSI EN 319 142-1, 6.3): the archive time stamp switches the long-term validation on, switching that off takes the archive
     // time stamp with it (No. 527)
     partial void OnUseArchiveChanged(bool value)
     {
@@ -532,7 +532,7 @@ public sealed partial class CertificateViewModel : ObservableObject, IDisposable
     /// <summary>Name for a new own certificate.</summary>
     [ObservableProperty] public partial string OwnName { get; set; }
 
-    /// <summary>Path of a chosen PKCS#12 file, before it is loaded.</summary>
+    /// <summary>Path of a chosen PKCS #12 file, before it is loaded.</summary>
     [ObservableProperty] public partial string? FilePath { get; set; }
 
     /// <summary>Password of the chosen file.</summary>
@@ -555,7 +555,7 @@ public sealed partial class CertificateViewModel : ObservableObject, IDisposable
     /// <summary>Tests: the Windows store is not read (its certificates are the user's own; a picture of the window must not show them).</summary>
     [ThreadStatic] internal static bool NoStoreForTests;
 
-    // ---- Signature cards (PKCS#11, KONZEPT.md, section 5.17, „Signaturkarte“): Linux; under Windows through the store
+    // ---- Signature cards (PKCS #11, KONZEPT.md, section 5.17, „Signaturkarte“): Linux; under Windows through the store
 
     /// <summary>Whether signature cards are reached through a driver here (not under Windows).</summary>
     public static bool CardsAvailable => SmartCards.Available;
@@ -805,7 +805,7 @@ public sealed partial class CertificateViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Loads the chosen PKCS#12 file with the entered password, puts it on the list (one more, the others stay) and chooses it.</summary>
+    /// <summary>Loads the chosen PKCS #12 file with the entered password, puts it on the list (one more, the others stay) and chooses it.</summary>
     [RelayCommand]
     private void LoadFile()
     {

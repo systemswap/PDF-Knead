@@ -39,10 +39,13 @@ public interface IAreaRasterizer
 /// something on a page is drawn translucent — an opacity below 1, a blend mode other than Normal, a soft mask, a translucent group, an image
 /// with partial opacity — the page gets, over its content, that area as the display shows it, as an image of 300 dpi; underneath, the content
 /// stays as it is (its text can still be searched and copied there), drawn opaque (<see cref="PdfSaveOptions.PdfAFlattened"/>). An annotation
-/// that draws something translucent keeps its entry with an empty appearance: what it showed is in the image.
+/// that draws something translucent keeps its entry with an empty appearance: what it showed is in the image (S-B B24).
 /// </summary>
 public static class PdfAFlattening
 {
+    /// <summary>The most entries of /Annots of one page that are read.</summary>
+    private const int MaxPageAnnotationsHere = 100_000;
+
     /// <summary>Draws the areas; null: transparency is not flattened (the check names it). Set by the program, the command line and the tests.</summary>
     public static IAreaRasterizer? Rasterizer { get; set; }
 
@@ -83,7 +86,7 @@ public static class PdfAFlattening
             var areas = Areas(TranslucentBounds(list, copy), page);
             if (areas.Count == 0) continue;
             if (page.Dictionary.GetArray(PdfName.Get("Annots")) is { } annots)
-                for (var k = 0; k < annots.Count && k < 100_000; k++)
+                for (var k = 0; k < annots.Count && k < MaxPageAnnotationsHere; k++)
                     if (annots.Get(k) is PdfDictionary annot && Translucent(copy, page, annot)) annotations.Add(annot);
             srgb ??= new PdfStream(Dict(("N", PdfInteger.Of(3))), CalibratedProfile.Srgb());
             if (Overlay(list, copy, page, areas, rasterizer, srgb, cancel) is { } form) overlays[i] = [form];

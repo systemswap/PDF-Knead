@@ -147,6 +147,27 @@ public sealed class TextLinesCheckTests
         Assert.Equal("", items[1].GetProperty("danach").GetString());
     }
 
+    /// <summary>A power and an index set with the text matrix, not with the rise of the text state: the text of the line reads „231“ and
+    /// „xmin“; the run of the power stands above the baseline of its line, the run of the index below it, the others on it.</summary>
+    [Fact]
+    public void Lines_RaisedAndLoweredRunsTellTheirOffset()
+    {
+        var file = DocumentStructureNormTests.FileOf(
+            "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F2 5 0 R >> >> /Contents 4 0 R >>",
+            ContentStream("BT /F2 10 Tf 1 0 0 1 30 300 Tm (At most 2) Tj /F2 7 Tf 1 0 0 1 69.45 304 Tm (31) Tj " +
+                          "/F2 10 Tf 1 0 0 1 76.45 300 Tm ( and x) Tj /F2 7 Tf 1 0 0 1 100.89 298 Tm (min) Tj " +
+                          "/F2 10 Tf 1 0 0 1 111.78 300 Tm ( apply) Tj ET"),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>");
+        var line = Assert.Single(Lines((doc, output) => TextLinesCheck.Run(doc, 1, 1, output), file));
+        var runs = line.GetProperty("runs").EnumerateArray().ToList();
+        Assert.Equal(["At most 2", "31", " and x", "min", " apply"], runs.Select(r => r.GetProperty("t").GetString()));
+        // the baseline of the line is that of all its characters together, so the offsets are a little short of 4 and of −2
+        Assert.InRange(runs[1].GetProperty("dy").GetDouble(), 3.7, 4.1);
+        Assert.InRange(runs[3].GetProperty("dy").GetDouble(), -2.3, -1.9);
+        Assert.All(new[] { runs[0], runs[2], runs[4] }, r => Assert.False(r.TryGetProperty("dy", out _)));   // only written off the baseline
+    }
+
     [Fact]
     public void Lines_OnlyThePagesAsked()
     {

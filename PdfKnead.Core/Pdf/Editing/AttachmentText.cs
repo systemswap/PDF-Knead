@@ -30,6 +30,9 @@ public enum AttachmentSearch
 /// </summary>
 public static class AttachmentText
 {
+    /// <summary>The deepest nesting of dictionaries and arrays that a general walk through objects follows.</summary>
+    private const int MaxObjectDepth = 4;
+
     /// <summary>Stored (encoded) length of an embedded file that is read at all; larger ones are not searchable.</summary>
     public const long MaxStored = 32 << 20;
 
@@ -291,8 +294,8 @@ public static class AttachmentText
     private static bool Strings(PdfObject? value, Func<string?, bool> has, int depth) => value switch
     {
         PdfString s => has(s.ToText()),
-        PdfDictionary d when depth < 4 => d.Entries.Take(1000).Any(e => Strings(d.GetRaw(e.Key) is PdfReference ? null : d.Get(e.Key), has, depth + 1)),
-        PdfArray a when depth < 4 => Enumerable.Range(0, Math.Min(a.Count, 1000)).Any(i => Strings(a[i] is PdfReference ? null : a.Get(i), has, depth + 1)),
+        PdfDictionary d when depth < MaxObjectDepth => d.Entries.Take(1000).Any(e => Strings(d.GetRaw(e.Key) is PdfReference ? null : d.Get(e.Key), has, depth + 1)),
+        PdfArray a when depth < MaxObjectDepth => Enumerable.Range(0, Math.Min(a.Count, 1000)).Any(i => Strings(a[i] is PdfReference ? null : a.Get(i), has, depth + 1)),
         _ => false,
     };
 }

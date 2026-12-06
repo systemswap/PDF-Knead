@@ -6,6 +6,9 @@ public static partial class AccessibilityCheck
 {
     private sealed partial class Run
     {
+        /// <summary>The most entries of the /Headers attribute of one table cell that are looked at; entries beyond it are not looked at.</summary>
+        private const int MaxCellHeaders = 1000;
+
         private const int MaxRows = 10_000, MaxSpan = 1000;
 
         /// <summary>A cell of a table grid: its element, whether it is a header cell, its first row and column, how far it reaches.</summary>
@@ -247,7 +250,7 @@ public static partial class AccessibilityCheck
                 var named = false;
                 if (Attribute(cell.Element, "Table", "Headers") is PdfArray { Count: > 0 } headers)
                 {
-                    for (var i = 0; i < headers.Count && i < 1000; i++)
+                    for (var i = 0; i < headers.Count && i < MaxCellHeaders; i++)
                         if (headers.Get(i) is PdfString id && !ids.Contains(Convert.ToHexString(id.Bytes))) unknown.Add(id.ToText());
                     named = unknown.Count == 0;
                 }

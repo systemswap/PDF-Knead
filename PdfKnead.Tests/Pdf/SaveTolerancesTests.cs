@@ -120,7 +120,7 @@ public sealed class SaveTolerancesTests
     }
 
     /// <summary>
-    /// S-A A86 and A12, A13: an inline image with /JBIG2Decode (not allowed inline, 7.4.7), one with ASCII85 data without „~>“, and one
+    /// S-A A86 and S-A A12, S-A A13: an inline image with /JBIG2Decode (not allowed inline, 7.4.7), one with ASCII85 data without „~>“, and one
     /// whose data hold „ EI “ (where it ends is a guess for other readers, 8.9.7) — in the page and in a form without resources of its own.
     /// Saved, each is an image XObject (the form gets the page's resources with it as its own), the content holds no inline image any more,
     /// the image data as stored (ASCII85 decoded), and the page looks the same (FG 993). An inline image that breaks nothing stays inline.
@@ -207,7 +207,7 @@ public sealed class SaveTolerancesTests
     }
 
     /// <summary>
-    /// S-A A14, A75, A76: bytes before the start of a JPEG go (the JPEG unchanged), a bare JPEG 2000 codestream gets the JP2 wrapper (the
+    /// S-A A14, S-A A75, S-A A76: bytes before the start of a JPEG go (the JPEG unchanged), a bare JPEG 2000 codestream gets the JP2 wrapper (the
     /// codestream unchanged), and /Width, /Height of a JPEG 2000 image become the size of its data; the page looks the same (FG 992).
     /// </summary>
     [TestPdfsFact]

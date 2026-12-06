@@ -96,7 +96,7 @@ internal sealed class JpxTileComponent
     /// The coefficients and samples in double precision instead of <see cref="Data"/>; null for the single-precision store. Set for a
     /// reversible tile-component with more than <see cref="MaxSingleBitPlanes"/> magnitude bit-planes: there coefficients, lifting sums and
     /// samples reach 2^24 and beyond, where a float no longer holds every integer, while the 5-3 transform and the RCT must be exact
-    /// (ISO/IEC 15444-1, F.3.8.1 and G.2). A double holds every integer up to 2^53, far above the 38-bit samples of Table A.11.
+    /// (ITU-T T.800, F.3.8.1 and G.2). A double holds every integer up to 2^53, far above the 38-bit samples of Table A.11.
     /// </summary>
     public double[]? Exact;
 
@@ -129,7 +129,7 @@ internal sealed class JpxTileComponent
 }
 
 /// <summary>
-/// Decodes one tile (tier 2 and reconstruction): read packet headers (B.10), collect code-block data, decode the blocks,
+/// Decodes one tile (tier 2 and reconstruction): read packet headers (ITU-T T.800, B.10), collect code-block data, decode the blocks,
 /// dequantise, inverse wavelet transform (F.3) and component transform (G). As in common implementations, the sub-bands lie in
 /// quadrants in the buffer of the tile-component; the wavelet transform works in it level by level.
 /// </summary>
@@ -143,7 +143,7 @@ internal sealed class JpxTile
     private readonly int _reduce;
     private readonly JpxDecodeState _state;
 
-    /// <summary>The shared limits of the image (also for the component transformation of ISO/IEC 15444-2).</summary>
+    /// <summary>The shared limits of the image (also for the component transformation of ITU-T T.801).</summary>
     public JpxDecodeState State => _state;
     private long _tx0, _ty0, _tx1, _ty1;
     private JpxTileComponent[] _components = [];
@@ -173,10 +173,10 @@ internal sealed class JpxTile
     public JpxTileComponent[] Components => _components;
     public bool MultipleComponentTransform => _mct;
 
-    /// <summary>The multiple component transformation field of SGcod for this tile (ISO/IEC 15444-2, Table A.8).</summary>
+    /// <summary>The multiple component transformation field of SGcod for this tile (ITU-T T.801, Table A.8).</summary>
     public int ComponentTransform => _componentTransform;
 
-    /// <summary>The values of the tile's own header (first tile-part), among them the marker segments of ISO/IEC 15444-2.</summary>
+    /// <summary>The values of the tile's own header (first tile-part), among them the marker segments of ITU-T T.801.</summary>
     public JpxHeaderValues OwnHeader => _data.Header;
 
     public static long CeilDiv(long a, long b) => a >= 0 ? (a + b - 1) / b : -(-a / b);
@@ -217,7 +217,7 @@ internal sealed class JpxTile
                 Y1 = CeilDiv(_ty1, comp.Dy),
                 Coding = coding,
                 Quantization = quant,
-                // SPrgn in its whole range of 0 to 255 (Table A.26): before it was capped at 30 (docs/FEHLERGEDAECHTNIS.md, No. 1052)
+                // SPrgn in its whole range of 0 to 255 (ITU-T T.800, Table A.26): before it was capped at 30 (docs/FEHLERGEDAECHTNIS.md, No. 1052)
                 Roi = JpxHeaderValues.At(tile.RoiShift, c) ?? main.RoiShift[c] ?? 0,
             };
             var levels = coding.Levels;
@@ -348,8 +348,8 @@ internal sealed class JpxTile
         }
         byte[]? headers = null;
         if (_data.PpmChunks.Count > 0) headers = [.. _data.PpmChunks.SelectMany(c => c)];
-        // Zppt counts within each tile-part header (ISO/IEC 15444-1, A.7.5): the tile-parts in their order, in each its PPT by Zppt — before all
-        // PPT of the tile were ordered by Zppt alone, and with several tile-parts the packet headers were mixed (M2, T.800 A.7.5, 23.11.2026)
+        // Zppt counts within each tile-part header (ITU-T T.800, A.7.5): the tile-parts in their order, in each its PPT by Zppt — before all
+        // PPT of the tile were ordered by Zppt alone, and with several tile-parts the packet headers were mixed (M2, ITU-T T.800 A.7.5, 23.11.2026)
         else if (_data.Ppt.Count > 0) headers = [.. _data.Ppt.OrderBy(p => p.Part).ThenBy(p => p.Index).SelectMany(p => p.Data)];
         if (headers is not null) _headers = new JpxBits(headers, 0, headers.Length);
 
@@ -461,9 +461,9 @@ internal sealed class JpxTile
             if (segments.Count == 0) return 10;
             return segments[^1].MaxPasses is 1 or 10 ? 2 : 1;
         }
-        // all coding passes of a code-block in one segment: 3 · Mb − 2 = 109 without an ROI shift (B.10.7.1, note), up to 874 with one — before
-        // the limit was 109, and a code-block with more passes was split into a second segment with a new MQ decoder (docs/FEHLERGEDAECHTNIS.md,
-        // No. 1052)
+        // all coding passes of a code-block in one segment: 3 · Mb − 2 = 109 without an ROI shift (ITU-T T.800, B.10.7.1, note), up to 874 with one
+        // — before the limit was 109, and a code-block with more passes was split into a second segment with a new MQ decoder
+        // (docs/FEHLERGEDAECHTNIS.md, No. 1052)
         return JpxBlockDecoder.MaxCodingPasses;
     }
 
@@ -507,7 +507,7 @@ internal sealed class JpxTile
         return bands;
     }
 
-    // ------------------------------------------------------------ Order of the packets (B.12)
+    // ------------------------------------------------------------ Order of the packets (ITU-T T.800, B.12)
 
     internal IEnumerable<(int Layer, int Component, int Resolution, int Precinct)> Packets()
     {
@@ -580,7 +580,7 @@ internal sealed class JpxTile
     private long _visits;
 
     /// <summary>
-    /// Precincts in the order in which the loop over the reference grid (B.12.1.3–5) meets them: at their upper left
+    /// Precincts in the order in which the loop over the reference grid (ITU-T T.800, B.12.1.3–5) meets them: at their upper left
     /// corner, the first partial one at the tile edge. Sorted instead of walking every grid position. Precincts whose layers up to
     /// <paramref name="lye"/> are all read are left out, and every precinct looked at counts as a step: a crafted file with many progression
     /// order changes over the same finished area would otherwise sort all precincts again for each of them (probe of 23.11.2026, B7).
@@ -615,6 +615,7 @@ internal sealed class JpxTile
         {
             2 => (a, b) => a.R != b.R ? a.R.CompareTo(b.R) : a.Y != b.Y ? a.Y.CompareTo(b.Y) : a.X != b.X ? a.X.CompareTo(b.X) : a.C.CompareTo(b.C),
             3 => (a, b) => a.Y != b.Y ? a.Y.CompareTo(b.Y) : a.X != b.X ? a.X.CompareTo(b.X) : a.C != b.C ? a.C.CompareTo(b.C) : a.R.CompareTo(b.R),
+            // S-A A129: CPRL (4), and a reserved progression order (5 to 255) read like it — reported where the header is read
             _ => (a, b) => a.C != b.C ? a.C.CompareTo(b.C) : a.Y != b.Y ? a.Y.CompareTo(b.Y) : a.X != b.X ? a.X.CompareTo(b.X) : a.R.CompareTo(b.R),
         };
         list.Sort(compare);
@@ -688,7 +689,7 @@ internal sealed class JpxTile
         var segments = new List<(byte[] Data, int Passes)>(block.Segments!.Count);
         foreach (var s in block.Segments!) segments.Add((s.Join(), s.Passes));
         int w = (int)(block.X1 - block.X0), h = (int)(block.Y1 - block.Y0);
-        // more bit-planes than 32-bit magnitudes hold: the wide decoder, which also puts the region of an ROI back in place (H.1) — before
+        // more bit-planes than 32-bit magnitudes hold: the wide decoder, which also puts the region of an ROI back in place (ITU-T T.800, H.1) — before
         // such blocks were left empty and the image reported incomplete (docs/FEHLERGEDAECHTNIS.md, No. 1052)
         var wide = top > JpxBlockDecoder.MaxNarrowPlane;
         var work = decoder.Decode(w, h, segments, band.Orientation, tc.Coding.Style, top, wide ? tc.Roi : -1);

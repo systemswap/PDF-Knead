@@ -27,7 +27,7 @@ public sealed record PageNote(int Page, PdfDictionary? Annotation, string Kind, 
 public static class PageNotes
 {
     private static readonly PdfName Annots = PdfName.Get("Annots"), Contents = PdfName.Get("Contents"), T = PdfName.Get("T"), Subj = PdfName.Get("Subj"),
-        M = PdfName.Get("M"), Irt = PdfName.Get("IRT"), Rect = PdfName.Get("Rect"), F = PdfName.Get("F"), Oc = PdfName.Get("OC");
+        M = PdfName.Get("M"), Irt = PdfName.Get("IRT"), Rect = PdfName.Get("Rect"), Oc = PdfName.Get("OC");
 
     /// <summary>Reads the notes of a page, in the order of the page; replies go with the note they answer.</summary>
     /// <param name="index">The page (index).</param>
@@ -52,7 +52,7 @@ public static class PageNotes
                 if (kind is null or "Popup" or "Link" or "Widget" or "FreeText" || annot.Get(Irt) is PdfDictionary) continue;
                 var text = Read(annot, Contents);
                 if (kind != "Text" && text is null) continue;
-                if (((annot.GetInteger(F) ?? 0) & (2 | 32)) != 0 || optional.IsHidden(annot.Get(Oc), null) || ElementStore.IsOwn(doc, item.Page, annot)) continue;
+                if (AnnotationFlagSet.Of(annot).HiddenOnScreen() || optional.IsHidden(annot.Get(Oc), null) || ElementStore.IsOwn(doc, item.Page, annot)) continue;
                 if (Where(doc, item, annot, kind) is not { } rect) continue;
                 (notes ??= []).Add(Note(index, annot, kind, rect, Replies(index, annots, annot, rect)));
             }

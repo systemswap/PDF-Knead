@@ -10,7 +10,7 @@ public sealed class TrustListException(string message) : Exception(message);
 
 /// <summary>
 /// Checks the enveloped XML signature of a trusted list (XML Signature 1.1 with XAdES, ETSI TS 119 612, 5.7): the narrow set the lists use —
-/// Exclusive C14N, the enveloped-signature transform, SHA-256/384/512, RSA (PKCS#1 v1.5 and PSS) and ECDSA. Anything else is refused rather
+/// Exclusive C14N, the enveloped-signature transform, SHA-256/384/512, RSA (PKCS #1 v1.5 and PSS) and ECDSA. Anything else is refused rather
 /// than guessed.
 /// </summary>
 /// <remarks>

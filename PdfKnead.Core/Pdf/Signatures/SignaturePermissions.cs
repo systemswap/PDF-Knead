@@ -20,8 +20,8 @@ public enum CertificationLevel
 public sealed record FieldLock(string Action, IReadOnlySet<string> Fields)
 {
     /// <summary>
-    /// The level a field's lock dictionary sets for the whole document after signing (/P of Table 236, PDF 2.0: 1 no changes, 2 filling in
-    /// and signing, 3 also comments); null if it sets none. Only a field's /Lock has it, never a FieldMDP transform.
+    /// The level a field's lock dictionary sets for the whole document after signing (/P of ISO 32000-2:2020, Table 236, PDF 2.0: 1 no
+    /// changes, 2 filling in and signing, 3 also comments); null if it sets none. Only a field's /Lock has it, never a FieldMDP transform.
     /// </summary>
     public CertificationLevel? Level { get; init; }
 
@@ -46,8 +46,9 @@ public sealed record FieldLock(string Action, IReadOnlySet<string> Fields)
     }
 
     /// <summary>
-    /// Reads the lock dictionary of a signature field (/Lock, Table 236): /Action and /Fields as for FieldMDP, and /P; null if there is none.
-    /// The fields named there must not change once the field is signed — also when a signature does not carry them over (another program).
+    /// Reads the lock dictionary of a signature field (/Lock, ISO 32000-2:2020, Table 236): /Action and /Fields as for FieldMDP, and /P; null
+    /// if there is none. The fields named there must not change once the field is signed — also when a signature does not carry them over
+    /// (another program).
     /// </summary>
     /// <param name="field">The signature field (its /Lock is not inherited).</param>
     public static FieldLock? OfField(PdfDictionary? field) =>
@@ -109,7 +110,8 @@ public sealed record SignaturePermissions(CertificationLevel? Certification, IRe
     {
         var entries = DigitalSignatures.Find(doc).Where(e => e.Intact && e.Signature is not null).ToList();
         if (entries.Count == 0) return None;
-        // the signature's FieldMDP and the /Lock of its field (a signature of another program may not carry it over; Table 236 holds anyway)
+        // the signature's FieldMDP and the /Lock of its field (a signature of another program may not carry it over; ISO 32000-2:2020,
+        // Table 236 holds anyway)
         var locks = entries.SelectMany(e => new[] { FieldLock.Of(e.Signature!), FieldLock.OfField(e.Field) }).OfType<FieldLock>().ToList();
         return new SignaturePermissions(CertificationOf(doc, entries), locks);
     }

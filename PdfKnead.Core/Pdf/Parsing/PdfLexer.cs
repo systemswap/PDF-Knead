@@ -86,7 +86,8 @@ public sealed class PdfLexer
     /// <returns>True for NUL, tab, line feed, form feed, carriage return and space.</returns>
     public static bool IsWhitespace(int c) => c is 0 or 9 or 10 or 12 or 13 or 32;
 
-    /// <summary>Checks for a PDF delimiter character.</summary>
+    /// <summary>Checks for a PDF delimiter character ({ } end a token everywhere, not only in PostScript calculator functions, as common
+    /// readers read them: S-A A64).</summary>
     /// <param name="c">The byte value, or -1.</param>
     /// <returns>True for ( ) &lt; &gt; [ ] { } / %.</returns>
     public static bool IsDelimiter(int c) => c is '(' or ')' or '<' or '>' or '[' or ']' or '{' or '}' or '/' or '%';
@@ -193,7 +194,7 @@ public sealed class PdfLexer
     /// <summary>
     /// Reads a number; null if the token is not a number (it is then a keyword).
     /// As in common PDF readers: multiple signs ("--5") count as one (each "-" flips the sign), a second point ends the number,
-    /// and "-" alone is 0.
+    /// and "-" alone is 0 (S-A A01).
     /// </summary>
     private PdfToken? ReadNumber(long start)
     {

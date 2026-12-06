@@ -26,7 +26,7 @@ public sealed record QrContent
     /// <summary>GS1 data (FNC1 in the first position).</summary>
     public bool Gs1 { get; init; }
 
-    /// <summary>Part of a chain of symbols (structured append, 7.4.6): position (1-based), count and parity.</summary>
+    /// <summary>Part of a chain of symbols (structured append, ISO/IEC 18004:2015, 7.4.6): position (1-based), count and parity.</summary>
     public (int Index, int Count, int Parity)? Chain { get; init; }
 
     /// <summary>Codewords the error correction repaired.</summary>
@@ -96,7 +96,7 @@ public static class QrDecoder
         };
     }
 
-    /// <summary>Format information from both copies: the valid code nearest to either (at most 3 bits off, 7.9.2).</summary>
+    /// <summary>Format information from both copies: the valid code nearest to either (at most 3 bits off, ISO/IEC 18004:2015, 7.9.2).</summary>
     private static (QrErrorCorrection Level, int Mask)? ReadFormat(BitMatrix m)
     {
         var positions = QrLayout.FormatPositions(m.Width);
@@ -144,7 +144,7 @@ public static class QrDecoder
         return best;
     }
 
-    /// <summary>The data segments (7.4): mode indicator, character count, data; until the terminator or the end.</summary>
+    /// <summary>The data segments (ISO/IEC 18004:2015, 7.4): mode indicator, character count, data; until the terminator or the end.</summary>
     private static QrContent? Segments(byte[] data, int version)
     {
         var reader = new BitReader(data);
@@ -227,7 +227,7 @@ public static class QrDecoder
                         if (v >= 45) return null;
                         text.Append(QrEncoder.Alphanumeric[v]);
                     }
-                    // GS1: "%" stands for the group separator, "%%" for a percent sign (7.4.8.2)
+                    // GS1: "%" stands for the group separator, "%%" for a percent sign (ISO/IEC 18004:2015, 7.4.8.2)
                     if (gs1)
                     {
                         var part = text.ToString(start, text.Length - start).Replace("%%", "\u0001").Replace('%', '\u001D').Replace('\u0001', '%');

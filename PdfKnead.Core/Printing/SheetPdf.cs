@@ -111,6 +111,36 @@ public static class SheetPdf
         }
     }
 
+    /// <summary>
+    /// Writes the sheets as a file for the user ("save as PDF" in the print window). The sheets are built in memory, and the file is
+    /// written from them by the main writer, like every file the program hands to the user: the writer chooses the version the content
+    /// needs, applies its rules of writing, and the target is replaced only by a file that was written completely. No intermediate file is
+    /// created on disk. Spool data for the print service does not come this way
+    /// (<see cref="Write(IReadOnlyList{PrintPage}, IReadOnlyList{PrintSheet}, IReadOnlyList{int}?, Stream, CancellationToken)"/>): it is no
+    /// file of the user.
+    /// </summary>
+    /// <param name="pages">Pages to print; <see cref="SheetPlacement.Page"/> is an index into this list.</param>
+    /// <param name="sheets">The sheets.</param>
+    /// <param name="order">Sheet indices in output order (−1 = blank page), or null for all sheets.</param>
+    /// <param name="path">The target path.</param>
+    /// <param name="cancel">Cancels writing; the target stays unchanged.</param>
+    /// <returns>The result of the writer.</returns>
+    /// <exception cref="UnauthorizedAccessException">The target file is read-only.</exception>
+    /// <remarks>The sheets are held in memory until the file is written.</remarks>
+    public static PdfSaveResult Save(IReadOnlyList<PrintPage> pages, IReadOnlyList<PrintSheet> sheets, IReadOnlyList<int>? order, string path,
+        CancellationToken cancel = default)
+    {
+        using var built = InMemory(pages, sheets, order, cancel);
+        return PdfFileSaver.Save(built, PageItem.From(built), path, new PdfSaveOptions { NewFileId = true }, cancel);
+    }
+
+    private static PdfDocument InMemory(IReadOnlyList<PrintPage> pages, IReadOnlyList<PrintSheet> sheets, IReadOnlyList<int>? order, CancellationToken cancel)
+    {
+        using var buffer = new Pdf.IO.MemoryPdf();
+        Write(pages, sheets, order, buffer, cancel);
+        return buffer.OpenDocument();
+    }
+
     /// <summary>Maps the page (crop box, rotation, /UserUnit) to its appearance with the origin at the lower left.</summary>
     internal static Matrix PageToVisual(PdfPage page)
     {
@@ -332,7 +362,7 @@ public static class SheetPdf
                             if (parts.Get(i) is PdfStream part)
                             {
                                 cancel.ThrowIfCancellationRequested();
-                                // Parts may end in the middle of an operator: line break between them (7.8.2)
+                                // Parts may end in the middle of an operator: line break between them (ISO 32000-2, 7.8.2)
                                 using (var decoded = doc.DecodeStreamPooled(part)) z.Write(decoded.Span);
                                 z.WriteByte((byte)'\n');
                             }

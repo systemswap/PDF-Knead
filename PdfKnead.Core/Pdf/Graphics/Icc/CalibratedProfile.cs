@@ -87,7 +87,7 @@ internal static class CalibratedProfile
     });
 
     /// <summary>
-    /// A ROMM RGB profile (ISO 22028-2, the enumerated colour space 21 of JPEG 2000, ISO/IEC 15444-2, Table M.25), built from its definition:
+    /// A ROMM RGB profile (ISO 22028-2, the enumerated colour space 21 of JPEG 2000, ITU-T T.801, Table M.25), built from its definition:
     /// the three primaries under D50 and the tone curve as a table of 4 096 points. Own data, no profile file of another party.
     /// </summary>
     /// <returns>A new copy of the profile.</returns>
@@ -160,7 +160,7 @@ internal static class CalibratedProfile
     /// <summary>
     /// An RGB profile of three primaries and a white point given as chromaticities x, y (ITU-T H.273, Table 2): the colorants under that white,
     /// adapted to D50 with Bradford as the other profiles here, and the sRGB tone curve — for samples that carry the linear light of these
-    /// primaries written with that curve (the Parameterized colour specification of JPEG 2000, ISO/IEC 15444-2, M.11.7.3.4).
+    /// primaries written with that curve (the Parameterized colour specification of JPEG 2000, ITU-T T.801, M.11.7.3.4).
     /// </summary>
     /// <returns>A new profile.</returns>
     public static byte[] Primaries((double X, double Y) r, (double X, double Y) g, (double X, double Y) b, (double X, double Y) white, string description)
@@ -302,7 +302,7 @@ internal static class CalibratedProfile
     {
         if (data.Length < 132) return null;
         var count = BinaryPrimitives.ReadUInt32BigEndian(data[128..]);
-        if (count > 1000 || 132 + count * 12 > data.Length) return null;
+        if (count > PdfLimits.MaxIccTags || 132 + count * 12 > data.Length) return null;
         var signatures = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < count; i++) signatures.Add(Encoding.ASCII.GetString(data.Slice(132 + 12 * i, 4)));
         return signatures;

@@ -14,6 +14,9 @@ namespace PdfKnead.Core.Pdf.Writing;
 /// </summary>
 internal static class IncrementalStructure
 {
+    /// <summary>The most entries of /Namespaces of the structure tree root that are searched; entries beyond it are not looked at.</summary>
+    private const int MaxStructureNamespaces = 1000;
+
     private static readonly PdfName StructTreeRoot = PdfName.Get("StructTreeRoot"), ParentTree = PdfName.Get("ParentTree"),
         ParentTreeNextKey = PdfName.Get("ParentTreeNextKey"), StructParents = PdfName.Get("StructParents"), StructParent = PdfName.Get("StructParent"),
         K = PdfName.Get("K"), P = PdfName.Get("P"), S = PdfName.Get("S"), Pg = PdfName.Get("Pg"), Obj = PdfName.Get("Obj"), Nums = PdfName.Get("Nums"),
@@ -121,8 +124,8 @@ internal static class IncrementalStructure
     /// <summary>The namespace for PDF 2.0 among /Namespaces, as a reference, for a file in 2.0 (its new element names it); null otherwise.</summary>
     private static PdfReference? Pdf20Namespace(PdfDocument doc, PdfDictionary root)
     {
-        if (PdfWriter.CompareVersions(doc.Version, "2.0") < 0 || root.GetArray(Namespaces) is not { } namespaces) return null;
-        for (var i = 0; i < namespaces.Count && i < 1000; i++)
+        if (doc.Version < PdfVersion.V20 || root.GetArray(Namespaces) is not { } namespaces) return null;
+        for (var i = 0; i < namespaces.Count && i < MaxStructureNamespaces; i++)
             if (namespaces[i] is PdfReference reference && doc.Resolve(reference.Id) is PdfDictionary ns && StandardStructure.SpaceOf(ns) == StructureSpace.Pdf20)
                 return reference;
         return null;

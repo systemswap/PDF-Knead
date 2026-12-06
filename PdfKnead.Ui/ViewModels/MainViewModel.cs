@@ -543,7 +543,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (page == BackstagePage.ScanProfiles) ScanProfiles.Reload();
         // Save As: default 1.7; files at PDF 2.0 or later stay 2.0 — also where pages of such a file were inserted (ISO 32000-2, I.2, sentence 17)
         if (page == BackstagePage.SaveAs && SelectedDocument is { } doc)
-            SelectedVersion = PdfKnead.Core.Pdf.Writing.PdfWriter.CompareVersions(doc.NewestSourceVersion, "2.0") >= 0 ? VersionOptions[^1] : VersionOptions[1];
+            SelectedVersion = doc.NewestSourceVersion >= PdfKnead.Core.Pdf.PdfVersion.V20 ? VersionOptions[^1] : VersionOptions[1];
     }
 
     [RelayCommand]

@@ -24,7 +24,7 @@ internal static class AlgorithmSuitability
         _ => null,
     };
 
-    /// <summary>The key of a certificate: RSA by its length, elliptic curves of at least 256 bits and EdDSA without an end date.</summary>
+    /// <summary>The key of a certificate: RSA by its length, elliptic curves of at least 256 bits and EdDSA without an end date (S-B B39).</summary>
     internal static DateTimeOffset? Key(X509Certificate2 certificate)
     {
         using (var rsa = certificate.GetRSAPublicKey())

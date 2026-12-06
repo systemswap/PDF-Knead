@@ -3108,6 +3108,33 @@ public sealed class RedactionTests
     }
 
     /// <summary>
+    /// The value of a field is a list that holds itself through a reference (a prepared file), beside the text „Tim“: the values are read
+    /// to their end — each list once, to a fixed depth — and the letters of the text stay in the form font. Before, the list was followed
+    /// into itself without an end, and the stack overflow ended the program (docs/FEHLERGEDAECHTNIS.md, No. 1330).
+    /// </summary>
+    [Fact]
+    public void FormFontSubset_FieldValueListHoldingItself_IsReadOnce()
+    {
+        var pdf = TestPdf.Simple(1);
+        var tt = LiberationSubset(pdf);
+        ((PdfDictionary)pdf.Get(2)).GetDictionary(PdfName.Resources)!.GetDictionary(PdfName.Get("Font"))!.Set(PdfName.Get("TT"), TestPdf.Ref(tt));
+        var list = pdf.Add(new PdfArray([new PdfString("Tim"u8.ToArray())]));
+        ((PdfArray)pdf.Get(list)).Add(TestPdf.Ref(list));
+        var field = pdf.Add(TestPdf.Dict(("FT", TestPdf.N("Ch")), ("T", new PdfString("Name"u8.ToArray())), ("V", TestPdf.Ref(list)), ("Opt", TestPdf.Ref(list)),
+            ("DA", new PdfString("/TT 12 Tf 0 g"u8.ToArray()))));
+        ((PdfDictionary)pdf.Get(1)).Set(PdfName.Get("AcroForm"), TestPdf.Dict(("Fields", new PdfArray([TestPdf.Ref(field)])),
+            ("DR", TestPdf.Dict(("Font", TestPdf.Dict(("TT", TestPdf.Ref(tt))))))));
+        pdf.Replace(4, TestPdf.FlateStream("BT /TT 24 Tf 72 600 Td (Geheim Text) Tj ET"u8.ToArray()));
+        using var doc = PdfDocument.Open(pdf.Build());
+        var data = WithBars(doc, (0, AreaOf(doc, doc.Pages[0], "Geheim")));
+        using var after = PdfDocument.Open(data);
+        var dict = after.Pages[0].Resources!.GetDictionary(PdfName.Get("Font"))!.GetDictionary(PdfName.Get("TT"))!;
+        var map = Core.Pdf.Fonts.PdfFont.ReadToUnicode(dict, after)!;
+        foreach (var c in "Gh") Assert.Null(map.ToUnicode(c, 1));
+        foreach (var c in "im") Assert.Equal(c.ToString(), map.ToUnicode(c, 1));
+    }
+
+    /// <summary>
     /// A font that is not embedded, with widths for every code: they are the metrics of the system font and tell nothing of the letters
     /// redacted. They stay — cleared, the widths left were all equal and other readers drew the page in a fixed-width substitute
     /// (docs/FEHLERGEDAECHTNIS.md, No. 243).

@@ -10,13 +10,17 @@ namespace PdfKnead.Cli;
 /// <summary>
 /// <c>pdf-knead textzeilen &lt;file&gt; [--seiten a-b]</c>: every text line of the pages as the own reader sees it, one JSON object per line —
 /// page, page size, block, the bounds of the block, the start of the line on its baseline (page space, points), the angle, and the runs with
-/// font name, size, bold, italic, colour, underline, strike-through and text. For the second, independent count of the standards
+/// font name, size, bold, italic, colour, underline, strike-through, the offset from the baseline of the line („dy“, where a run is
+/// raised or lowered) and text. For the second, independent count of the standards
 /// (docs/normabgleich/neupruefung): headings, notes, tables, the page frame and the change marks are told apart by these fields. The output
 /// goes to a pipe, never into a file of the repository (it holds the text of the document). <c>--struktur</c> gives the structure tree
 /// of a tagged file with its text instead.
 /// </summary>
 internal static class TextLinesCheck
 {
+    /// <summary>The deepest level of the outline that is read or written out; items nested deeper are left out.</summary>
+    private const int MaxOutlineDepthHere = 64;
+
     private static readonly PdfName Annots = PdfName.Get("Annots"), Subtype = PdfName.Get("Subtype"), C = PdfName.Get("C"),
         Rect = PdfName.Get("Rect"), QuadPoints = PdfName.Get("QuadPoints"), Contents = PdfName.Get("Contents"), Irt = PdfName.Get("IRT"),
         State = PdfName.Get("State"), StateModel = PdfName.Get("StateModel"), Nm = PdfName.Get("NM"), T = PdfName.Get("T");
@@ -220,7 +224,7 @@ internal static class TextLinesCheck
         var newline = "\n"u8.ToArray();
         void Walk(IReadOnlyList<OutlineItem> items, int depth)
         {
-            if (depth > 64) return;
+            if (depth > MaxOutlineDepthHere) return;
             foreach (var item in items)
             {
                 writer.WriteStartObject();
@@ -284,6 +288,35 @@ internal static class TextLinesCheck
         return Run(doc, first, last, output);
     }
 
+    /// <summary>A run counts as raised or lowered from this distance to the baseline of its line on (points).</summary>
+    private const double MinOffset = 0.5;
+
+    /// <summary>The characters of the page by their number in the page content; empty where the page is not split into blocks.</summary>
+    private static Dictionary<int, TextBlocks.Glyph> Positions(PdfDocument doc, PdfPage page)
+    {
+        var found = new Dictionary<int, TextBlocks.Glyph>();
+        if (TextBlocks.Collect(doc, page) is { } collected)
+            foreach (var glyph in collected.Glyphs) found.TryAdd(glyph.Ordinal, glyph);
+        return found;
+    }
+
+    /// <summary>
+    /// How far the first visible character of <paramref name="run"/> stands above (positive) or below (negative) the baseline of its
+    /// line, which starts at (<paramref name="x"/>, <paramref name="y"/>) in page space — measured along the upward direction of the
+    /// character, so that it holds for rotated text too. 0 where the character is not known.
+    /// </summary>
+    private static double Offset(TextRun run, double x, double y, Dictionary<int, TextBlocks.Glyph> glyphs)
+    {
+        foreach (var ordinal in run.Glyphs)
+        {
+            if (!glyphs.TryGetValue(ordinal, out var glyph) || string.IsNullOrWhiteSpace(glyph.Text)) continue;
+            var length = Math.Sqrt(glyph.UpX * glyph.UpX + glyph.UpY * glyph.UpY);
+            var (upX, upY) = length > 0 ? (glyph.UpX / length, glyph.UpY / length) : (0, 1);
+            return (glyph.X - x) * upX + (glyph.Y - y) * upY;
+        }
+        return 0;
+    }
+
     /// <summary>The lines of pages <paramref name="first"/> … <paramref name="last"/> (1-based) into <paramref name="output"/>.</summary>
     public static int Run(PdfDocument doc, int first, int last, Stream output)
     {
@@ -294,6 +327,7 @@ internal static class TextLinesCheck
             var page = doc.Pages[i];
             var box = page.CropBox;
             var blocks = TextBlocks.Find(doc, page);
+            var glyphs = Positions(doc, page);
             for (var b = 0; b < blocks.Count; b++)
             {
                 var block = blocks[b];
@@ -323,6 +357,9 @@ internal static class TextLinesCheck
                         if (run.Format.Bold) writer.WriteBoolean("fett", true);
                         if (run.Format.Italic) writer.WriteBoolean("kursiv", true);
                         if (run.Format.Rise != 0) writer.WriteNumber("hoch", Math.Round(run.Format.Rise, 2));
+                        // where the run stands against the baseline of its line: an index and a superscript are set with the text
+                        // matrix as often as with the rise of the text state, and the text alone reads „231“ for two to the power of 31
+                        if (Offset(run, x, y, glyphs) is var dy && Math.Abs(dy) >= MinOffset) writer.WriteNumber("dy", Math.Round(dy, 2));
                         // colour and the lines found with the text: the change marks of a norm file (struck through and coloured: deleted;
                         // underlined and coloured: inserted) must not be counted as the text that applies
                         if (run.Format.Color != 0) writer.WriteString("farbe", run.Format.Color.ToString("X6"));

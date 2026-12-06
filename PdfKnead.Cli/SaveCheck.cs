@@ -433,7 +433,7 @@ internal static class SaveCheck
         using var imageB = SkiaRenderer.RenderPage(listB, copy, b, scale, new ImageCache());
         if (lossy)
         {
-            // images re-encoded: only the mean deviation counts
+            // images re-encoded: only the mean deviation counts (S-C C02)
             var mean = MeanDifference(imageA, imageB);
             if (mean > 4)
             {

@@ -8,6 +8,9 @@ public static partial class PdfWriter
 {
     private sealed partial class Session
     {
+        /// <summary>The most steps of the walk through the elements of a merged source; elements beyond it are not yielded.</summary>
+        private const int MaxStructureSteps = 200_000;
+
         /// <summary>
         /// The structure trees of the files merged into a tagged copy (docs/ABLAUFPLAN.md, 6.5 steps 1–5 and 17; ISO 32000-2, 14.7.2, 14.7.5.4,
         /// 14.8.4.3; ISO 14289-2, 8.2.5.2; docs/FEHLERGEDAECHTNIS.md, No. 638 and 639): each tagged source is pruned to its pages written
@@ -60,7 +63,7 @@ public static partial class PdfWriter
             switch (contents)
             {
                 case PdfArray parts:
-                    for (var i = 0; i < parts.Count && i < 10_000; i++) UnmarkContent(source, parts[i], seen);
+                    for (var i = 0; i < parts.Count && i < PdfLimits.MaxContentParts; i++) UnmarkContent(source, parts[i], seen);
                     break;
                 case PdfReference reference when seen.Add(reference.Id.Number) && source.Doc.Resolve(reference.Id) is PdfStream stream:
                     if (Unmarked(source, stream) is { } plain) source.Overrides[reference.Id.Number] = plain;
@@ -99,7 +102,7 @@ public static partial class PdfWriter
         /// <summary>Resources: their named property lists without /MCID, the forms they hold unmarked (8 levels deep).</summary>
         private static void UnmarkResources(Source source, PdfObject? raw, HashSet<int> seen, int depth)
         {
-            if (depth > 8) return;
+            if (depth > PdfLimits.MaxFormNesting) return;
             var resources = raw is PdfReference r
                 ? (source.Overrides.TryGetValue(r.Id.Number, out var o) ? o : source.Doc.Resolve(r.Id)) as PdfDictionary
                 : raw as PdfDictionary;
@@ -301,7 +304,7 @@ public static partial class PdfWriter
         }
 
         /// <summary>
-        /// The names of a merged source as the copy takes them (docs/ABLAUFPLAN.md, 6.5 b; ISO 32000-2, 14.7.2, 14.7.3, 14.7.6.2): a role it
+        /// The names of a merged source as the copy takes them (docs/ABLAUFPLAN.md, 6.5 b; ISO 32000-2, 14.7.2, 14.7.3, 14.7.6.2; S-B B28): a role it
         /// maps differently from the copy — or a standard type it maps to another, which in the copy's role map would change the copy's elements
         /// — gets a name of its own („Absatz_2“), its entry and every entry naming it follow; a class the copy has with other attributes the
         /// same; an ID an element of the copy has already (or one of its own elements before) gets a free one („P1_2“), /Headers of its table
@@ -309,6 +312,9 @@ public static partial class PdfWriter
         /// </summary>
         private sealed class MergedNames
         {
+            /// <summary>The deepest nesting of two values that are compared; values nested deeper count as different.</summary>
+            private const int MaxAttributeDepth = 8;
+
             /// <summary>Renamed roles and classes: old name → new name.</summary>
             public readonly Dictionary<string, string> RoleRenames = new(StringComparer.Ordinal), ClassRenames = new(StringComparer.Ordinal);
 
@@ -412,7 +418,7 @@ public static partial class PdfWriter
             /// </summary>
             internal static bool SameAttributes(PdfObject? a, Source sa, PdfObject? b, Source sb, int depth)
             {
-                if (depth > 8) return false;
+                if (depth > MaxAttributeDepth) return false;
                 a = a is PdfReference ra ? sa.Overrides.TryGetValue(ra.Id.Number, out var oa) ? oa : sa.Doc.Resolve(ra.Id) : a;
                 b = b is PdfReference rb ? sb.Overrides.TryGetValue(rb.Id.Number, out var ob) ? ob : sb.Doc.Resolve(rb.Id) : b;
                 switch (a, b)
@@ -452,7 +458,7 @@ public static partial class PdfWriter
             var stack = new Stack<(PdfObject Item, int Depth)>([(top, 0)]);
             var seen = new HashSet<int>();
             var steps = 0;
-            while (stack.TryPop(out var next) && ++steps < 200_000)
+            while (stack.TryPop(out var next) && ++steps < MaxStructureSteps)
             {
                 if (next.Depth > 64) continue;
                 switch (next.Item)
@@ -489,7 +495,7 @@ public static partial class PdfWriter
             /// <summary>The /K with the renamed elements: the same object if nothing in it changed (references stay, their objects are replaced).</summary>
             public PdfObject Kids(PdfObject k, int depth)
             {
-                if (depth > 64 || --_budget < 0) return k;
+                if (depth > PdfLimits.MaxStructureDepth || --_budget < 0) return k;
                 switch (k)
                 {
                     case PdfArray array:
@@ -621,7 +627,7 @@ public static partial class PdfWriter
         {
             var stack = new Stack<PdfObject>([item]);
             var steps = 0;
-            while (stack.TryPop(out var next) && ++steps < 5000)
+            while (stack.TryPop(out var next) && ++steps < PdfLimits.MaxPageSearchSteps)
             {
                 var dict = next is PdfReference r ? Current(source, r) : next as PdfDictionary;
                 if (dict is null) continue;

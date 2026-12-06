@@ -13,7 +13,7 @@ internal static class ImageDepth
 {
     private static readonly PdfName BitsKey = PdfName.Get("BitsPerComponent"), DecodeKey = PdfName.Get("Decode"), MaskKey = PdfName.Get("Mask");
 
-    /// <summary>A depth Table 87 allows.</summary>
+    /// <summary>A depth ISO 32000-2, Table 87 allows.</summary>
     public static bool Allowed(int bpc) => bpc is 1 or 2 or 4 or 8 or 16;
 
     /// <summary>A depth the decoder reads: 1 to 16 bits.</summary>
@@ -23,8 +23,8 @@ internal static class ImageDepth
     public static int Wider(int bpc) => bpc < 8 ? 8 : 16;
 
     /// <summary>
-    /// The sample of <paramref name="bpc"/> bits (1–16) starting at bit <paramref name="bit"/>, from the most significant bit (7.4.4, 8.9.5.1);
-    /// a sample that crosses a byte boundary is read from up to three bytes; bytes beyond the data count as 0.
+    /// The sample of <paramref name="bpc"/> bits (1–16) starting at bit <paramref name="bit"/>, from the most significant bit
+    /// (ISO 32000-2, 7.4.4, 8.9.5.1); a sample that crosses a byte boundary is read from up to three bytes; bytes beyond the data count as 0.
     /// </summary>
     public static int Read(ReadOnlySpan<byte> data, long bit, int bpc)
     {
@@ -87,7 +87,7 @@ internal static class ImageDepth
 
     /// <summary>
     /// The number of components of an image colour space and whether it is Indexed, without the document (for writing: inline images and the
-    /// spaces Table 87 allows by name or as an array); a missing space as the display reads it, one grey component; (0, false) where unknown.
+    /// spaces ISO 32000-2, Table 87 allows by name or as an array); a missing space as the display reads it, one grey component; (0, false) where unknown.
     /// </summary>
     public static (int Components, bool Indexed) ComponentsOf(PdfObject space)
     {

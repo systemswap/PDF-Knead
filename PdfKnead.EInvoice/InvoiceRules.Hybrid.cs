@@ -25,7 +25,7 @@ public static class InvoiceHybridRules
     internal static readonly string[] FileNames = ["factur-x.xml", "xrechnung.xml", "order-x.xml"];
     internal static readonly string[] Versions = ["1.0", "1p0", "2p0", "2p1", "2p2"];
 
-    // ZUGFeRD 2.0, still supported (6.3.2): its file name, and no level XRECHNUNG or COMFORT
+    // ZUGFeRD 2.0, still supported (ZUGFeRD 2.5.2, 6.3.2): its file name, and no level XRECHNUNG or COMFORT
     private const string Zugferd20FileName = "zugferd-invoice.xml";
 
     // the properties an extension schema of the invoice data describes, the values of /AFRelationship (ISO 32000-2, 14.13)
@@ -266,7 +266,7 @@ public static class InvoiceHybridRules
             else add(rule, null, Place.Schemas, null);
             return;
         }
-        // ZUGFeRD 2.0: 2.5.2 names zf (6.3.2), the official samples of 2.0 write fx, generators both — either counts (ENTSCHEIDUNGEN);
+        // ZUGFeRD 2.0: ZUGFeRD 2.5.2, 6.3.2 names zf, the official samples of 2.0 write fx, generators both — either counts (ENTSCHEIDUNGEN);
         // otherwise fx
         var legacy = ns is InvoiceSources.Zugferd20Namespace or InvoiceSources.Zugferd20NamespaceWritten;
         if (!(schema.Prefix == "fx" || legacy && schema.Prefix == "zf")) add(ExtensionPrefix, schema.Prefix, Place.SchemaPrefix, null);

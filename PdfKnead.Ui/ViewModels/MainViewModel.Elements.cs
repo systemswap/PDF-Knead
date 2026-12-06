@@ -141,7 +141,7 @@ public sealed partial class MainViewModel
     {
         if (_syncingFormat || SelectedDocument is not { SelectedElement: { Element: TextElement t } selected } doc) return;
         var changed = t with { IsField = value };
-        // a text becomes a form field or a field a text: the rights of both (a field needs bits 4 and 6, Table 22)
+        // a text becomes a form field or a field a text: the rights of both (a field needs bits 4 and 6, ISO 32000-2, Table 22)
         if (!doc.CanChange(t) || !doc.CanChange(changed))
         {
             Message = Tr.T("Dieses Dokument erlaubt keine Änderungen (Rechte der Datei) — aufheben mit Sicher → Einschränkungen entfernen.");
@@ -681,7 +681,7 @@ public sealed partial class MainViewModel
 
     /// <summary>
     /// Where to ask for the revocation status when an archive time stamp follows and <see cref="Revocation"/> gives none: B-LTA needs the
-    /// validation data before the document time stamp (EN 319 142-1, 6.3; docs/FEHLERGEDAECHTNIS.md, No. 527). Set by the tests.
+    /// validation data before the document time stamp (ETSI EN 319 142-1, 6.3; docs/FEHLERGEDAECHTNIS.md, No. 527). Set by the tests.
     /// </summary>
     internal Func<IRevocationSource> ArchiveRevocation { get; set; } = () => new HttpRevocationSource();
 

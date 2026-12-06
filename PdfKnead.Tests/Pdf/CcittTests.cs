@@ -181,7 +181,7 @@ public sealed class CcittTests
 
     /// <summary>
     /// ISO 32000-2, 7.4.6: without /DamagedRowsBeforeError a damaged row would be an error. PDF-Knead finds the next EOL and reads on (Group 3),
-    /// as widely used readers do (sonderregeln.md, A72); the stream counts as damaged.
+    /// as widely used readers do (sonderregeln.md, S-A A72); the stream counts as damaged.
     /// </summary>
     [Fact]
     public void Group3_DamagedRow_ReadsOnAtTheNextEol()

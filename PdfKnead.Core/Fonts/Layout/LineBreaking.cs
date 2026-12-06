@@ -66,7 +66,7 @@ internal static partial class LineBreaking
 
     /// <summary>
     /// The one tailoring of a class (UAX #14, 8.1): LISU PUNCTUATION COMMA and FULL STOP (U+A4FE, U+A4FF; BA in LineBreak.txt) as EX — Lisu writes
-    /// them after a space, and a line may not begin with them even after it (Unicode 18.9.1). LineBreakTest.txt has neither character.
+    /// them after a space, and a line may not begin with them even after it (Unicode 18.9.1; S-A A249). LineBreakTest.txt has neither character.
     /// </summary>
     private static LineBreakClass Tailor(int codePoint, LineBreakClass cls) => codePoint is 0xA4FE or 0xA4FF ? LineBreakClass.EX : cls;
 
@@ -129,6 +129,7 @@ internal static partial class LineBreaking
         {
             var cp = TextRunes.RuneAt(text, i).Value;
             var length = char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]) ? 2 : 1;
+            // S-A A246, S-A A247: each class as LineBreak.txt gives it, also where the text of UAX #14 names another (U+2E17; U+0600–U+0604, U+06DD, U+110BD) — the data file prevails
             var value = ValueOf(cp);
             var cls = Tailor(cp, Resolve(value));
             if (cls is LineBreakClass.CM or LineBreakClass.ZWJ && units.Count > 0
@@ -163,7 +164,7 @@ internal static partial class LineBreaking
             keep[units[u].Start] = holds;
         }
         if (text.Length > 0) kinds[text.Length] = LineBreakKind.Mandatory;   // LB3
-        // the boundaries of extended grapheme clusters (UAX #29, from the runtime) less the places the rules keep together
+        // the boundaries of extended grapheme clusters (UAX #29, from the runtime) less the places the rules keep together (S-A A248)
         for (var i = 0; i < text.Length;)
         {
             if (i > 0 && !keep[i])

@@ -35,7 +35,7 @@ internal static class XmpSchemas
     public const string Type = "http://www.aiim.org/pdfa/ns/type#";
     public const string Field = "http://www.aiim.org/pdfa/ns/field#";
 
-    /// <summary>The qualifier namespace of xmp:Identifier (Part 2, 4.4.2: xmpidq:Scheme).</summary>
+    /// <summary>The qualifier namespace of xmp:Identifier (XMP Specification, September 2005, XMP Part 2, 4.4.2: xmpidq:Scheme).</summary>
     public const string IdentifierQualifier = "http://ns.adobe.com/xmp/Identifier/qual/1.0/";
 
     private const string Dc = "http://purl.org/dc/elements/1.1/";

@@ -3,8 +3,8 @@ namespace PdfKnead.Core.Pdf.Filters;
 /// <summary>
 /// Encodes CCITT Group 4 (ITU-T T.6, "MMR"), for black-and-white images when compressing. Lossless; scans typically shrink to a tenth or
 /// less. Written from the standard: the two-dimensional coding of ITU-T T.4, 4.2 (the changing elements a0, a1, a2, b1, b2 of 4.2.1.2 and
-/// the three modes of 4.2.1.3 with the codes of Table 4) as T.6, 2.2 uses it — every line against the line above, the first against an
-/// imaginary white line, no EOL between lines, EOFB at the end. Run lengths with the codes of T.4, 4.1.2 (Tables 2 and 3), shared with the
+/// the three modes of 4.2.1.3 with the codes of Table 4) as ITU-T T.6, 2.2 uses it — every line against the line above, the first against an
+/// imaginary white line, no EOL between lines, EOFB at the end. Run lengths with the codes of ITU-T T.4, 4.1.2 (Tables 2 and 3), shared with the
 /// decoder (<see cref="CcittFax"/>). No code of another encoder was used (the encoder taken over before was replaced on 16.11.2026;
 /// docs/LIZENZPRUEFUNG.md).
 /// </summary>
@@ -41,13 +41,13 @@ public static class CcittEncoder
         return writer.ToArray();
     }
 
-    /// <summary>The codes of the vertical mode (T.4, Table 4), for a1 − b1 from −3 (VL3) to +3 (VR3).</summary>
+    /// <summary>The codes of the vertical mode (ITU-T T.4, Table 4), for a1 − b1 from −3 (VL3) to +3 (VR3).</summary>
     private static readonly string[] Vertical = ["0000010", "000010", "010", "1", "011", "000011", "0000011"];
 
     private const string Pass = "0001", Horizontal = "001";
 
     /// <summary>
-    /// One coding line against its reference line (1 = black), as T.4, 4.2.1.3 describes it: a0 starts on an imaginary white changing
+    /// One coding line against its reference line (1 = black), as ITU-T T.4, 4.2.1.3 describes it: a0 starts on an imaginary white changing
     /// element just before the first element. From a0: a1 the next changing element on the coding line, b1 the first changing element on
     /// the reference line to the right of a0 whose colour is opposite to that of a0, b2 the next one after b1. If b2 lies to the left of a1,
     /// pass mode, and a0 moves to below b2 (its colour stays). Otherwise, if a1 is at most three elements from b1, vertical mode, and a0
@@ -78,7 +78,7 @@ public static class CcittEncoder
             {
                 var a2 = ChangingAfter(coding, a1, width);
                 writer.Write(Horizontal);
-                // the run a0a1 in the colour of a0 — at the start of the line, where a0 is the imaginary element, one shorter (4.2.1.3.4)
+                // the run a0a1 in the colour of a0 — at the start of the line, where a0 is the imaginary element, one shorter (ITU-T T.4, 4.2.1.3.4)
                 WriteRun(ref writer, a1 - Math.Max(a0, 0), white: colour == 0);
                 WriteRun(ref writer, a2 - a1, white: colour != 0);
                 a0 = a2;
@@ -98,7 +98,7 @@ public static class CcittEncoder
     }
 
     /// <summary>
-    /// A run length (T.4, 4.1.2): from 2560 on, the make-up code of 2560 as often as needed; then a make-up code for a multiple of 64 if the
+    /// A run length (ITU-T T.4, 4.1.2): from 2560 on, the make-up code of 2560 as often as needed; then a make-up code for a multiple of 64 if the
     /// rest is 64 or more (Tables 2 and 3, the extended ones from 1792 on, which both colours share); then the terminating code of the rest.
     /// </summary>
     private static void WriteRun(ref BitWriter writer, int run, bool white)

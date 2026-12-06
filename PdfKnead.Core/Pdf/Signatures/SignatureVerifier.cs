@@ -22,7 +22,7 @@ public enum SignatureOutcome
     /// <summary>The method is not supported or the file is too large to check.</summary>
     NotChecked,
     /// <summary>
-    /// The signature fits the signed bytes, but a condition cannot be confirmed (EN 319 102-1: INDETERMINATE) — a certificate revoked
+    /// The signature fits the signed bytes, but a condition cannot be confirmed (ETSI EN 319 102-1: INDETERMINATE) — a certificate revoked
     /// without proof that it was signed before, the revocation status not checked, an unsafe method …: yellow, the reason in
     /// <see cref="SignatureCheck.UnconfirmedReason"/> (docs/ABLAUFPLAN.md, 2.5).
     /// </summary>
@@ -72,7 +72,7 @@ public sealed record SignatureCheck(
     public string? UnconfirmedReason { get; init; }
 
     /// <summary>
-    /// The cause of a result short of „valid“ as a sub-indication of EN 319 102-1 (<see cref="SubIndication"/>); null when the default for
+    /// The cause of a result short of „valid“ as a sub-indication of ETSI EN 319 102-1 (<see cref="SubIndication"/>); null when the default for
     /// the outcome applies. Read through <see cref="SignatureTexts.Indication"/>, never on its own.
     /// </summary>
     public string? Cause { get; init; }
@@ -256,7 +256,7 @@ public static class SignatureVerifier
     }
 
     /// <summary>
-    /// The proofs of existence the document time stamps give (EN 319 102-1, 5.6.2.3 and 5.6.3.4, steps 5–7; docs/FEHLERGEDAECHTNIS.md, No. 712):
+    /// The proofs of existence the document time stamps give (ETSI EN 319 102-1, 5.6.2.3 and 5.6.3.4, steps 5–7; docs/FEHLERGEDAECHTNIS.md, No. 712; S-B B38):
     /// from the newest to the oldest, each stamp is checked — its token made for exactly its byte ranges, its service trusted and not revoked —
     /// at the time a newer one proves it existed (the newest today); a stamp that holds proves at its time every signature and stamp whose
     /// revision ends before its block. The earliest proof per entry. Only stamps that hold give proofs, so a forged older stamp proves nothing.
@@ -326,7 +326,7 @@ public static class SignatureVerifier
         _ => null,
     };
 
-    /// <summary>Whether the file's validation data say the service's certificate was revoked at or before the time it stamped.</summary>
+    /// <summary>Whether the file's validation data say the service's certificate was revoked at or before the time it stamped (S-B B38).</summary>
     private static bool ServiceRevoked(X509Certificate2 authority, X509Certificate2Collection came, RevocationInfo.Found? data, DateTimeOffset time)
     {
         if (data is null) return false;
@@ -400,7 +400,7 @@ public static class SignatureVerifier
                     // platform's check takes it without a word (docs/FEHLERGEDAECHTNIS.md, No. 344)
                     switch (CmsSignature.FlawOf(der))
                     {
-                        // the bytes of the file carried once more in the block: signed all the same, though not as the method asks
+                        // the bytes of the file carried once more in the block: signed all the same, though not as the method asks (S-B B31)
                         case CmsSignature.Flaw.CarriesContent when CmsSignature.Carried(der) is { } carried && carried.AsSpan().SequenceEqual(Content(doc, range)):
                             carriesCopy = true;
                             break;
@@ -484,7 +484,7 @@ public static class SignatureVerifier
         var warnings = new List<string>();
         // signed attributes not in DER order (RFC 5652, 5.3): the signer signed exactly these bytes and the document is unchanged — valid, but
         // said: validators that re-encode the attributes before checking (the reference among them, mostly) find another value and reject it
-        // (decided on 4.11.2026; docs/FEHLERGEDAECHTNIS.md, No. 476)
+        // (decided on 4.11.2026; docs/FEHLERGEDAECHTNIS.md, No. 476; S-B B33)
         if (unsortedAttributes) warnings.Add(Tr.T("Die signierten Attribute stehen nicht in der vorgeschriebenen Reihenfolge (DER, RFC 5652); strenge Prüfprogramme lehnen diese Signatur deshalb ab."));
         if (carriesCopy) warnings.Add(Tr.T("Der Signaturblock trägt die unterschriebenen Daten noch einmal in sich; bei diesem Verfahren ist das nicht vorgesehen."));
         // the certificates of a block are not signed: the signed attribute signing-certificate binds the one the signature was made with
@@ -504,10 +504,11 @@ public static class SignatureVerifier
         else if (!bound)
             warnings.Add(Tr.T("Der Signaturblock bindet das Zertifikat des Unterzeichners nicht (signing-certificate fehlt); bei PAdES ist das Pflicht."));
         if (method == "ETSI.CAdES.detached") warnings.AddRange(PadesHints(cms.SignerInfos[0], sig));
-        // the form's author asked for a lock the signature does not carry over (signed by another program): it holds all the same (Table 236)
+        // the form's author asked for a lock the signature does not carry over (signed by another program): it holds all the same
+        // (ISO 32000-2:2020, Table 236)
         if (result.FieldLockOfField is { } fieldLock && (result.Lock is null || !fieldLock.SameAs(result.Lock)))
             warnings.Add(Tr.T("Das Signaturfeld sieht eine Feldsperre vor, die die Signatur nicht enthält."));
-        // an unsafe method or a too short key: not confirmed (EN 319 102-1, 5.2.8.4.1: CRYPTO_CONSTRAINTS_FAILURE_NO_POE), the other checks go
+        // an unsafe method or a too short key: not confirmed (ETSI EN 319 102-1, 5.2.8.4.1: CRYPTO_CONSTRAINTS_FAILURE_NO_POE), the other checks go
         // on; the integrity is no longer proven (decision D, docs/ABLAUFPLAN.md, 2.5)
         var weak = Weakness(cms.SignerInfos[0], certificate, warnings);
         if (!ContentTypeMatches(cms)) return result with { Problem = Tr.T("Der Signaturblock widerspricht sich (Art des unterschriebenen Inhalts).") };
@@ -538,13 +539,13 @@ public static class SignatureVerifier
         // only the time of a service this computer trusts counts: anyone can run a service of their own and stamp any time (Fehlergedächtnis 326)
         var stampTrusted = stamp is { Valid: true } && (stamp.Trusted || timestampService is { Qualified: true });
         // the time a third party proves: the signature's own trusted stamp, else a later document time stamp that covers it — the earlier of
-        // the two (EN 319 102-1, 5.6.2.3; docs/FEHLERGEDAECHTNIS.md, No. 712)
+        // the two (ETSI EN 319 102-1, 5.6.2.3; docs/FEHLERGEDAECHTNIS.md, No. 712)
         DateTimeOffset? provenTime = stampTrusted && (proven is null || stamp!.Time <= proven) ? stamp!.Time : proven;
         var stamped = provenTime is { } provenAt && provenAt.LocalDateTime >= certificate.NotBefore && provenAt.LocalDateTime <= certificate.NotAfter;
         if (stamped && (stamp is { ThroughProof: true } || provenTime == proven && !stampTrusted))
             warnings.Add(Tr.T("Ein späterer Dokument-Zeitstempel belegt, dass die Signatur am {0} schon bestand; geprüft zu diesem Zeitpunkt.",
                 proven!.Value.LocalDateTime.ToString("g", Tr.Culture)));
-        // a trusted time stamp before the certificate began proves it was signed before the certificate was valid (EN 319 102-1, Tab. 6:
+        // a trusted time stamp before the certificate began proves it was signed before the certificate was valid (ETSI EN 319 102-1, Tab. 6:
         // NOT_YET_VALID); the signature existed at the stamp's time at the latest, so its accuracy only moves the line
         if (stampTrusted && stamp!.Time + stamp.Accuracy < new DateTimeOffset(certificate.NotBefore))
             return result with
@@ -581,7 +582,7 @@ public static class SignatureVerifier
                 [.. validationData?.Crls ?? [], .. blockCrls], []);
         var revocation = validationData is { } data ? LongTerm(cms, data, time ?? now) : null;
         var longTerm = revocation?.Coverage;
-        // A revoked certificate (EN 319 102-1, 5.2.6.4, 5.3.4, 5.5.4): revoked after a time a trusted time stamp proves — valid, said so;
+        // A revoked certificate (ETSI EN 319 102-1, 5.2.6.4, 5.3.4, 5.5.4): revoked after a time a trusted time stamp proves — valid, said so;
         // revoked before it — invalid; nothing proves when it was signed — not confirmed; an issuer revoked or a certificate on hold — not
         // confirmed. Never „valid“ with an answer „revoked“ and no earlier proof (docs/ABLAUFPLAN.md, 2.5, I-1)
         string? unconfirmed = null;
@@ -598,7 +599,7 @@ public static class SignatureVerifier
         }
         var revokedOrHeld = unconfirmed is not null;   // then nothing confirms the identity either
         // what the lists say: at the issuance of the certificate and at the time of signing a trusted third party confirms (else now — the
-        // time the signer states proves nothing; EN 319 102-1, 5.2.4; docs/FEHLERGEDAECHTNIS.md, No. 484)
+        // time the signer states proves nothing; ETSI EN 319 102-1, 5.2.4; docs/FEHLERGEDAECHTNIS.md, No. 484)
         TrustListMatch? issuer = null;
         ListVerdict? listed = null;
         if (trust is not null)
@@ -635,7 +636,7 @@ public static class SignatureVerifier
                 unconfirmedCause = SubIndication.TryLater;
             }
         }
-        // why the identity is not confirmed, in the terms of EN 319 102-1 (5.2.6, 5.2.7; Tab. 6): first the chain to an anchor — none at all
+        // why the identity is not confirmed, in the terms of ETSI EN 319 102-1 (5.2.6, 5.2.7; Tab. 6): first the chain to an anchor — none at all
         // is NO_CERTIFICATE_CHAIN_FOUND; one that breaks a rule of the path, CERTIFICATE_CHAIN_GENERAL_FAILURE (5.2.6.4, step 4 e); one that
         // holds but for the time — a certificate of it expired, nothing proves signing before — OUT_OF_BOUNDS_NO_POE; then the constraints on
         // the chain and on the signature
@@ -948,7 +949,7 @@ public static class SignatureVerifier
     private static readonly TimeSpan StatedTimeSlack = TimeSpan.FromMinutes(1);
 
     /// <summary>
-    /// The time stamps must keep their order (EN 319 102-1, 5.5.4, step 4e: TIMESTAMP_ORDER_FAILURE): a document time stamp covers every
+    /// The time stamps must keep their order (ETSI EN 319 102-1, 5.5.4, step 4e: TIMESTAMP_ORDER_FAILURE): a document time stamp covers every
     /// signature and stamp before it in the file, so its time cannot lie before theirs (within the accuracy of both, at least a second).
     /// A signature or stamp contradicted that way is not confirmed — the file says two incompatible things about time. Only stamps whose
     /// token checks out count.
@@ -977,7 +978,7 @@ public static class SignatureVerifier
     }
 
     /// <summary>
-    /// A block without the signer's certificate: the signature value cannot be checked — not confirmed (EN 319 102-1:
+    /// A block without the signer's certificate: the signature value cannot be checked — not confirmed (ETSI EN 319 102-1:
     /// NO_SIGNING_CERTIFICATE_FOUND), and nothing proves the integrity.
     /// </summary>
     private static SignatureCheck NoSignerCertificate(SignatureCheck result, string? reason = null) => result with
@@ -987,14 +988,14 @@ public static class SignatureVerifier
     };
 
     /// <summary>
-    /// Whether the certificate says a revocation check is not needed: a short-term certificate (EN 319 412-1, 5.2: extension
+    /// Whether the certificate says a revocation check is not needed: a short-term certificate (ETSI EN 319 412-1, 5.2: extension
     /// 0.4.0.194121.2.1) or one with noRevAvail (RFC 9608: 2.5.29.56).
     /// </summary>
     internal static bool NoRevocationCheckNeeded(X509Certificate2 certificate) =>
         certificate.Extensions.OfType<X509Extension>().Any(e => e.Oid?.Value is "0.4.0.194121.2.1" or "2.5.29.56");
 
     /// <summary>
-    /// What a revoked certificate of the signature means (EN 319 102-1, 5.2.6.4, 5.3.4, 5.5.4; docs/ABLAUFPLAN.md, 2.5, I-1), given the time a
+    /// What a revoked certificate of the signature means (ETSI EN 319 102-1, 5.2.6.4, 5.3.4, 5.5.4; docs/ABLAUFPLAN.md, 2.5, I-1), given the time a
     /// trusted time stamp proves (null: none): the signer's own certificate revoked after it — a hint, still valid; at or before it — a
     /// problem (invalid, REVOKED); without proof — not confirmed (REVOKED_NO_POE); an issuer revoked (REVOKED_CA_NO_POE) or a certificate on
     /// hold (TRY_LATER) — not confirmed.
@@ -1270,7 +1271,7 @@ public static class SignatureTexts
     };
 
     /// <summary>
-    /// The verdict from the main indication (EN 319 102-1, 5.1.3; docs/ABLAUFPLAN.md, 9.3.5): „Gültig“ (TOTAL-PASSED), „Ungültig“ and „Nach dem
+    /// The verdict from the main indication (ETSI EN 319 102-1, 5.1.3; docs/ABLAUFPLAN.md, 9.3.5): „Gültig“ (TOTAL-PASSED), „Ungültig“ and „Nach dem
     /// Unterschreiben geändert“ (TOTAL-FAILED), „Nicht bestätigt“ (INDETERMINATE — also when only the identity is not confirmed), „Nicht
     /// geprüft“ (a method that cannot be checked).
     /// </summary>
@@ -1488,7 +1489,7 @@ public static class SignatureTexts
     /// <param name="check">The result.</param>
     /// <returns>true if valid.</returns>
     /// <summary>
-    /// The result in the terms of EN 319 102-1 (5.1.3, Tab. 5 and 6), derived here and nowhere else (docs/ABLAUFPLAN.md, 2.5, step 11): valid
+    /// The result in the terms of ETSI EN 319 102-1 (5.1.3, Tab. 5 and 6), derived here and nowhere else (docs/ABLAUFPLAN.md, 2.5, step 11): valid
     /// is TOTAL-PASSED; „identity not confirmed“ and „not confirmed“ are INDETERMINATE with their cause; invalid is TOTAL-FAILED, a damaged
     /// or contradictory block FORMAT_FAILURE unless a more exact cause is known. A change after signing that the certification or a field
     /// lock forbids and a method not checked have no sub-indication of the norm (PAdES-specific, reported as CUSTOM).
@@ -1557,7 +1558,7 @@ public static class SignatureTexts
     };
 }
 
-/// <summary>The main indication of a validation (EN 319 102-1, 5.1.3).</summary>
+/// <summary>The main indication of a validation (ETSI EN 319 102-1, 5.1.3).</summary>
 public enum ValidationMain
 {
     /// <summary>TOTAL-PASSED: every check passed.</summary>
@@ -1570,7 +1571,7 @@ public enum ValidationMain
     Indeterminate,
 }
 
-/// <summary>A result in the terms of EN 319 102-1: main indication and sub-indication (null with TOTAL-PASSED).</summary>
+/// <summary>A result in the terms of ETSI EN 319 102-1: main indication and sub-indication (null with TOTAL-PASSED).</summary>
 /// <param name="Main">The main indication.</param>
 /// <param name="Sub">The sub-indication as the norm writes it (<see cref="SubIndication"/>).</param>
 public sealed record ValidationIndication(ValidationMain Main, string? Sub)
@@ -1588,7 +1589,7 @@ public sealed record ValidationIndication(ValidationMain Main, string? Sub)
     }
 }
 
-/// <summary>The sub-indications of EN 319 102-1 (Tab. 6) PDF-Knead gives, as the norm writes them.</summary>
+/// <summary>The sub-indications of ETSI EN 319 102-1 (Tab. 6) PDF-Knead gives, as the norm writes them.</summary>
 public static class SubIndication
 {
     public const string FormatFailure = "FORMAT_FAILURE";

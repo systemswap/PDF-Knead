@@ -32,38 +32,34 @@ public sealed partial class DocumentViewModel
 
     // ------------------------------------------------------------ Permissions (ISO 32000-2, 7.6.4.2, Table 22)
     // Each action asks for the right of what it writes into the file; with the owner password, without encryption or after
-    // „Einschränkungen entfernen“ everything is allowed (HasAllRights). docs/FEHLERGEDAECHTNIS.md, No. 1111.
+    // „Einschränkungen entfernen“ everything is allowed. The bits are read in one place, DocumentRights (docs/FEHLERGEDAECHTNIS.md,
+    // No. 1111).
 
     /// <summary>
-    /// Whether a bit of /P is granted. Bits 9 to 12 have a meaning only from revision 3 (Table 22): with revision 2 they never count, whatever
-    /// the file sets.
+    /// What the file lets the user do, as it was opened and with „Einschränkungen entfernen“ counted (<see cref="RestrictionsLifted"/>).
     /// </summary>
-    private bool Granted(PdfPermissions bit) =>
-        Document.Security is { } s && s.Permissions.HasFlag(bit) && (s.Revision >= 3 || (bit & FromRevision3) == 0);
-
-    /// <summary>Bits 9 to 12 of /P, which revision 2 does not know.</summary>
-    private const PdfPermissions FromRevision3 = PdfPermissions.FillForms | PdfPermissions.Accessibility | PdfPermissions.Assemble | PdfPermissions.PrintHighQuality;
+    public DocumentRights Allowed => DocumentRights.Of(Document, RestrictionsLifted);
 
     /// <summary>
     /// Bit 4 („Ändern“): changing the document other than by annotations, form fields and the page sequence — edited text and pictures of the
     /// page content, layers of the content, the scale of a page, signatures fixed in the page.
     /// </summary>
-    public bool CanModifyContent => HasAllRights || Granted(PdfPermissions.Modify);
+    public bool CanModifyContent => Allowed.ModifyContent;
 
     /// <summary>
     /// Bit 6 („Kommentieren“): adding and changing annotations — notes, own texts, shapes, images and codes (saved as annotations, KONZEPT.md,
     /// section 5.13), dimensions, annotations of other programs.
     /// </summary>
-    public bool CanAnnotate => HasAllRights || Granted(PdfPermissions.Annotate);
+    public bool CanAnnotate => Allowed.Annotate;
 
-    /// <summary>Bits 6 and 4 together: creating and changing form fields, signature fields included (Table 22, bit 6).</summary>
-    public bool CanDesignForms => CanAnnotate && CanModifyContent;
+    /// <summary>Bits 6 and 4 together: creating and changing form fields, signature fields included (ISO 32000-2, Table 22, bit 6).</summary>
+    public bool CanDesignForms => Allowed.DesignForms;
 
     /// <summary>
     /// Redaction marks: saved as annotations (bit 6), and applying them — also implicitly when saving as a new file — removes page content
     /// (bit 4); so both are needed.
     /// </summary>
-    public bool CanRedact => CanAnnotate && CanModifyContent;
+    public bool CanRedact => Allowed.Redact;
 
     /// <summary>
     /// Collective name: whether any element may be placed at all (annotations or page content). Every action asks for its own right —
@@ -236,7 +232,7 @@ public sealed partial class DocumentViewModel
         for (var i = 0; i < annots.Count; i++)
         {
             if (annots.Get(i) is not Core.Pdf.Objects.PdfDictionary annot || annot.GetName(Core.Pdf.Objects.PdfName.Subtype)?.Value != "Widget") continue;
-            var type = Core.Pdf.Signatures.DigitalSignatures.InheritedFieldType(annot)?.Value;   // inherited in any depth (12.7.4.1)
+            var type = Core.Pdf.Signatures.DigitalSignatures.InheritedFieldType(annot)?.Value;   // inherited in any depth (ISO 32000-2, 12.7.4.1)
             if (type != "Sig" || PdfRectangle.From(annot.Get(Core.Pdf.Objects.PdfName.Get("Rect"))) is not { } rect) continue;
             // moved or deleted as a foreign element: its current position counts
             if (ForeignAnnotations.IsElement(item.Source, item.Page, annot))
@@ -265,13 +261,8 @@ public sealed partial class DocumentViewModel
     }
 
     /// <summary>Full name of a field (the partial names /T up the /Parent chain, joined with dots), as a digital signature names it.</summary>
-    private static string? FullFieldName(Core.Pdf.Objects.PdfDictionary field)
-    {
-        var parts = new List<string>();
-        for (var (node, depth) = (field, 0); node is not null && depth < 32; node = node.GetDictionary(Core.Pdf.Objects.PdfName.Parent), depth++)
-            if (node.GetString(Core.Pdf.Objects.PdfName.Get("T")) is { } title) parts.Insert(0, title.ToText());
-        return parts.Count == 0 ? null : string.Join('.', parts);
-    }
+    private static string? FullFieldName(Core.Pdf.Objects.PdfDictionary field) =>
+        ParentChain.Of(field).Any(node => node.GetString(Core.Pdf.Objects.PdfName.Get("T")) is not null) ? FormField.FullName(field) : null;
 
     private static bool Contains(PdfRectangle r, double x, double y) =>
         x >= Math.Min(r.Left, r.Right) && x <= Math.Max(r.Left, r.Right) && y >= Math.Min(r.Bottom, r.Top) && y <= Math.Max(r.Bottom, r.Top);
@@ -348,7 +339,7 @@ public sealed partial class DocumentViewModel
     private static bool IsSignatureWidget(ForeignAnnotation foreign)
     {
         if (foreign.Kind != "Widget") return false;
-        for (var (node, depth) = (foreign.Original, 0); node is not null && depth < 32; node = node.GetDictionary(Core.Pdf.Objects.PdfName.Parent), depth++)
+        foreach (var node in Core.Pdf.Document.ParentChain.Of(foreign.Original))
             if (node.GetName(Core.Pdf.Objects.PdfName.Get("FT"))?.Value is { } type) return type == "Sig";
         return false;
     }

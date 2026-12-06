@@ -46,7 +46,7 @@ internal static class FormatSelectors
     }
 
     /// <summary>
-    /// The text drawn for <paramref name="text"/>[<paramref name="from"/> … +<paramref name="length"/>]: each digit U+0030–U+0039 in national
+    /// The text drawn for <paramref name="text"/>[<paramref name="from"/> … +<paramref name="length"/>] (S-A A278): each digit U+0030–U+0039 in national
     /// shapes (<paramref name="states"/> of <see cref="States"/>) as the digit of the same value of <see cref="NationalZero"/>, where that digit is
     /// of the same UTF-16 length and <paramref name="has"/> (if given) says the font draws it; the other characters as they are. The glyphs stand
     /// for the characters stored, as with the mirrored characters of UAX #9 L4.
@@ -76,11 +76,11 @@ internal static class FormatSelectors
     private const int Reach = 64;
 
     /// <summary>
-    /// The digit zero of the national shapes for the digit at <paramref name="index"/>: by the script of the nearest character of a script of its
+    /// The digit zero of the national shapes for the digit at <paramref name="index"/> (S-A A278): by the script of the nearest character of a script of its
     /// own before it (else after it) in its paragraph — in Arabic text the Arabic-Indic digits U+0660–U+0669, in Persian and Urdu (language „fa“,
     /// „ur“) the extended Arabic-Indic digits U+06F0–U+06F9, in any other script its decimal digits where it has some (Devanagari U+0966, Thai
     /// U+0E50 …: the first zero of the script in the Unicode Character Database); -1 where there are none (Latin, Greek, no script near it) — the
-    /// digit keeps its nominal shape. The digit shapes themselves are not specified by the standard (23.3.1 sentence 34): this is PDF-Knead's
+    /// digit keeps its nominal shape. The digit shapes themselves are not specified by the standard (The Unicode Standard 23.3.1 sentence 34): this is PDF-Knead's
     /// agreement for them (sentence 32).
     /// </summary>
     internal static int NationalZero(string text, int index, string? language)

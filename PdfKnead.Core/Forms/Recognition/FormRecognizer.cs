@@ -19,6 +19,9 @@ namespace PdfKnead.Core.Forms.Recognition;
 /// </remarks>
 public static class FormRecognizer
 {
+    /// <summary>The most remarks in brackets taken out of a label; further brackets stay in its text.</summary>
+    private const int MaxLabelRemarks = 10;
+
     /// <summary>At most this many proposals per page.</summary>
     public const int MaxPerPage = 500;
 
@@ -531,7 +534,7 @@ public static class FormRecognizer
     internal static string WithoutRemarks(string label)
     {
         var text = label;
-        for (var guard = 0; guard < 10; guard++)
+        for (var guard = 0; guard < MaxLabelRemarks; guard++)
         {
             var open = text.IndexOf('(');
             if (open < 0) break;

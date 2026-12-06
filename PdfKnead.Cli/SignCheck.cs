@@ -313,6 +313,7 @@ internal static class SignCheck
         return right < 0 ? null : new SKRectI(left, top, right + 1, bottom + 1);
     }
 
+    // S-C C02: the place of a signature in the file and in the preview is compared within a few pixels (two renderings round differently)
     private static bool Near(SKRectI a, SKRectI b, int tolerance) =>
         Math.Abs(a.Left - b.Left) <= tolerance && Math.Abs(a.Top - b.Top) <= tolerance && Math.Abs(a.Right - b.Right) <= tolerance && Math.Abs(a.Bottom - b.Bottom) <= tolerance;
 }

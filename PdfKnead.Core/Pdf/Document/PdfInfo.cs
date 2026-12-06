@@ -76,7 +76,7 @@ public static class PdfDate
 
         var year = Part(0, 4, 1);
         // year 0000 („D:00000000000000“, a placeholder some producers write) is no date: clamped, it became the first of January of year 1,
-        // which the PDF/A copy then wrote into the information dictionary and XMP (docs/FEHLERGEDAECHTNIS.md, No. 508)
+        // which the PDF/A copy then wrote into the information dictionary and XMP (docs/FEHLERGEDAECHTNIS.md, No. 508; S-A A58)
         if (year == 0) return null;
         var month = Math.Clamp(Part(4, 2, 1), 1, 12);
         var day = Math.Clamp(Part(6, 2, 1), 1, DateTime.DaysInMonth(Math.Clamp(year, 1, 9999), month));

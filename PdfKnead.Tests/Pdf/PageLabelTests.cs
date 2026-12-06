@@ -115,4 +115,32 @@ public sealed class PageLabelTests
         using var doc = PdfDocument.Open(Labelled(2, (0, "r", "", 1)));
         Assert.DoesNotContain(MergeNotes.For(doc, false, doc.Pages.ToList(), true, new HashSet<string>()), n => n.Contains("Seitennummerierung", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    /// A label tree with more pairs than are read is not read whole, and says so (the writer then takes the tree as it stands instead of
+    /// building it from a part); at the limit it is whole, and a kid named twice does not make it partial.
+    /// </summary>
+    [Fact]
+    public void Ranges_BeyondTheBudget_AreNotAPartOfTheTree()
+    {
+        static PdfDictionary Tree(int pairs)
+        {
+            var nums = new PdfArray();
+            for (var i = 0; i < pairs; i++)
+            {
+                nums.Add(PdfInteger.Of(i));
+                nums.Add(new PdfDictionary());
+            }
+            var root = new PdfDictionary();
+            root.Set(PdfName.Get("Nums"), nums);
+            return root;
+        }
+        Assert.Equal(100_000, PageLabels.Ranges(Tree(100_000))!.Count);
+        Assert.Null(PageLabels.Ranges(Tree(100_001)));
+
+        var leaf = Tree(3);
+        var twice = new PdfDictionary();
+        twice.Set(PdfName.Get("Kids"), new PdfArray([leaf, leaf]));
+        Assert.Equal(3, PageLabels.Ranges(twice)!.Count);
+    }
 }

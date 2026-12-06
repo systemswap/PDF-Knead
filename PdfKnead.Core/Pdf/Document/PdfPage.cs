@@ -57,7 +57,7 @@ public readonly record struct PdfRectangle(double Left, double Bottom, double Ri
 /// </summary>
 public sealed class PdfPage
 {
-    /// <summary>US Letter (612 × 792 pt), used when a page has no valid /MediaBox.</summary>
+    /// <summary>US Letter (612 × 792 pt), used when a page has no valid /MediaBox (S-A A87).</summary>
     public static readonly PdfRectangle DefaultMediaBox = new(0, 0, 612, 792);
 
     internal PdfPage(int index, PdfDictionary dictionary, PdfObjectId? id, PdfDictionary? resources,

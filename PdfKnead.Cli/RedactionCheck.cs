@@ -27,6 +27,9 @@ namespace PdfKnead.Cli;
 /// </summary>
 internal static class RedactionCheck
 {
+    /// <summary>The most kids (/K entries) of one structure element that are looked at; kids beyond it are not looked at.</summary>
+    private const int MaxStructureKidsHere = 10_000;
+
     private const double Scale = 1.5;          // pixels per point for the comparison
     private const int Threshold = 24;          // a pixel differs from this many levels in a channel
     private const double Shift = 0.35;         // the rounded gap moves characters by up to 0.25 pt
@@ -529,7 +532,7 @@ internal static class RedactionCheck
                 switch (element.Get(PdfName.Get("K")))
                 {
                     case PdfArray kids:
-                        for (var i = 0; i < kids.Count && i < 10_000; i++) stack.Push((kids.Get(i), item.Depth + 1));
+                        for (var i = 0; i < kids.Count && i < MaxStructureKidsHere; i++) stack.Push((kids.Get(i), item.Depth + 1));
                         break;
                     case PdfDictionary kid:
                         stack.Push((kid, item.Depth + 1));
@@ -560,7 +563,7 @@ internal static class RedactionCheck
                         if (value is PdfName v) names.Add(v.Value);
                     }
             }
-            if (depth >= 8 || resources?.GetDictionary(PdfName.Get("XObject")) is not { } xobjects) return;
+            if (depth >= Core.Pdf.PdfLimits.MaxFormNesting || resources?.GetDictionary(PdfName.Get("XObject")) is not { } xobjects) return;
             foreach (var (key, _) in xobjects.Entries)
                 if (xobjects.Get(key) is PdfStream form && form.Dictionary.GetName(PdfName.Subtype)?.Value == "Form" && seen.Add(form))
                     Read(doc.GetStreamData(form), form.Dictionary.GetDictionary(PdfName.Resources) ?? page, page, depth + 1);   // as the display (No. 791)
@@ -931,7 +934,7 @@ internal static class RedactionCheck
     /// The seam beside each bar on an image it touches: every image pixel the bar merely touches goes black (also its part beside the
     /// bar), and a reader smoothing the image spreads that by another pixel. Fine images keep their pixels (at most one point), coarse
     /// ones are refined to <see cref="ImageBlanker.Tolerance"/> first — so the seam is two of their pixels, within the image. The areas of
-    /// refined images go into <paramref name="refined"/>: a reader averages the refined copy where it drew the original's blocks.
+    /// refined images go into <paramref name="refined"/>: a reader averages the refined copy where it drew the original's blocks (S-C C02).
     /// </summary>
     private static List<PdfRectangle> ImageSeams(PdfDocument doc, PdfPage page, List<PdfRectangle> bars, List<PdfRectangle> refined)
     {
@@ -1187,7 +1190,7 @@ internal static class RedactionCheck
         foreach (var (p, list) in bars)
         {
             if ((uint)p >= (uint)doc.PageCount || doc.Pages[p].Dictionary.Get(Core.Pdf.Objects.PdfName.Get("Annots")) is not Core.Pdf.Objects.PdfArray annots) continue;
-            for (var i = 0; i < annots.Count && i < 10_000; i++)
+            for (var i = 0; i < annots.Count && i < Core.Pdf.PdfLimits.MaxPageAnnotations; i++)
             {
                 if (annots.Get(i) is not Core.Pdf.Objects.PdfDictionary annot || AnnotationAppearance.DrawnBounds(annot, doc.Pages[p].Rotate) is not { } r) continue;
                 if (!list.Any(b => r.Left <= b.Right && r.Right >= b.Left && r.Bottom <= b.Top && r.Top >= b.Bottom)) continue;
@@ -1198,14 +1201,11 @@ internal static class RedactionCheck
         return touched;
     }
 
-    /// <summary>The terminal field of a widget: itself if it has a name, else the first parent with one (at most 32 levels).</summary>
+    /// <summary>The terminal field of a widget: itself if it has a name, else the first parent with one.</summary>
     private static Core.Pdf.Objects.PdfDictionary? FieldOf(Core.Pdf.Objects.PdfDictionary annot)
     {
         var t = Core.Pdf.Objects.PdfName.Get("T");
-        var node = annot;
-        for (var depth = 0; node is not null && depth < 32; depth++, node = node.Get(Core.Pdf.Objects.PdfName.Parent) as Core.Pdf.Objects.PdfDictionary)
-            if (node.ContainsKey(t)) return node;
-        return null;
+        return Core.Pdf.Document.ParentChain.Of(annot).FirstOrDefault(node => node.ContainsKey(t));
     }
 
     private static bool Gone(Core.Pdf.Objects.PdfDictionary annot, PdfRectangle r, List<PdfRectangle> bars, HashSet<Core.Pdf.Objects.PdfDictionary> touched) =>
@@ -1217,7 +1217,7 @@ internal static class RedactionCheck
     {
         var result = new List<PdfRectangle>();
         if (bars.Count == 0 && touched.Count == 0 || page.Dictionary.Get(Core.Pdf.Objects.PdfName.Get("Annots")) is not Core.Pdf.Objects.PdfArray annots) return result;
-        for (var i = 0; i < annots.Count && i < 10_000; i++)
+        for (var i = 0; i < annots.Count && i < Core.Pdf.PdfLimits.MaxPageAnnotations; i++)
         {
             if (annots.Get(i) is not Core.Pdf.Objects.PdfDictionary annot || AnnotationAppearance.DrawnBounds(annot, page.Rotate) is not { } r) continue;
             if (!Gone(annot, r, bars, touched)) continue;
@@ -1234,7 +1234,7 @@ internal static class RedactionCheck
         var annotsName = Core.Pdf.Objects.PdfName.Get("Annots");
         if (bars.Count == 0 && touched.Count == 0 || page.Dictionary.Get(annotsName) is not Core.Pdf.Objects.PdfArray annots) return page;
         var gone = new HashSet<Core.Pdf.Objects.PdfDictionary>(ReferenceEqualityComparer.Instance);
-        for (var i = 0; i < annots.Count && i < 10_000; i++)
+        for (var i = 0; i < annots.Count && i < Core.Pdf.PdfLimits.MaxPageAnnotations; i++)
         {
             if (annots.Get(i) is not Core.Pdf.Objects.PdfDictionary annot || AnnotationAppearance.DrawnBounds(annot, page.Rotate) is not { } r) continue;
             if (!Gone(annot, r, bars, touched)) continue;
@@ -1250,7 +1250,7 @@ internal static class RedactionCheck
         return new PdfPage(page.Index, dict, page.Id, page.Resources, page.MediaBox, page.CropBox, page.Rotate);
     }
 
-    /// <summary>Where the page looks different outside the bars and the bands; null if nowhere.</summary>
+    /// <summary>Where the page looks different outside the bars and the bands; null if nowhere (S-C C03).</summary>
     /// <param name="soft">Areas where averaging may soften edges (refined images): a value only has to lie within its neighbours before.</param>
     /// <param name="cutPaths">Pieces of cut paths whose place and paint were checked (<see cref="CutPieces"/>): within their reach and 1.5
     /// pixels around them, left out — the renderer draws a shorter curve and the edges of its stroke a little otherwise.</param>
@@ -1646,6 +1646,14 @@ internal static class RedactionCheck
 /// </summary>
 internal static class LeakBaseline
 {
+    /// <summary>
+    /// The deepest nesting of dictionaries and arrays a general walk through objects follows; values nested deeper are not looked at.
+    /// </summary>
+    private const int MaxObjectDepth = 8;
+
+    /// <summary>The most entries of any one array a general walk through objects looks at; entries beyond it are not looked at.</summary>
+    private const int MaxArrayItemsHere = 10_000;
+
     public static string Elsewhere(PdfDocument doc, byte[] data, string? password)
     {
         var text = new System.Text.StringBuilder();
@@ -1723,7 +1731,7 @@ internal static class LeakBaseline
                     foreach (var (key, value) in inline.Dictionary.Entries)
                         text.Append(key.Value).Append(' ').Append(value is Core.Pdf.Objects.PdfName v ? v.Value : "").Append(' ');
             }
-            if (depth >= 8 || resources?.GetDictionary(Core.Pdf.Objects.PdfName.Get("XObject")) is not { } xobjects) return;
+            if (depth >= Core.Pdf.PdfLimits.MaxFormNesting || resources?.GetDictionary(Core.Pdf.Objects.PdfName.Get("XObject")) is not { } xobjects) return;
             foreach (var (key, _) in xobjects.Entries)
                 if (xobjects.Get(key) is Core.Pdf.Objects.PdfStream form && form.Dictionary.GetName(Core.Pdf.Objects.PdfName.Subtype)?.Value == "Form" && seen.Add(form))
                     Read(doc.GetStreamData(form), form.Dictionary.GetDictionary(Core.Pdf.Objects.PdfName.Resources) ?? resources, depth + 1);
@@ -1765,7 +1773,7 @@ internal static class LeakBaseline
 
     private static void Append(PdfDocument doc, Core.Pdf.Objects.PdfObject? value, System.Text.StringBuilder text, int depth)
     {
-        if (depth > 8 || text.Length > 16 << 20) return;
+        if (depth > MaxObjectDepth || text.Length > 16 << 20) return;
         switch (value)
         {
             case Core.Pdf.Objects.PdfString s:
@@ -1787,7 +1795,7 @@ internal static class LeakBaseline
                     if (key.Value is not ("Pages" or "Parent" or "Kids" or "P" or "Pg")) Append(doc, d.Get(key), text, depth + 1);
                 break;
             case Core.Pdf.Objects.PdfArray a:
-                for (var i = 0; i < a.Count && i < 10_000; i++) Append(doc, a.Get(i), text, depth + 1);
+                for (var i = 0; i < a.Count && i < MaxArrayItemsHere; i++) Append(doc, a.Get(i), text, depth + 1);
                 break;
         }
     }

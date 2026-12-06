@@ -10,6 +10,15 @@ namespace PdfKnead.Core.Pdf.Accessibility;
 /// </summary>
 internal static class StructureReferences
 {
+    /// <summary>The deepest level of the structure tree a walk follows; elements nested deeper are not visited.</summary>
+    private const int MaxStructureDepthHere = 128;
+
+    /// <summary>The most entries of the /Headers attribute of one table cell that are looked at; entries beyond it are not looked at.</summary>
+    private const int MaxCellHeaders = 1024;
+
+    /// <summary>The most entries of the /Ref of one structure element that are looked at; entries beyond it are not counted.</summary>
+    private const int MaxStructureRefs = 1024;
+
     private static readonly PdfName StructTreeRoot = PdfName.Get("StructTreeRoot"), A = PdfName.Get("A"), O = PdfName.Get("O"),
         Headers = PdfName.Get("Headers"), Id = PdfName.Get("ID"), Ref = PdfName.Get("Ref");
 
@@ -27,7 +36,7 @@ internal static class StructureReferences
             if (handle is PdfReference r && !visited.Add(r.Id.Number)) continue;   // a cycle or a shared element: once
             if (view.Element(handle) is not { } element) continue;
             yield return (handle, element);
-            if (depth < 128)
+            if (depth < MaxStructureDepthHere)
                 foreach (var kid in view.Items(handle).Reverse()) stack.Push((kid, depth + 1));
         }
     }
@@ -93,7 +102,7 @@ internal static class StructureReferences
         foreach (var (_, element) in Elements(view))
             foreach (var attributes in Attributes(element, view.Resolve))
                 if (attributes.GetName(O)?.Value == "Table" && view.Resolve(attributes.GetRaw(Headers)) is PdfArray headers)
-                    for (var i = 0; i < headers.Count && i < 1024; i++)
+                    for (var i = 0; i < headers.Count && i < MaxCellHeaders; i++)
                         if (view.Resolve(headers[i]) is PdfString id && !ids.Contains(Convert.ToHexString(id.Bytes))) dangling++;
         return dangling;
     }
@@ -108,7 +117,7 @@ internal static class StructureReferences
             switch (view.Resolve(element.GetRaw(Ref)))
             {
                 case PdfArray refs:
-                    for (var i = 0; i < refs.Count && i < 1024; i++)
+                    for (var i = 0; i < refs.Count && i < MaxStructureRefs; i++)
                         if (view.Element(refs[i]) is null) dangling++;
                     break;
                 case null:

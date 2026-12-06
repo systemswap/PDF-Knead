@@ -11,7 +11,7 @@ namespace PdfKnead.Core.Pdf.Writing;
 /// out of references;</item>
 /// <item>an array of developer extensions dictionaries only from PDF 2.0 (Table 48); ISO_ entries are always an array (ISO/TS 32003,
 /// 32004), so they exist in 2.0 files only;</item>
-/// <item>no base version above the version of the file (7.12.4) — <see cref="DropAbove"/>;</item>
+/// <item>no base version above the version of the file (ISO 32000-2, 7.12.4) — <see cref="DropAbove"/>;</item>
 /// <item>a declaration is raised, never lowered (a higher /ADBE level declares more than PDF-Knead can judge) — <see cref="Raise"/>.</item>
 /// </list>
 /// Entries of other developers without /URL are left as they are.
@@ -81,9 +81,9 @@ internal static class ExtensionDeclarations
     /// <param name="url">The /URL (written in 2.0 files only).</param>
     /// <param name="revision">The /ExtensionRevision, if any.</param>
     /// <returns>True if <paramref name="extensions"/> changed.</returns>
-    public static bool Raise(PdfDictionary extensions, string prefix, string baseVersion, int level, string outputVersion, string? url = null, string? revision = null)
+    public static bool Raise(PdfDictionary extensions, string prefix, string baseVersion, int level, PdfVersion outputVersion, string? url = null, string? revision = null)
     {
-        var pdf20 = PdfWriter.CompareVersions(outputVersion, "2.0") >= 0;
+        var pdf20 = outputVersion >= PdfVersion.V20;
         var iso = prefix == "ISO_";
         if (iso && !pdf20) return false;
         // the levels of ISO_ name different specifications (32001, 32002, 32003 …), not steps of one: only the same level declares it,
@@ -136,17 +136,17 @@ internal static class ExtensionDeclarations
     }
 
     /// <summary>
-    /// Removes what the version written cannot declare: entries based on a later version (7.12.4), ISO_ entries below 2.0, and below 2.0
+    /// Removes what the version written cannot declare: entries based on a later version (ISO 32000-2, 7.12.4), ISO_ entries below 2.0, and below 2.0
     /// an array reduced to its dictionary of the highest base version and level the file can carry.
     /// </summary>
     /// <param name="extensions">The resolved /Extensions, changed in place.</param>
     /// <param name="outputVersion">The version of the file written.</param>
     /// <returns>The prefixes whose declarations were removed (empty if none).</returns>
-    public static IReadOnlyList<string> DropAbove(PdfDictionary extensions, string outputVersion)
+    public static IReadOnlyList<string> DropAbove(PdfDictionary extensions, PdfVersion outputVersion)
     {
-        var pdf20 = PdfWriter.CompareVersions(outputVersion, "2.0") >= 0;
+        var pdf20 = outputVersion >= PdfVersion.V20;
         var dropped = new List<string>();
-        bool Fits(PdfObject e) => BaseVersionOf(e) is not { } v || PdfWriter.CompareVersions(v, outputVersion) <= 0;
+        bool Fits(PdfObject e) => BaseVersionOf(e) is not { } v || v <= outputVersion;
         foreach (var (key, _) in extensions.Entries.ToList())
         {
             if (key == Type) continue;
@@ -176,7 +176,7 @@ internal static class ExtensionDeclarations
                     }
                     // below 2.0 one dictionary: the highest base version, then the highest level
                     var best = fitting.OfType<PdfDictionary>()
-                        .OrderByDescending(e => BaseVersionOf(e) ?? "", Comparer<string>.Create(PdfWriter.CompareVersions)).ThenByDescending(LevelOf).FirstOrDefault();
+                        .OrderByDescending(e => new PdfVersion(BaseVersionOf(e) ?? "")).ThenByDescending(LevelOf).FirstOrDefault();
                     if (best is null) extensions.Remove(key);
                     else extensions.Set(key, best);
                     if (best is null || items.Count > 1) dropped.Add(key.Value);

@@ -88,7 +88,7 @@ public static partial class PdfWriter
                     var changed = false;
                     for (var i = 0; i < kids.Count; i++)
                     {
-                        var fixedItem = i < 100_000 && kids[i] is PdfDictionary item ? Fixed(item) : null;
+                        var fixedItem = i < PdfLimits.MaxStructureKids && kids[i] is PdfDictionary item ? Fixed(item) : null;
                         changed |= fixedItem is not null;
                         items.Add(fixedItem ?? kids[i]);
                     }

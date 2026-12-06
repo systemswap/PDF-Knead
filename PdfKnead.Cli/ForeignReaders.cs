@@ -26,11 +26,11 @@ internal static class ForeignReaders
     internal static string? Folder { get; set; }
 
     private const double Dpi = 150;
-    private const int Threshold = 64;   // as our own comparison: a difference below this many levels per channel does not count
+    private const int Threshold = 64;   // as our own comparison: a difference below this many levels per channel does not count (S-C C02)
     private const int MaxPages = 20;
 
     /// <summary>What our own check allows to change on a page (bars, the pieces they grew by, annotations that go, removed shapes …) and the
-    /// bands in which the rest of a line may move.</summary>
+    /// bands in which the rest of a line may move (S-C C03).</summary>
     internal sealed record PageAllowance(List<PdfRectangle> Bars, List<PdfRectangle> Excluded, List<PdfRectangle> Bands);
 
     private static string Tool(string name)

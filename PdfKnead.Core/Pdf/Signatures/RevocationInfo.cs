@@ -26,7 +26,7 @@ public interface IRevocationSource
     /// <summary>Fetches the certificate of an issuer from the address its certificates name (RFC 5280, 4.2.2.1: caIssuers).</summary>
     /// <param name="address">The address from the certificate.</param>
     /// <param name="cancel">Cancels the request.</param>
-    /// <returns>A DER certificate or a PKCS#7 „certs-only“ bundle; null if there is none.</returns>
+    /// <returns>A DER certificate or a PKCS #7 „certs-only“ bundle; null if there is none.</returns>
     byte[]? Issuer(Uri address, CancellationToken cancel = default) => null;
 }
 
@@ -41,6 +41,11 @@ public sealed class CertificateRevokedException(string message) : Exception(mess
 /// </summary>
 public static class RevocationInfo
 {
+    /// <summary>
+    /// The deepest nesting of constructed values followed when looking for URIs in an encoded structure; deeper values are not looked at.
+    /// </summary>
+    private const int MaxAsn1Depth = 8;
+
     private const string OcspOid = "1.3.6.1.5.5.7.48.1";
     private const string CaIssuersOid = "1.3.6.1.5.5.7.48.2";
     private const string AiaOid = "1.3.6.1.5.5.7.1.1";
@@ -110,7 +115,7 @@ public static class RevocationInfo
 
     /// <summary>
     /// The issuers of a signing certificate that are not at hand, fetched from the addresses its chain names (caIssuers) — before signing, so
-    /// they go into the CMS block: a checker without a connection builds the chain from it (EN 319 142-1, 6.3; signature cards often carry only
+    /// they go into the CMS block: a checker without a connection builds the chain from it (ETSI EN 319 142-1, 6.3; signature cards often carry only
     /// their own certificate; docs/FEHLERGEDAECHTNIS.md, No. 533). Only with the long-term validation switched on (it may use the network);
     /// what cannot be fetched is left out, signing goes on as before.
     /// </summary>
@@ -175,7 +180,7 @@ public static class RevocationInfo
     }
 
     /// <summary>
-    /// The issuer of a certificate from its caIssuers addresses: a DER certificate or a PKCS#7 bundle (RFC 5280, 4.2.2.1), of which only a
+    /// The issuer of a certificate from its caIssuers addresses: a DER certificate or a PKCS #7 bundle (RFC 5280, 4.2.2.1), of which only a
     /// certificate with the issuer's name whose key verifies the certificate's signature is taken.
     /// </summary>
     private static X509Certificate2? FetchIssuer(X509Certificate2 certificate, IRevocationSource source, CancellationToken cancel)
@@ -204,7 +209,7 @@ public static class RevocationInfo
         }
         catch (CryptographicException)
         {
-            // not a single certificate: a PKCS#7 bundle
+            // not a single certificate: a PKCS #7 bundle
         }
         try
         {
@@ -295,7 +300,7 @@ public static class RevocationInfo
                     continue;
                 }
                 // fresh answers only (Fresh); of those, the newest counts — an older „revoked“ does not beat a newer „good“, an older „good“
-                // not a newer „revoked“ (5.2.6.4); at the same time „revoked“ wins
+                // not a newer „revoked“ (ETSI EN 319 102-1, 5.2.6.4); at the same time „revoked“ wins
                 var (newest, source) = ocsps.Take(MaxEmbedded).Select(o => (Status: CheckOcsp(o, links[i], links[i + 1], at, out _), Source: "OCSP"))
                     .Concat(crls.Take(MaxEmbedded).Select(c => (Status: CheckCrl(c, links[i], links[i + 1], at), Source: "CRL")))
                     .Where(s => Fresh(s.Status, at))
@@ -322,7 +327,7 @@ public static class RevocationInfo
     }
 
     /// <summary>
-    /// Whether an answer counts for the status at <paramref name="at"/> (EN 319 102-1, 5.2.5): one with nextUpdate as long as it is current
+    /// Whether an answer counts for the status at <paramref name="at"/> (ETSI EN 319 102-1, 5.2.5): one with nextUpdate as long as it is current
     /// then (CheckOcsp and CheckCrl refuse those already out of date); one without nextUpdate — many responders leave it out — only when it was
     /// given at or after that time: the validation policy of PDF-Knead sets the accepted freshness to the signing time itself (5.2.5.4, step 1),
     /// a few minutes allowed for clocks that differ. The same rule when collecting the data while signing and when checking, so a file
@@ -716,7 +721,7 @@ public static class RevocationInfo
         var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         void Walk(ReadOnlyMemory<byte> data, int depth)
         {
-            if (depth > 8) return;
+            if (depth > MaxAsn1Depth) return;
             var reader = new AsnReader(data, AsnEncodingRules.BER);
             while (reader.HasData && found.Count < 32)
             {

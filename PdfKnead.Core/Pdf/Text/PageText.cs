@@ -168,6 +168,7 @@ public sealed class PageText
         EndLine(previous);
         var chars = text.ToString();
         var map = glyphOfChar.ToArray();
+        // S-A A240: only right-to-left lines are put in logical order — a vowel sign drawn before its consonant keeps the order of the content, as common readers read it
         var rightToLeft = LogicalOrder(ref chars, map, firstChar, glyphs.Length);
         return new PageText(glyphs, chars, map, firstChar, [.. lines])
         {
@@ -187,7 +188,7 @@ public sealed class PageText
     /// reference reader shows otherwise than PDF-Knead draws it — the CID as Unicode where PDF-Knead draws it as a glyph number, or the other
     /// way round); every other glyph keeps its text. Null if no glyph has one. The same glyphs in the same order, so each of its ranges is a
     /// range here as well (<see cref="FromAlternate"/>): <see cref="Find"/> and <see cref="FindAll"/> search both readings and count a hit in
-    /// either, so „Suchen und schwärzen“ removes what that reader shows (security); copying and the text extraction keep <see cref="Text"/>.
+    /// either, so „Suchen und schwärzen“ removes what that reader shows (security; S-A A290); copying and the text extraction keep <see cref="Text"/>.
     /// </summary>
     public PageText? Alternate
     {
@@ -314,7 +315,7 @@ public sealed class PageText
     /// the three reference readers, the text extraction restores the reading order: the Unicode Bidirectional Algorithm on the line as drawn, with
     /// the paragraph level from the strong characters at its ends (see the code; the line does not tell which kind of paragraph it belongs to — „a א“
     /// is drawn alike for both), reorders it per glyph (L2), so the characters of one glyph keep their order and a mark stays after its letter.
-    /// Mirrored characters keep their text (the appearances store the logical character, Sonderregel A204). Copying, searching and „Suchen und
+    /// Mirrored characters keep their text (the appearances store the logical character, S-A A204). Copying, searching and „Suchen und
     /// schwärzen“ then find „אב“ where the page shows it, each character still knowing its glyph. Lines without right-to-left letters stay as they
     /// are (docs/FEHLERGEDAECHTNIS.md, No. 1177).
     /// </summary>
@@ -359,7 +360,7 @@ public sealed class PageText
             {
                 // the paragraph level: left to right where the line begins with a left-to-right character (as a line of a left-to-right
                 // paragraph does, and as both reference readers that reorder read it), right to left where both its ends are right-to-left; a
-                // line beginning right-to-left and ending left-to-right (a following line of either kind of paragraph) by the majority
+                // line beginning right-to-left and ending left-to-right (a following line of either kind of paragraph) by the majority (S-A A221)
                 var level = firstRight == false ? (byte)0 : lastRight == true ? (byte)1 : strongRight > strongLeft ? (byte)1 : (byte)0;
                 result ??= text.ToCharArray();
                 odd ??= new bool[glyphCount];

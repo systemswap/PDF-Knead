@@ -43,11 +43,11 @@ public static class StreamFilters
     {
         var result = new List<(string, PdfDictionary?)>();
         var filter = dict.Get(PdfName.Filter);
-        // the abbreviation of inline images (8.9.7) in a stream dictionary: /F with a name or an array of names is read as /Filter, as /DP
+        // the abbreviation of inline images (ISO 32000-2, 8.9.7) in a stream dictionary: /F with a name or an array of names is read as /Filter, as /DP
         // and the abbreviated names are below, as by two reference readers; an /F that is a file specification (a string or dictionary, 7.3.8.2)
         // names no filter (docs/normabgleich/sonderregeln.md S-A A181; docs/FEHLERGEDAECHTNIS.md, No. 1134)
         if (filter is PdfNull && dict.Get(PdfName.Get("F")) is var abbreviated and (PdfName or PdfArray)) filter = abbreviated;
-        // an entry whose reference leads nowhere counts as absent (7.3.9; S-A A67, docs/FEHLERGEDAECHTNIS.md, No. 948)
+        // an entry whose reference leads nowhere counts as absent (ISO 32000-2, 7.3.9; S-A A67, docs/FEHLERGEDAECHTNIS.md, No. 948)
         var parms = dict.Get(PdfName.DecodeParms) is not PdfNull and var full ? full : dict.Get(PdfName.DP);
         switch (filter)
         {
@@ -104,7 +104,7 @@ public static class StreamFilters
                 "ASCII85Decode" => Ascii85.Decode(data, ref truncated),
                 "RunLengthDecode" => RunLength.Decode(data, ref truncated),
                 "CCITTFaxDecode" => CcittFax.Decode(data, parms, ref truncated, hint),
-                "Crypt" => data,   // Identity; real crypt filters are handled by decryption beforehand
+                "Crypt" => data,   // Identity; real crypt filters are handled by decryption beforehand (S-A A109)
                 _ => throw new PdfException(Tr.T("Unbekannter Filter /{0}", name)),
             };
         }
@@ -208,7 +208,7 @@ internal static class Flate
     /// decompressor must then report an error): no data then, and the stream counts as damaged, as RFC 1950 asks and the three reference
     /// readers do; before, raw Deflate was tried from byte 0 and from byte 2, and PDF-Knead showed content no other reader showed
     /// (docs/FEHLERGEDAECHTNIS.md, No. 937). A window above 32 KB (CINFO above 7) is read — one reference reader shows such data, and
-    /// PDF-Knead sees at least what the readers see — and counts as damaged. An empty stream holds nothing and no damage.
+    /// PDF-Knead sees at least what the readers see — and counts as damaged (S-A A08). An empty stream holds nothing and no damage.
     /// </summary>
     /// <param name="data">The stream data.</param>
     /// <param name="damaged">Set where the header is not one RFC 1950 allows.</param>
@@ -264,7 +264,7 @@ internal static class Flate
         }
         catch (InvalidDataException)
         {
-            // Damaged or truncated: keep what was decoded so far (as common PDF readers do)
+            // Damaged or truncated: keep what was decoded so far (as common PDF readers do; S-A A09)
             complete = false;
         }
         if (length != buffer.Length) buffer = DecodedMemory.Resize(buffer, length, length);
@@ -321,10 +321,10 @@ internal static class Flate
     /// <summary>
     /// Whether the Adler-32 sum of the unpacked data stands in the stream after its header (RFC 1950, 2.2, 2.3: the decompressor checks it
     /// and reports an error otherwise). It is missing where the data were cut — the Deflate decoder of .NET ends there without an error — and
-    /// where it is wrong; the data are shown either way, as the reference readers show them (S-A A09, A71), but the stream counts as damaged:
+    /// where it is wrong; the data are shown either way, as the reference readers show them (S-A A09, S-A A71), but the stream counts as damaged:
     /// it is not written anew, and a cross-reference stream is rebuilt from the file (docs/FEHLERGEDAECHTNIS.md, No. 937). Searched in all of
     /// the stream, not only at its end: one Flate stream in six of the collections has bytes after the sum (up to 11 KB). A stream that ends
-    /// at a flush point (the empty stored block 00 00 FF FF, then only white space) without the sum counts as whole: its producer flushed all
+    /// at a flush point (the empty stored block 00 00 FF FF, then only white space) without the sum counts as whole (S-A A108): its producer flushed all
     /// it had and did not finish the stream — a widely used writer writes incremental updates so, and the data are complete (a cross-reference stream of
     /// a test file file decodes to exactly the entries its /Index names); before this exception such files were rebuilt as repaired.
     /// </summary>
@@ -503,7 +503,7 @@ internal static class FilterWhiteSpace
     public static bool Is(byte c) => c is 0x00 or 0x09 or 0x0A or 0x0C or 0x0D or 0x20;
 }
 
-/// <summary>ASCIIHexDecode (ISO 32000-2, 7.4.2): a character other than a hex digit or white space is damage (No. 797).</summary>
+/// <summary>ASCIIHexDecode (ISO 32000-2, 7.4.2): a character other than a hex digit or white space is damage (No. 797; S-A A70).</summary>
 internal static class AsciiHex
 {
     public static byte[] Decode(byte[] data, ref bool truncated)
@@ -542,7 +542,7 @@ internal static class Ascii85
 {
     /// <summary>
     /// Decodes; damage (No. 797) is a character outside „!“ to „u“ that is neither white space, „z“ at the start of a group nor the end
-    /// „~&gt;“, a „~“ not followed by „&gt;“, a „z“ inside a group, a last group of one character, or a group above 2³² − 1 (7.4.3).
+    /// „~&gt;“, a „~“ not followed by „&gt;“, a „z“ inside a group, a last group of one character, or a group above 2³² − 1 (ISO 32000-2, 7.4.3).
     /// A character outside the alphabet ends the data there, the whole groups before it stay — as the three reference readers have it; a
     /// leading „&lt;~“ is no exception (it reads as a digit and a „~“ without „&gt;“: nothing). Before, both were read past
     /// (docs/FEHLERGEDAECHTNIS.md, No. 962; S-A A70).
@@ -557,7 +557,7 @@ internal static class Ascii85
             var c = data[i];
             if (c == '~')
             {
-                // the end is the two characters „~>“ (7.4.3; white space between is ignored as anywhere in the data): a „~“ followed by
+                // the end is the two characters „~>“ (ISO 32000-2, 7.4.3; white space between is ignored as anywhere in the data): a „~“ followed by
                 // anything else is damage — decoding stops there all the same (docs/FEHLERGEDAECHTNIS.md, No. 899)
                 var next = i + 1;
                 while (next < data.Length && FilterWhiteSpace.Is(data[next])) next++;
@@ -653,7 +653,7 @@ internal static class Predictor
     /// The predictor /DecodeParms names, as ISO 32000-2, 7.4.4.4, Table 8 assigns the values: 1 none, 2 TIFF, 10 to 15 PNG (each row names
     /// its own filter, so all six read alike — returned as 10). Any other value (0, 3 to 9, above 15) is not assigned: the data are read
     /// as they are, as the reference readers read them, and the stream counts as damaged. One rule for every reader of the data — before,
-    /// the whole stream read 3 to 9 as PNG, the image rows of the display as none (docs/FEHLERGEDAECHTNIS.md, No. 938).
+    /// the whole stream read 3 to 9 as PNG, the image rows of the display as none (docs/FEHLERGEDAECHTNIS.md, No. 938; S-A A73).
     /// </summary>
     /// <param name="parms">The decode parameters of the filter.</param>
     /// <returns>The kind (1, 2 or 10) and whether the value is one Table 8 assigns.</returns>
@@ -690,7 +690,7 @@ internal static class Predictor
         var (predictor, valid) = Of(parms);
         if (!valid) truncated = true;
         if (predictor == 1) return data;
-        // a value of Table 8 out of its range: the data as they are, damaged — the rule of /Predictor (No. 938) for the other entries too
+        // a value of ISO 32000-2, Table 8 out of its range: the data as they are, damaged — the rule of /Predictor (No. 938) for the other entries too
         if (Parameters(parms) is not { Valid: true } p)
         {
             truncated = true;

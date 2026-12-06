@@ -92,7 +92,7 @@ public static partial class PdfWriter
                 }
                 holding.Add(element.Id.Number);
                 var current = element;
-                for (var depth = 0; depth < 64 && current is not null && copied.TryAdd(current.Id.Number, current); depth++)
+                for (var depth = 0; depth < PdfLimits.MaxStructureDepth && current is not null && copied.TryAdd(current.Id.Number, current); depth++)
                     current = Current(source, current)?.GetRaw(PdfName.Get("P")) is PdfReference parent && !IsTop(source, parent) ? parent : null;
             }
             if (copied.Count == 0) return null;
@@ -172,7 +172,7 @@ public static partial class PdfWriter
         private static int? InheritedPage(Source source, PdfDictionary element)
         {
             var current = element;
-            for (var depth = 0; depth < 64 && current.GetRaw(PdfName.Get("P")) is PdfReference parent && Current(source, parent) is { } up; depth++)
+            for (var depth = 0; depth < PdfLimits.MaxStructureDepth && current.GetRaw(PdfName.Get("P")) is PdfReference parent && Current(source, parent) is { } up; depth++)
             {
                 if (up.GetRaw(Pg) is PdfReference pg) return pg.Id.Number;
                 current = up;

@@ -96,7 +96,7 @@ public sealed class SkiaImageCodec : IImageCodec
                     hMax = Math.Max(hMax, data[at + 11 + 3 * c] >> 4);
                     vMax = Math.Max(vMax, data[at + 11 + 3 * c] & 15);
                 }
-                // per component its blocks after subsampling (A.1.1); a height of 0 (number of lines later, DNL) counted as one block row
+                // per component its blocks after subsampling (ITU-T T.81, A.1.1); a height of 0 (number of lines later, DNL) counted as one block row
                 for (var c = 0; c < n; c++)
                 {
                     int h = Math.Max(1, data[at + 11 + 3 * c] >> 4), v = Math.Max(1, data[at + 11 + 3 * c] & 15);

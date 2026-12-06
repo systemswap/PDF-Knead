@@ -178,7 +178,7 @@ public sealed class InlineImage(PdfDictionary dictionary, byte[] data) : IEquata
 /// <summary>
 /// Splits a content stream into operators with their operands (ISO 32000-2, 7.8.2).
 /// The operand list is reused, so the caller reads it before calling <see cref="Next"/>
-/// again. Lenient: garbage is skipped, never thrown.
+/// again. Lenient: garbage is skipped, never thrown (S-A A23).
 /// </summary>
 public sealed class ContentParser
 {
@@ -328,7 +328,7 @@ public sealed class ContentParser
                     {
                         // an operator before the closing bracket: the operand is broken and goes, the operator is read next — before, the
                         // array or dictionary took in the rest of the stream, and what followed was not drawn, while other readers show it
-                        // (No. 931)
+                        // (No. 931; S-A A02)
                         _unfinished = false;
                         (_discarded ??= []).Add(((int)token.Start, (int)_lexer.Position));
                         break;
@@ -516,7 +516,7 @@ public sealed class ContentParser
             _unfinished = false;
         }
         // If both the abbreviated and the full key are present, the abbreviated one wins (as in common PDF readers; test file
-        // issue14256). The full key receives its value so that every caller reads the same, whatever order it looks the keys up in.
+        // issue14256). The full key receives its value so that every caller reads the same, whatever order it looks the keys up in (S-A A24).
         PdfDictionary? overridden = null;
         foreach (var (abbreviation, full) in Abbreviations)
             if (dict.Get(abbreviation) is { } value and not PdfNull)
@@ -539,7 +539,7 @@ public sealed class ContentParser
         else if (length is { } n && start + n <= source.Length && IsEiAt(source, start + n))
             end = start + n;
         else if (TextFilterEnd(dict, source, start) is { } marked && IsEiAt(source, marked))
-            end = marked;   // ASCII85/ASCIIHex: after the end marker, because "EI" can also occur in the middle of such data (issue10614)
+            end = marked;   // ASCII85/ASCIIHex: after the end marker, because "EI" can also occur in the middle of such data (issue10614; S-A A13)
         else
             end = FindEi(source, start);
 
@@ -596,7 +596,7 @@ public sealed class ContentParser
         };
         var ascii85 = filter is "A85" or "ASCII85Decode";
         if (!ascii85 && filter is not ("AHx" or "ASCIIHexDecode")) return null;
-        // Read by the character set instead of searching for the end marker: some files write only "~" (issue11385), and a search
+        // Read by the character set instead of searching for the end marker: some files write only "~" (issue11385; S-A A12), and a search
         // for "~>" would run into the next image and swallow the content in between. End: the end marker or the first foreign character.
         for (var p = start; p < source.Length; p++)
         {

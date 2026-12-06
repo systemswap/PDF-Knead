@@ -48,7 +48,7 @@ public static partial class PdfWriter
             {
                 first = last = null;
                 if (depth > MaxTreeDepth || --budget < 0 || !seen.Add(node)) return false;
-                // an entry naming the void counts as absent (7.3.10, S-A A67; No. 798): such a node is no valid node, the tree is rebuilt
+                // an entry naming the void counts as absent (ISO 32000-2, 7.3.10, S-A A67; No. 798): such a node is no valid node, the tree is rebuilt
                 bool Has(PdfName key) => node.GetRaw(key) is { } raw && CurrentOfMain(raw) is not (null or PdfNull);
                 var hasKids = Has(KidsKey);
                 if (hasKids == Has(entriesKey)) return false;
@@ -102,7 +102,7 @@ public static partial class PdfWriter
             bound.GetType() == key.GetType() && CompareTreeKeys(bound, key) == 0;
 
         /// <summary>
-        /// A value as 7.9.6 recommends (sentence 5, for number trees alike, 7.9.7): dictionaries, arrays and strings as indirect objects, null,
+        /// A value as ISO 32000-2, 7.9.6 recommends (sentence 5, for number trees alike, 7.9.7): dictionaries, arrays and strings as indirect objects, null,
         /// numbers, booleans and names direct (streams are always indirect).
         /// </summary>
         private bool ValueAsWritten(PdfObject stored) => stored is PdfReference reference
@@ -189,7 +189,7 @@ public static partial class PdfWriter
             }
             else
                 // a name as key stands for its bytes and is written as the string the tree needs (No. 896)
-                // a renamed attachment under its file's name (7.7.4, sentence 47; No. 909)
+                // a renamed attachment under its file's name (ISO 32000-2, 7.7.4, sentence 47; No. 909)
                 tree = NameTree.Build([.. pairs.Where(p => NameTree.KeyOf(p.Key) is not null)
                     .Select(p => (Renamed(NameTree.KeyOf(p.Key)!, renames), TreeValue(p.Value)))], StoreTreeNode);
             return StoreTreeNode(tree);
@@ -265,8 +265,8 @@ public static partial class PdfWriter
 
         /// <summary>
         /// A /GoToE action of the main file whose target lies in this file (no /F) and names a renamed attachment (/T with /R /C and /N): a copy
-        /// with the new name; null otherwise. Only the first level — a /T inside the target names an attachment of the embedded file (12.6.4.4,
-        /// Table 205, 206).
+        /// with the new name; null otherwise. Only the first level — a /T inside the target names an attachment of the embedded file
+        /// (ISO 32000-2, 12.6.4.4, Table 205, 206).
         /// </summary>
         private PdfDictionary? GoToERenamed(PdfDictionary action, Source? source)
         {
@@ -336,13 +336,14 @@ public static partial class PdfWriter
 
         /// <summary>
         /// Whether the page labels of the main source can be written as they stand: the tree as <see cref="TreeAsWritten"/> asks, its first key
-        /// 0 and none beyond the last page (Table 29: keys are page indices, index 0 has a value).
+        /// 0 and none beyond the last page (ISO 32000-2, Table 29: keys are page indices, index 0 has a value).
         /// </summary>
         private bool PageLabelsAsWritten(PdfDictionary root) =>
             TreeAsWritten(root, numbers: true) && Document.PageLabels.Ranges(root) is { Count: > 0 } ranges && ranges[0].Key == 0 &&
             ranges[^1].Key < _main.PageCount;
 
-        /// <summary>The page labels this copy writes for its pages (<see cref="Document.PageLabels.Tree"/>), the ranges as objects of their own (7.9.6).</summary>
+        /// <summary>The page labels this copy writes for its pages (<see cref="Document.PageLabels.Tree"/>), the ranges as objects of their own
+        /// (ISO 32000-2, 7.9.6).</summary>
         private PdfDictionary OwnPageLabels(IReadOnlyList<Document.PageLabel> labels)
         {
             var tree = Document.PageLabels.Tree(labels);

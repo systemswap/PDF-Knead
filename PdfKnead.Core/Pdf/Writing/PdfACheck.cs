@@ -122,8 +122,8 @@ public static partial class PdfACheck
     }
 
     /// <summary>
-    /// The colour space of a profile that can be the output intent (6.2.3; ISO 19005-1, 6.2.2: a printer or display profile of one, three or
-    /// four components, of a major version the part allows); null otherwise.
+    /// The colour space of a profile that can be the output intent (ISO 19005-2, 6.2.3; ISO 19005-1, 6.2.2: a printer or display profile of
+    /// one, three or four components, of a major version the part allows); null otherwise.
     /// </summary>
     /// <param name="data">The profile.</param>
     /// <param name="maxMajor">The highest major version (<see cref="PdfALimits.IccMajor"/>).</param>
@@ -270,8 +270,8 @@ public static partial class PdfACheck
         part == PdfAConformance.A4e && action.GetName(PdfName.Get("S"))?.Value is "SetOCGState" or "GoTo3DView";
 
     /// <summary>
-    /// Whether a part allows an annotation type (6.3.1): part 4 also projections, file attachments only in PDF/A-4f, 3D and rich media only in
-    /// PDF/A-4e; part 1 (ISO 19005-1, 6.5.2) only the types of PDF 1.4 without file attachments, sounds and movies.
+    /// Whether a part allows an annotation type (ISO 19005-2, 6.3.1): part 4 also projections, file attachments only in PDF/A-4f, 3D and rich
+    /// media only in PDF/A-4e; part 1 (ISO 19005-1, 6.5.2) only the types of PDF 1.4 without file attachments, sounds and movies.
     /// </summary>
     internal static bool AllowedAnnotation(string? subtype, PdfAConformance part) =>
         subtype is not null && (part.Part() switch
@@ -323,9 +323,10 @@ public static partial class PdfACheck
         : TriggerOwner.Catalogue;
 
     /// <summary>
-    /// Whether a part allows a trigger of /AA on its owner: parts 2 and 3 none on the catalogue, pages, widgets and form fields (6.4.1, 6.5.2),
-    /// those of other annotations; part 1 (ISO 19005-1, 6.6.2) none on the catalogue, widgets and form fields, those of pages and other
-    /// annotations; part 4 (6.6.3) every one on widgets and form fields, elsewhere only those of the mouse and the focus (E, X, D, U, Fo, Bl).
+    /// Whether a part allows a trigger of /AA on its owner: parts 2 and 3 none on the catalogue, pages, widgets and form fields
+    /// (ISO 19005-2, 6.4.1, 6.5.2), those of other annotations; part 1 (ISO 19005-1, 6.6.2) none on the catalogue, widgets and form fields,
+    /// those of pages and other annotations; part 4 (ISO 19005-4, 6.6.3) every one on widgets and form fields, elsewhere only those of the
+    /// mouse and the focus (E, X, D, U, Fo, Bl).
     /// </summary>
     internal static bool AllowedTrigger(string key, TriggerOwner owner, PdfAConformance part) => part.Part() switch
     {
@@ -434,7 +435,7 @@ public static partial class PdfACheck
 
     /// <summary>
     /// Whether an embedded CMap maps codes to CIDs (cidchar, cidrange, notdef ranges or another CMap it uses) — not only to Unicode text
-    /// (bfchar, bfrange: the form of a /ToUnicode map, which strict readers do not take as an encoding; ISO 32000-1, 9.7.5.4).
+    /// (bfchar, bfrange: the form of a /ToUnicode map, which strict readers do not take as an encoding; ISO 32000-1, 9.7.5.4; S-C C08).
     /// </summary>
     internal static bool CidCMap(byte[] data)
     {
@@ -482,24 +483,24 @@ public static partial class PdfACheck
         _ => [],
     };
 
-    /// <summary>Whether a name (one character per byte) is valid UTF-8 (6.1.8).</summary>
+    /// <summary>Whether a name (one character per byte) is valid UTF-8 (ISO 19005-2, 6.1.8).</summary>
     // checked without an exception for every name that is not (the fuzz run counted each as an error caught inside, No. 913)
     internal static bool Utf8(string name) => System.Text.Unicode.Utf8.IsValid(System.Text.Encoding.Latin1.GetBytes(name));
 
     /// <summary>The names of the layers in an array, nested arrays included (labels and other entries skipped) — strict readers compare layers
-    /// by name (6.9).</summary>
+    /// by name (ISO 19005-2, 6.9).</summary>
     private static HashSet<string> LayerNames(PdfArray? array)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
         void Walk(PdfArray a, int depth)
         {
-            for (var i = 0; i < a.Count && i < 100_000; i++)
+            for (var i = 0; i < a.Count && i < PdfLimits.MaxLayerGroups; i++)
                 switch (a.Get(i))
                 {
                     case PdfDictionary layer when layer.GetName(PdfName.Type)?.Value == "OCG":
                         names.Add(layer.GetString(PdfName.Get("Name"))?.ToText() ?? "");
                         break;
-                    case PdfArray inner when depth < 32:
+                    case PdfArray inner when depth < PdfLimits.MaxLayerOrderDepth:
                         Walk(inner, depth + 1);
                         break;
                 }
@@ -514,10 +515,10 @@ public static partial class PdfACheck
         var numbers = new HashSet<int>();
         void Walk(PdfArray a, int depth)
         {
-            for (var i = 0; i < a.Count && i < 100_000; i++)
+            for (var i = 0; i < a.Count && i < PdfLimits.MaxLayerGroups; i++)
             {
                 if (a[i] is PdfReference r) numbers.Add(r.Id.Number);
-                if (depth < 32 && a.Get(i) is PdfArray inner) Walk(inner, depth + 1);
+                if (depth < PdfLimits.MaxLayerOrderDepth && a.Get(i) is PdfArray inner) Walk(inner, depth + 1);
             }
         }
         if (array is not null) Walk(array, 0);
@@ -564,7 +565,7 @@ public static partial class PdfACheck
         /// <summary>The codes already checked per font (code, length, invisible).</summary>
         private readonly Dictionary<PdfDictionary, HashSet<(uint, int, bool)>> _glyphs = new(ReferenceEqualityComparer.Instance);
 
-        /// <summary>Separation spaces by colourant name: the first one's alternate space and tint transform (6.2.4.4).</summary>
+        /// <summary>Separation spaces by colourant name: the first one's alternate space and tint transform (ISO 19005-2, 6.2.4.4).</summary>
         private readonly Dictionary<string, (PdfObject Alternate, PdfObject Tint)> _separations = new(StringComparer.Ordinal);
 
         private readonly List<PdfAViolation> _found = [];
@@ -604,7 +605,7 @@ public static partial class PdfACheck
         /// </summary>
         public HashSet<PdfDictionary>? DeviceGroups { get; init; }
 
-        /// <summary>The page draws with transparency (6.2.10: without an output intent it needs a group with a colour space).</summary>
+        /// <summary>The page draws with transparency (ISO 19005-2, 6.2.10: without an output intent it needs a group with a colour space).</summary>
         private bool _transparency;
         private readonly HashSet<(object, object?)> _walked = [];
         private readonly HashSet<PdfDictionary> _fontsChecked = new(ReferenceEqualityComparer.Instance);

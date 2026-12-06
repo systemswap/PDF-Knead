@@ -13,8 +13,8 @@ public static partial class PdfWriter
         /// The contents of a page written anew where they hold an inline image that <see cref="InlineImageConformance.Breaks"/> (JPEG 2000 or
         /// JBIG2 inline, ASCII85 without its end, „EI“ in the data): such an image becomes an image XObject in the page's resources, the rest of
         /// the content stays byte for byte; the parts are joined as the display joins them (a line end between them). The resources: those of
-        /// the page as read — with only what the content uses, where that is known (7.8.3; No. 788) — and the new XObjects. Null where the page
-        /// has no such inline image (decided on 20.11.2026; docs/FEHLERGEDAECHTNIS.md, No. 993).
+        /// the page as read — with only what the content uses, where that is known (ISO 32000-2, 7.8.3; No. 788) — and the new XObjects. Null
+        /// where the page has no such inline image (decided on 20.11.2026; docs/FEHLERGEDAECHTNIS.md, No. 993).
         /// </summary>
         private (PdfObject Contents, PdfObject Resources)? PageInlineImages(PageItem item, PdfDictionary page, Source source)
         {

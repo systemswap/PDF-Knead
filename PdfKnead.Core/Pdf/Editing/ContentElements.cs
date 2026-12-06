@@ -14,6 +14,9 @@ namespace PdfKnead.Core.Pdf.Editing;
 /// <remarks>See KONZEPT.md, section 5.14.</remarks>
 public static class ContentElements
 {
+    /// <summary>The most operators a single pass through a content stream reads; operators beyond it are not read.</summary>
+    private const int MaxContentOperators = 1_000_000;
+
     /// <summary>
     /// Page dictionary entry marking a page that contains edited text; only such pages have their content searched for blocks
     /// on opening.
@@ -154,7 +157,7 @@ public static class ContentElements
         var parser = new Content.ContentParser(content.Span.ToArray());
         var open = new Stack<int?>();
         string? op;
-        for (var steps = 0; (op = parser.Next()) is not null && steps < 1_000_000; steps++)
+        for (var steps = 0; (op = parser.Next()) is not null && steps < MaxContentOperators; steps++)
             switch (op)
             {
                 case "BMC":

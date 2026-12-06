@@ -48,7 +48,7 @@ public sealed partial class ElementAppearance
         annotation.Set(PdfName.Type, PdfName.Get("Annot"));
         annotation.Set(PdfName.Subtype, PdfName.Get("Widget"));
         annotation.Set(PdfName.Get("Rect"), Rectangle(element.Rect));
-        annotation.Set(PdfName.F, PdfInteger.Of(4));   // Print
+        annotation.Set(PdfName.F, AnnotationFlags.Print.ToPdf());
         var ap = new PdfDictionary();
         ap.Set(PdfName.N, form);
         annotation.Set(PdfName.Get("AP"), ap);
@@ -188,7 +188,7 @@ public sealed partial class ElementAppearance
         return moved;
     }
 
-    /// <summary>Gets the mapping from form to page (as when drawing an annotation, 12.5.5), for "cm … Do" when flattening.</summary>
+    /// <summary>Gets the mapping from form to page (as when drawing an annotation, ISO 32000-2, 12.5.5), for "cm … Do" when flattening.</summary>
     /// <returns>The translation that puts the transformed /BBox at the element's rectangle.</returns>
     public Matrix FormToPage()
     {
@@ -277,7 +277,8 @@ public sealed partial class ElementAppearance
                 case FormFieldKind.Text when FieldSpec.Of(foreign) is { Code: not null } codeSpec:
                     return BuildField(foreign, codeSpec, value, WidgetRotation(foreign.Original));   // code field: the value as its code
                 case FormFieldKind.ListBox when FieldSpec.Of(foreign) is { } listSpec:
-                    // list with the selected entries highlighted; an existing appearance keeps what it draws around them (12.7.4.3, sentences 46–47)
+                    // list with the selected entries highlighted; an existing appearance keeps what it draws around them
+                    // (ISO 32000-2, 12.7.4.3, sentences 46–47)
                     if (FieldFrame.Of(foreign.Document, foreign.Original) is { } listUpdate)
                     {
                         var listElement = foreign.Rotation == WidgetRotation(foreign.Original) ? (PageElement)foreign : foreign with { Rotation = WidgetRotation(foreign.Original) };
@@ -287,7 +288,7 @@ public sealed partial class ElementAppearance
                     return BuildField(foreign, listSpec, value, WidgetRotation(foreign.Original));
                 case FormFieldKind.Text or FormFieldKind.ComboBox or FormFieldKind.ListBox:
                     // an existing appearance is updated: only its /Tx section gets the new text, background and border stay as they are drawn
-                    // there (12.7.4.3, sentences 46–47; docs/FEHLERGEDAECHTNIS.md, No. 815); otherwise built from /MK and /DA
+                    // there (ISO 32000-2, 12.7.4.3, sentences 46–47; docs/FEHLERGEDAECHTNIS.md, No. 815); otherwise built from /MK and /DA
                     return FieldFrame.Of(foreign.Document, foreign.Original) is { } update
                         ? WithFrame(BuildFieldText(foreign, field, value, withFrame: false), update.Frame, foreign)
                         : BuildFieldText(foreign, field, value);
@@ -314,7 +315,7 @@ public sealed partial class ElementAppearance
     }
 
     /// <summary>
-    /// New appearance of a filled-in text or choice field, as other programs create it (12.7.4.3): background and border from
+    /// New appearance of a filled-in text or choice field, as other programs create it (ISO 32000-2, 12.7.4.3): background and border from
     /// /MK and /BS, font, size and colour from /DA (size 0: fitted), alignment from /Q; single-line text vertically centred,
     /// multi-line text at the top; comb fields one character per cell; password fields as asterisks.
     /// </summary>
@@ -378,8 +379,8 @@ public sealed partial class ElementAppearance
     /// <summary>
     /// The new text of a filled-in field over what stays of its old appearance (<see cref="FieldFrame"/>): the old one as the XObject
     /// <see cref="FrameName"/>, placed so that it stands exactly where it stood on its own — both forms are mapped onto the widget's rectangle
-    /// (12.5.5, Algorithm 8.1), the text form's own /Tx section after it. Read in the document of the field. Without a frame (the old appearance
-    /// was only its section) the text alone.
+    /// (ISO 32000-2, 12.5.5, Algorithm 8.1), the text form's own /Tx section after it. Read in the document of the field. Without a frame (the old
+    /// appearance was only its section) the text alone.
     /// </summary>
     private static ElementAppearance WithFrame(ElementAppearance text, PdfStream? frame, ForeignAnnotation foreign)
     {
@@ -836,7 +837,7 @@ public sealed partial class ElementAppearance
     /// Mark of a redaction not yet applied: light red fill, so that the content stays readable, a fine red hatching and a border of a
     /// white line under red dashes — so the mark stands out on any ground: on white paper, over black and over coloured images, where
     /// the tint alone could hardly be seen (docs/FEHLERGEDAECHTNIS.md, No. 191). Hatching and border are hairlines (width 0: always one
-    /// screen pixel); lines measured in points would cover, at high zoom, the edges of the characters the redaction is being aligned to.
+    /// screen pixel); lines measured in points would cover, at high zoom, the edges of the characters the redaction is being aligned to (S-B B56).
     /// </summary>
     private static ElementAppearance BuildRedaction(RedactionElement redaction)
     {
@@ -1231,7 +1232,7 @@ public sealed partial class ElementAppearance
         var scale = element.FontSize / face.Font.UnitsPerEm;
         var shaper = Core.Fonts.Layout.TextShaper.For(face.Font);
         // the optical bounds at the ends of the lines of a multi-line text (OpenType 66.2, 66.20, 67.16; docs/FEHLERGEDAECHTNIS.md, No. 1220): lfbd
-        // at the left end of a left aligned text, rtbd at the right end of a right aligned one (opbd where the font has only that); none centred
+        // at the left end of a left aligned text, rtbd at the right end of a right aligned one (opbd where the font has only that); none centred (S-A A277)
         var boundLeft = element.Multiline && element.Alignment == ElementAlignment.Left && shaper.HasOpticalBounds;
         var boundRight = element.Multiline && element.Alignment == ElementAlignment.Right && shaper.HasOpticalBounds;
         var knownBounds = new Dictionary<(int Glyph, bool Left, string? Script), (double XPlacement, double XAdvance)>();
@@ -1239,7 +1240,7 @@ public sealed partial class ElementAppearance
         foreach (var paragraph in Paragraphs(element.Text))
         {
             // the Unicode Bidirectional Algorithm for plain text, field values and free text as for formatted text (No. 1173): the characters
-            // at odd levels mirrored before shaping (L4) where the font has the counterpart, each glyph standing for the character stored
+            // at odd levels mirrored before shaping (L4) where the font has the counterpart, each glyph standing for the character stored (S-A A204)
             var bidi = Core.Fonts.Layout.Bidi.HasRightToLeft(paragraph) ? Core.Fonts.Layout.Bidi.Analyze(paragraph) : null;
             // after U+206E the digits in the national shapes of the script around them where the font has them, after U+206D the Arabic
             // presentation forms shaped (Unicode 23.3.1; docs/FEHLERGEDAECHTNIS.md, No. 1221) — the glyphs stand for the characters as typed
@@ -1394,7 +1395,7 @@ public sealed partial class ElementAppearance
             }
 
             // the emergency break: before the glyph that no longer fits or further back, between clusters only; without such a place in the
-            // line at the first one after it (the line runs over the edge, as RichLayout)
+            // line at the first one after it (the line runs over the edge, as RichLayout; S-A A248)
             int Emergency(int from, int at)
             {
                 for (var k = at; k > from; k--)

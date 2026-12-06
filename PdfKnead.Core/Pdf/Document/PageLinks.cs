@@ -81,7 +81,8 @@ public static class PageLinks
         return result;
     }
 
-    /// <summary>The areas: the quadrilaterals of /QuadPoints if all their points lie within /Rect (Table 176), otherwise the rectangle.</summary>
+    /// <summary>The areas: the quadrilaterals of /QuadPoints if all their points lie within /Rect (ISO 32000-2, Table 176), otherwise the
+    /// rectangle.</summary>
     private static List<double[]> Areas(PdfDictionary annot, PdfRectangle rect)
     {
         var (left, bottom, right, top) = (Math.Min(rect.Left, rect.Right), Math.Min(rect.Bottom, rect.Top), Math.Max(rect.Left, rect.Right), Math.Max(rect.Bottom, rect.Top));
@@ -108,7 +109,7 @@ public static class PageLinks
 
     private static LinkTarget? TargetOf(PdfDocument doc, PdfDictionary annot)
     {
-        // an action wins over /Dest (12.5.6.5, Table 176)
+        // an action wins over /Dest (ISO 32000-2, 12.5.6.5, Table 176)
         if (annot.GetDictionary(PdfName.Get("A")) is { } action)
         {
             var kind = action.GetName(PdfName.Get("S"))?.Value ?? "";
@@ -137,8 +138,8 @@ public static class PageLinks
     };
 
     /// <summary>
-    /// A URI action (12.6.4.8, Tables 210 and 211): the bytes as UTF-8 (in PDF 2.0; invalid UTF-8 read as Latin-1, with a warning), a relative
-    /// address resolved against /URI /Base of the catalogue — without a base it names a local file and is never opened.
+    /// A URI action (ISO 32000-2, 12.6.4.8, Tables 210 and 211): the bytes as UTF-8 (in PDF 2.0; invalid UTF-8 read as Latin-1, with a
+    /// warning), a relative address resolved against /URI /Base of the catalogue — without a base it names a local file and is never opened.
     /// </summary>
     private static AddressLink Address(PdfDocument doc, PdfDictionary action)
     {

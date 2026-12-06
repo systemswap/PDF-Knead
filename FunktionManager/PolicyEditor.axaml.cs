@@ -1,8 +1,11 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using PdfKnead.Core.Localization;
 using PdfKnead.Core.Policy;
+using PdfKnead.Localization;
 
 namespace FunktionManager;
 
@@ -10,13 +13,24 @@ namespace FunktionManager;
 /// Writes and reads the function file of an organization (<see cref="FeaturePolicy"/>): a card per ribbon tab with its functions, a tick
 /// = allowed. Depends only on the core and the styles of the window.
 /// </summary>
+/// <remarks>
+/// The names of the tabs and functions are those of <see cref="PolicyCatalog"/>, German texts that serve as the keys of the translation
+/// (<see cref="Tr"/>); every text follows a switch of the language at once.
+/// </remarks>
 public sealed partial class PolicyEditor : UserControl
 {
-    private static readonly (PolicyUsage Usage, string Name)[] Usages =
+    // the kinds of use with their names in the language of the moment
+    private static readonly (PolicyUsage Usage, Func<string> Name)[] Usages =
     [
-        (PolicyUsage.Commercial, "Gewerblich (Firma, auch selbstständig)"),
-        (PolicyUsage.Authority, "Behörde oder öffentliche Stelle"),
+        (PolicyUsage.Commercial, () => Tr.T("Gewerblich (Firma, auch selbstständig)")),
+        (PolicyUsage.Authority, () => Tr.T("Behörde oder öffentliche Stelle")),
     ];
+
+    // English for a tab whose own module translates it in PDF-Knead; the FunktionManager does not load that module
+    private static readonly Dictionary<string, string> ModuleTabs = new()
+    {
+        ["E-Rechnung"] = "E-invoice",   // Andockstelle E-Rechnung (KONZEPT §5.24)
+    };
 
     // where each tab stands: three columns of about the same height
     private static readonly Dictionary<string, int> Columns = new()
@@ -31,15 +45,35 @@ public sealed partial class PolicyEditor : UserControl
     private HashSet<string> _unknown = [];
     private bool _updating;
 
-    /// <summary>A message for the status line of the window: text, whether it is a warning.</summary>
-    public event Action<string, bool>? Said;
+    /// <summary>
+    /// A message for the status line of the window: what gives its text in the language of the moment (the window asks again when the
+    /// language is switched), whether it is a warning.
+    /// </summary>
+    public event Action<Func<string>, bool>? Said;
 
     public PolicyEditor()
     {
+        Tr.AddEnglish(ModuleTabs);
         InitializeComponent();
-        UsageBox.ItemsSource = Usages.Select(u => u.Name).ToList();
-        UsageBox.SelectedIndex = 0;
+        ShowUsages();
+        // the entries of a box are plain texts: set anew in the new language, the choice kept
+        Tr.Instance.PropertyChanged += (_, _) => ShowUsages();
         BuildTabs();
+    }
+
+    private void ShowUsages()
+    {
+        var chosen = Math.Max(0, UsageBox.SelectedIndex);
+        UsageBox.ItemsSource = Usages.Select(u => u.Name()).ToList();
+        UsageBox.SelectedIndex = chosen;
+    }
+
+    /// <summary>A text block whose text is the translation of a German text and follows a switch of the language.</summary>
+    private static TextBlock Translated(string german)
+    {
+        var block = new TextBlock();
+        block.Bind(TextBlock.TextProperty, (BindingBase)new T(german).ProvideValue(null!));
+        return block;
     }
 
     /// <summary>The function file as set in the editor.</summary>
@@ -66,10 +100,11 @@ public sealed partial class PolicyEditor : UserControl
         {
             case PolicyLoadState.Loaded:
                 Show(load.Policy!);
-                Said?.Invoke($"Gelesen: {FeaturePolicy.FileName} neben dem FunktionManager — {load.Policy!.Denied.Count} Funktionen gesperrt.", false);
+                var denied = load.Policy!.Denied.Count;
+                Said?.Invoke(() => Tr.T("Gelesen: {0} neben dem FunktionManager — {1} Funktionen gesperrt.", FeaturePolicy.FileName, denied), false);
                 break;
             case PolicyLoadState.Unreadable:
-                Said?.Invoke($"{FeaturePolicy.FileName} neben dem FunktionManager ist nicht lesbar — die Häkchen zeigen die Vorgabe (alles erlaubt).", true);
+                Said?.Invoke(() => Tr.T("{0} neben dem FunktionManager ist nicht lesbar — die Häkchen zeigen die Vorgabe (alles erlaubt).", FeaturePolicy.FileName), true);
                 break;
         }
     }
@@ -104,7 +139,9 @@ public sealed partial class PolicyEditor : UserControl
             var column = Columns.TryGetValue(tab, out var c) ? c : next++ % 3;
             var list = new StackPanel();
             // the tab itself: ticks or clears all its functions, shows a dash when only some are allowed
-            var header = new CheckBox { Content = new TextBlock { Text = tab, Classes = { "tab" } }, IsChecked = true, MinHeight = 26 };
+            var title = Translated(tab);
+            title.Classes.Add("tab");
+            var header = new CheckBox { Content = title, IsChecked = true, MinHeight = 26 };
             header.Click += (_, _) => SetAll(functions, header.IsChecked == true);
             _headers.Add((header, functions));
             list.Children.Add(header);
@@ -114,10 +151,11 @@ public sealed partial class PolicyEditor : UserControl
                 foreach (var function in functions)
                 {
                     // a part of another function stands indented under it and can be set only while that one is allowed
+                    var name = Translated(function.Name);
+                    name.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
                     var box = new CheckBox
                     {
-                        Content = new TextBlock { Text = function.Name, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
-                        IsChecked = true, MinHeight = 24, Margin = new Thickness(function.Parent is null ? 18 : 40, 0, 0, 0),
+                        Content = name, IsChecked = true, MinHeight = 24, Margin = new Thickness(function.Parent is null ? 18 : 40, 0, 0, 0),
                     };
                     box.IsCheckedChanged += (_, _) =>
                     {
@@ -167,12 +205,12 @@ public sealed partial class PolicyEditor : UserControl
 
     private void OnDenyAll(object? sender, RoutedEventArgs e) => SetAll(PolicyCatalog.All, false);
 
-    private static readonly FilePickerFileType JsonFile = new("Funktionsdatei") { Patterns = ["*.json"], MimeTypes = ["application/json"] };
+    private static FilePickerFileType JsonFile => new(Tr.T("Funktionsdatei")) { Patterns = ["*.json"], MimeTypes = ["application/json"] };
 
     private async void OnOpen(object? sender, RoutedEventArgs e)
     {
         if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
-        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Funktionsdatei öffnen", FileTypeFilter = [JsonFile], AllowMultiple = false });
+        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { Title = Tr.T("Funktionsdatei öffnen"), FileTypeFilter = [JsonFile], AllowMultiple = false });
         if (files.Count == 0) return;
         try
         {
@@ -181,15 +219,17 @@ public sealed partial class PolicyEditor : UserControl
             await stream.CopyToAsync(copy);
             if (FeaturePolicy.Parse(copy.ToArray()) is not { } policy)
             {
-                Said?.Invoke("Das ist keine lesbare Funktionsdatei (oder eine einer neueren Fassung).", true);
+                Said?.Invoke(() => Tr.T("Das ist keine lesbare Funktionsdatei (oder eine einer neueren Fassung)."), true);
                 return;
             }
             Show(policy);
-            Said?.Invoke($"Geöffnet: {files[0].Name} — {policy.Denied.Count} Funktionen gesperrt.", false);
+            var (name, denied) = (files[0].Name, policy.Denied.Count);
+            Said?.Invoke(() => Tr.T("Geöffnet: {0} — {1} Funktionen gesperrt.", name, denied), false);
         }
         catch (IOException ex)
         {
-            Said?.Invoke("Die Datei ließ sich nicht lesen: " + ex.Message, true);
+            var reason = ex.Message;
+            Said?.Invoke(() => Tr.T("Die Datei ließ sich nicht lesen: {0}", reason), true);
         }
     }
 
@@ -198,7 +238,7 @@ public sealed partial class PolicyEditor : UserControl
         if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
         var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "Funktionsdatei speichern",
+            Title = Tr.T("Funktionsdatei speichern"),
             // where it belongs: beside PDF-Knead, the folder of the FunktionManager
             SuggestedStartLocation = await storage.TryGetFolderFromPathAsync(ProgramFolder),
             SuggestedFileName = FeaturePolicy.FileName,
@@ -212,16 +252,20 @@ public sealed partial class PolicyEditor : UserControl
             await using var stream = await file.OpenWriteAsync();
             stream.SetLength(0);
             await stream.WriteAsync(policy.ToJson());
-            var hint = file.Name == FeaturePolicy.FileName ? "" : $" — PDF-Knead liest sie nur unter dem Namen {FeaturePolicy.FileName}";
-            Said?.Invoke($"Gespeichert: {file.Name}, {policy.Denied.Count} Funktionen gesperrt{hint}.", hint.Length > 0);
+            var (name, denied) = (file.Name, policy.Denied.Count);
+            if (name == FeaturePolicy.FileName)
+                Said?.Invoke(() => Tr.T("Gespeichert: {0}, {1} Funktionen gesperrt.", name, denied), false);
+            else
+                Said?.Invoke(() => Tr.T("Gespeichert: {0}, {1} Funktionen gesperrt — PDF-Knead liest sie nur unter dem Namen {2}.", name, denied, FeaturePolicy.FileName), true);
         }
         catch (IOException ex)
         {
-            Said?.Invoke("Die Datei ließ sich nicht speichern: " + ex.Message, true);
+            var reason = ex.Message;
+            Said?.Invoke(() => Tr.T("Die Datei ließ sich nicht speichern: {0}", reason), true);
         }
         catch (UnauthorizedAccessException)
         {
-            Said?.Invoke("Dort darf nicht geschrieben werden — erst woanders speichern, dann mit Administratorrechten an seinen Platz kopieren.", true);
+            Said?.Invoke(() => Tr.T("Dort darf nicht geschrieben werden — erst woanders speichern, dann mit Administratorrechten an seinen Platz kopieren."), true);
         }
     }
 }

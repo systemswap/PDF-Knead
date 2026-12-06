@@ -29,7 +29,7 @@ public static partial class PdfWriter
         }
 
         /// <summary>
-        /// A page of a tagged copy replaced by its image („zusätzlich als Bild“; docs/ABLAUFPLAN.md, 6.6 g; docs/FEHLERGEDAECHTNIS.md, No. 654):
+        /// A page of a tagged copy replaced by its image („zusätzlich als Bild“; docs/ABLAUFPLAN.md, 6.6 g; docs/FEHLERGEDAECHTNIS.md, No. 654; S-B B30):
         /// the image becomes a Figure with /Alt „Seite {n} als Bild (geschwärzt)“ (in the document's language, else English) and a layout /BBox
         /// of the page, at the place of the first element of the old page that went (<see cref="TreePruner.Places"/>; not into a list or table
         /// structure, <see cref="StructurePlan.NewElementAt"/>), else beside the last element of the page before. The page gets a key into the

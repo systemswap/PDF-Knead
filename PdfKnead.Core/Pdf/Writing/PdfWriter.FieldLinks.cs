@@ -7,6 +7,9 @@ public static partial class PdfWriter
 {
     private sealed partial class Session
     {
+        /// <summary>The most parents above one widget whose object numbers are noted (<see cref="NumberOf"/>).</summary>
+        private const int MaxParents = 32;
+
         /// <summary>
         /// A group of linked fields (KONZEPT.md, section 5.4a) as it is written: one field — a field of the document that keeps its widgets, or
         /// a new one — with all widgets of the name as its kids.
@@ -67,7 +70,7 @@ public static partial class PdfWriter
         /// <summary>The value an entry of <see cref="LookKeys"/> has when it is missing; null where none can be written.</summary>
         private static PdfObject? LookDefault(PdfName key) => key.Value is "Ff" or "Q" ? PdfInteger.Of(0) : null;
 
-        /// <summary>The scripts of a field (12.7.5.3, Table 197): the rest of /AA belongs to the widget.</summary>
+        /// <summary>The scripts of a field (ISO 32000-2, 12.7.5.3, Table 197): the rest of /AA belongs to the widget.</summary>
         private static readonly HashSet<string> FieldTriggers = new(["K", "F", "V", "C"], StringComparer.Ordinal);
 
         /// <summary>
@@ -177,8 +180,8 @@ public static partial class PdfWriter
                     if (ReferenceEquals(item.Source, _main))
                         foreach (var element in item.Elements)
                             if (element is ForeignAnnotation annot && FormField.Of(annot) is { } formField)
-                                // at most 32 parents, as for inherited entries: in a damaged file the chain can be a circle
-                                for (var (node, depth) = (formField.Widget, 0); depth < 32 && _objectNumbers.Count < 1_000_000; depth++)
+                                // a bounded way up: in a damaged file the chain can be a circle
+                                for (var (node, depth) = (formField.Widget, 0); depth < MaxParents && _objectNumbers.Count < 1_000_000; depth++)
                                 {
                                     if (node.GetRaw(PdfName.Parent) is not PdfReference up || source.Doc.GetObject(up.Id.Number) is not PdfDictionary parent) break;
                                     _objectNumbers.TryAdd(parent, up.Id.Number);

@@ -44,6 +44,9 @@ public sealed record EsclResponse(int Status, byte[] Body, string? ContentType, 
 /// </summary>
 public sealed class EsclClient : IDisposable
 {
+    /// <summary>Inner exceptions looked through for one of a given type; deeper ones are not looked at.</summary>
+    private const int MaxInnerExceptions = 8;
+
     private const int MaxRedirects = 3;
 
     /// <summary>
@@ -420,7 +423,7 @@ public sealed class EsclClient : IDisposable
 
     private static T? FindInner<T>(Exception? e) where T : Exception
     {
-        for (var depth = 0; e is not null && depth < 8; e = e.InnerException, depth++)
+        for (var depth = 0; e is not null && depth < MaxInnerExceptions; e = e.InnerException, depth++)
             if (e is T found) return found;
         return null;
     }

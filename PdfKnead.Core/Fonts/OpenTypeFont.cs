@@ -6,13 +6,16 @@ namespace PdfKnead.Core.Fonts;
 /// <summary>
 /// TrueType and OpenType font (sfnt): table directory, cmap, glyf/loca (including
 /// composite glyphs), hmtx, post names, name, OS/2 and CFF outlines. Lenient, because
-/// subset fonts embedded in PDF files often contain only the most necessary tables.
+/// subset fonts embedded in PDF files often contain only the most necessary tables (S-A A29).
 /// </summary>
 /// <remarks>
 /// TrueType outlines are built on first use and cached up to 64 MB per font. Hinting instructions are skipped, never executed.
 /// </remarks>
 public sealed class OpenTypeFont
 {
+    /// <summary>The most codes read from cmap subtables; codes beyond it are not read.</summary>
+    private const int MaxCmapCodes = 1_000_000;
+
     private const int MaxComponentDepth = 8;
 
     private readonly byte[] _data;
@@ -63,7 +66,7 @@ public sealed class OpenTypeFont
             }
             else Broken = true;
             h.Position = head.Offset + 50;
-            // Every value other than 0 means long offsets (as in common font engines; the test file issue2537r has 256)
+            // Every value other than 0 means long offsets (as in common font engines; the test file issue2537r has 256; S-A A30)
             if (h.CanRead(2) && head.Length >= 52) LongLoca = h.I16() != 0;
         }
         // the field only when the table holds it: checked against the file alone, a maxp of 5 bytes gave its fifth byte and the padding after
@@ -208,7 +211,7 @@ public sealed class OpenTypeFont
     /// <summary>
     /// The head table is unusable (units per em outside 16 … 16384, or truncated). Usually the file is shifted or truncated and then
     /// none of the tables is right (test file bug1050040: one byte is missing in the stream, units per em read as 0, so the
-    /// glyphs came out 64 times too large and nothing was visible).
+    /// glyphs came out 64 times too large and nothing was visible; S-A A31).
     /// </summary>
     public bool Broken { get; }
 
@@ -270,10 +273,11 @@ public sealed class OpenTypeFont
     /// </summary>
     public int LineAscent { get; }
 
-    /// <summary>Descender of a line in font units (usually negative): OS/2 sTypoDescender with USE_TYPO_METRICS, else hhea's descender (31.2.24).</summary>
+    /// <summary>Descender of a line in font units (usually negative): OS/2 sTypoDescender with USE_TYPO_METRICS, else hhea's descender
+    /// (OpenType 31.2.24).</summary>
     public int LineDescent { get; }
 
-    /// <summary>Line gap in font units: OS/2 sTypoLineGap with USE_TYPO_METRICS, else hhea's lineGap (31.2.25).</summary>
+    /// <summary>Line gap in font units: OS/2 sTypoLineGap with USE_TYPO_METRICS, else hhea's lineGap (OpenType 31.2.25).</summary>
     public int LineGap { get; }
 
     /// <summary>OS/2 yStrikeoutSize: thickness of the strikeout stroke in font units; 0 if the font has none (OpenType 31.2.14).</summary>
@@ -405,7 +409,7 @@ public sealed class OpenTypeFont
         if (!_cmaps.TryGetValue(index, out var map)) map = _cmaps.GetOrAdd(index, i => CmapTable.Read(_data, _cmapRecords[i].Offset));
         var count = 0;
         foreach (var (first, last) in map.Ranges())
-            for (var code = first; code <= last && count < 1_000_000; code++, count++)
+            for (var code = first; code <= last && count < MaxCmapCodes; code++, count++)
                 if (map.Map(code) is > 0 and var glyph) yield return (code, glyph);
     }
 
@@ -530,7 +534,8 @@ public sealed class OpenTypeFont
                         return new Format12(data, offset, false, 12 + 8192, mixed: true);
                     case 10:
                     {
-                        // a trimmed array of 32-bit codes (9.4.7): first code, count, one glyph each — the count is limited by the table and the data
+                        // a trimmed array of 32-bit codes (OpenType 9.4.7): first code, count, one glyph each — the count is limited by
+                        // the table and the data
                         r.Skip(10);
                         var first = r.U32();
                         var count = r.U32();
@@ -960,7 +965,7 @@ public sealed class OpenTypeFont
     /// <see cref="Phantom"/>), while hmtx should hold the same advance. Since No. 1163 the advance came from the component, and the shaper set
     /// 3 units wider than the reference shaper in Nirmala UI's Gurmukhi conjuncts (component 1675, hmtx 1672); two of the three reference
     /// readers take the hmtx advance where a PDF gives no width, none the component's (measured, probes u1–u3; docs/FEHLERGEDAECHTNIS.md,
-    /// No. 1179).
+    /// No. 1179; S-A A230).
     /// </remarks>
     public double AdvanceWidth(int glyph)
     {
@@ -1013,7 +1018,7 @@ public sealed class OpenTypeFont
                 _componentCalls = 0;
                 _glyphPoints = 0;
                 // the origin is the first phantom point pp1 = xMin − lsb, not x = 0 of the glyf coordinates (OpenType 23; whatever bit 1 of the
-                // head flags says, as the three reference readers draw it — docs/FEHLERGEDAECHTNIS.md, No. 1163)
+                // head flags says, as the three reference readers draw it — docs/FEHLERGEDAECHTNIS.md, No. 1163; S-A A201)
                 AppendGlyf(outline, g, Matrix.Translate(-LeftPhantomX(g), 0), 0, null, Matrix.Identity);
             }
             catch (RecursiveGlyphException)
@@ -1053,7 +1058,7 @@ public sealed class OpenTypeFont
         chain[depth] = glyph;
         var start = _loca[glyph];
         var end = _loca[glyph + 1];
-        // Equal: empty glyph (space). Smaller: loca is unsorted (test file issue11131); as in common font engines only the end of glyf is the limit then
+        // Equal: empty glyph (space). Smaller: loca is unsorted (test file issue11131); as in common font engines only the end of glyf is the limit then (S-A A32)
         if (end == start || start >= glyf.Length) return;
         // the glyph is read within its loca range (within glyf when loca is unsorted), as the subset and the scrubber copy it: an
         // instruction length or a point count reaching beyond it takes no flags or coordinates from the next glyph or another table
@@ -1192,7 +1197,7 @@ public sealed class OpenTypeFont
             {
                 (dx, dy) = (arg1, arg2);
                 // SCALED_COMPONENT_OFFSET; with UNSCALED_COMPONENT_OFFSET as well (invalid) still scaled, as all three reference readers draw it
-                // (docs/FEHLERGEDAECHTNIS.md, No. 1163)
+                // (docs/FEHLERGEDAECHTNIS.md, No. 1163; S-A A202)
                 if ((flags & 0x800) != 0) (dx, dy) = (a * dx + c * dy, b * dx + d * dy);
             }
             else
@@ -1285,7 +1290,7 @@ public sealed class OpenTypeFont
 
     /// <summary>
     /// The x of the first phantom point of a glyph, pp1 = xMin − lsb (OpenType 23), with xMin from its glyf header and lsb from hmtx — for a
-    /// composite with USE_MY_METRICS those of that component. 0 for a glyph without data or without a readable lsb.
+    /// composite with USE_MY_METRICS those of that component (S-A A201). 0 for a glyph without data or without a readable lsb.
     /// </summary>
     private double LeftPhantomX(int glyph)
     {

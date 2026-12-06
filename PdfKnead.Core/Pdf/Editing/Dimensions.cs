@@ -29,7 +29,7 @@ public static class Dimensions
 
     /// <summary>
     /// The points another program sees (page space): /L of a line, /Vertices of a polyline or polygon — or, in PDF 2.0, their /Path with its
-    /// curves finely divided (12.5.6.9; Ablaufplan 7.6 j), of a polygon without the first point again at the end; null without usable ones.
+    /// curves finely divided (ISO 32000-2, 12.5.6.9; Ablaufplan 7.6 j), of a polygon without the first point again at the end; null without usable ones.
     /// </summary>
     public static IReadOnlyList<(double X, double Y)>? FilePoints(PdfDictionary annot)
     {
@@ -54,7 +54,7 @@ public static class Dimensions
     }
 
     /// <summary>
-    /// The points of a /Path (operands of m, l and c, 12.5.6.9): its first point, the end of each line, each curve divided into
+    /// The points of a /Path (operands of m, l and c, ISO 32000-2, 12.5.6.9): its first point, the end of each line, each curve divided into
     /// <see cref="CurvePieces"/>; null if it is broken or too long.
     /// </summary>
     private static IReadOnlyList<(double X, double Y)>? PathPoints(PdfArray path, bool closed)
@@ -89,7 +89,7 @@ public static class Dimensions
     }
 
     /// <summary>
-    /// The /Path of a polyline or area with arcs (12.5.6.9; Ablaufplan 7.6 j): its first point, then for each straight piece its end and for
+    /// The /Path of a polyline or area with arcs (ISO 32000-2, 12.5.6.9; Ablaufplan 7.6 j): its first point, then for each straight piece its end and for
     /// each arc its Bézier pieces (to a thousandth of a point, as the points of /Vertices).
     /// </summary>
     public static PdfArray CurvePath(MeasureOutline outline, (double X, double Y) first)

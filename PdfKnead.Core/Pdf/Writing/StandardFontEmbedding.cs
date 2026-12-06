@@ -94,7 +94,7 @@ internal static class StandardFontEmbedding
         var units = program.UnitsPerEm;
         var first = (int)(font.GetInteger(PdfName.Get("FirstChar")) ?? 0);
         // a code shown without a glyph (no name, .notdef, a name the font lacks): the display draws nothing for it; by name it would stand
-        // for .notdef (6.2.11.8) — the font is written symbolic then, finding every glyph by its code
+        // for .notdef (ISO 19005-2, 6.2.11.8) — the font is written symbolic then, finding every glyph by its code
         if (Enumerable.Range(0, 256).Any(c => used[c] && (names[c] is not { } n || n == ".notdef" || !GlyphNames.InList(n) || GlyphNames.CodePoint(n) is var p && (p <= 0 ||
                 program.GlyphForUnicode(p) <= 0))))
             return drawn is null ? null : SymbolicTrueType(file, program, used, drawn);
@@ -126,7 +126,7 @@ internal static class StandardFontEmbedding
             if (shown && widths is not null && c - first is >= 0 and var at && at < widths.Count && widths.GetNumber(at) is { } given)
             {
                 if (Math.Abs(given - own[c]) > 1) return null;   // the file sets the text with other widths: the page would change
-                own[c] = given;   // within the tolerance of 6.2.11.5, and the text stays exactly where it was
+                own[c] = given;   // within the tolerance of ISO 19005-2, 6.2.11.5, and the text stays exactly where it was
             }
             low = Math.Min(low, c);
             high = Math.Max(high, c);
@@ -236,7 +236,7 @@ internal static class StandardFontEmbedding
     /// <summary>
     /// The width the display sets a code of a font without /Widths with (1/1000 em): for the 14 standard fonts their standard metrics — the
     /// substitute's width rounded to whole units, as <c>SimpleFont</c> does (docs/FEHLERGEDAECHTNIS.md, No. 884) —, for the others the
-    /// substitute's exact width. Within the tolerance of 6.2.11.5 either way (the rounding stays under a quarter of a unit). Before, the
+    /// substitute's exact width. Within the tolerance of ISO 19005-2, 6.2.11.5 either way (the rounding stays under a quarter of a unit). Before, the
     /// embedded font always took the exact width while the display set the standard metrics, and the text of a PDF/A copy crept along each line
     /// (No. 918).
     /// </summary>

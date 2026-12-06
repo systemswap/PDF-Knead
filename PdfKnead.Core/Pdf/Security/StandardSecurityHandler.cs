@@ -82,7 +82,7 @@ public sealed partial class StandardSecurityHandler
         StreamCipher = streamCipher;
         EncryptMetadata = encryptMetadata;
         // bit 10 (text for assistive technology) is always granted: readers ignore it (ISO 32000-2, 7.6.4.2, Table 22) — a file without it
-        // is not shown as restricted (docs/FEHLERGEDAECHTNIS.md, No. 490)
+        // is not shown as restricted (docs/FEHLERGEDAECHTNIS.md, No. 490; S-A A17)
         Permissions = permissions | PdfPermissions.Accessibility;
         IsOwner = isOwner;
         // the reserved bits set as ISO 32000-2, Table 22 asks, bit 13 with them (no MAC required); the opening code sets the bits it read
@@ -109,7 +109,7 @@ public sealed partial class StandardSecurityHandler
 
     /// <summary>The method of a crypt filter named by a stream (/Crypt with /DecodeParms /Name; Identity or no name: none).</summary>
     /// <param name="name">The name; null for the default /Identity.</param>
-    /// <returns>The method; null if /CF does not name it (every filter used must be there, Table 20).</returns>
+    /// <returns>The method; null if /CF does not name it (every filter used must be there, ISO 32000-2, Table 20).</returns>
     internal PdfCipher? CipherNamed(PdfName? name) =>
         name is null || name.Value == "Identity" ? PdfCipher.None : _named.TryGetValue(name.Value, out var cipher) ? cipher : null;
 
@@ -162,8 +162,8 @@ public sealed partial class StandardSecurityHandler
     /// <param name="password">The password (user or owner); null or empty for none.</param>
     /// <returns>The handler. If only embedded files are encrypted and the password does not match, a handler with
     /// <see cref="AttachmentsLocked"/> set and no encryption.</returns>
-    /// <param name="certificates">For a document encrypted for recipients (7.6.5): certificates with private keys to try besides the user's
-    /// certificate store; null for none.</param>
+    /// <param name="certificates">For a document encrypted for recipients (ISO 32000-2, 7.6.5): certificates with private keys to try besides
+    /// the user's certificate store; null for none.</param>
     /// <exception cref="PdfPasswordException">A password is required or the given one is wrong.</exception>
     /// <exception cref="PdfRecipientException">Encrypted for recipients, and no certificate at hand opens it.</exception>
     /// <exception cref="PdfException">Unsupported method or incomplete encryption data.</exception>
@@ -171,7 +171,8 @@ public sealed partial class StandardSecurityHandler
         IReadOnlyList<System.Security.Cryptography.X509Certificates.X509Certificate2>? certificates = null)
     {
         var filter = encrypt.GetName(PdfName.Filter)?.Value;
-        // a public-key handler (7.6.5): the key from a recipient list a certificate at hand opens (docs/FEHLERGEDAECHTNIS.md, No. 1117)
+        // a public-key handler (ISO 32000-2, 7.6.5): the key from a recipient list a certificate at hand opens (docs/FEHLERGEDAECHTNIS.md,
+        // No. 1117)
         if (filter != "Standard" && IsPublicKeyEncryption(encrypt)) return OpenPublicKey(encrypt, id, certificates);
         if (filter != "Standard")
             throw new PdfException(Tr.T("Verschlüsselung „{0}“ wird nicht unterstützt (nur Passwortschutz und Verschlüsselung für Empfänger).", filter ?? "?"));
@@ -180,6 +181,7 @@ public sealed partial class StandardSecurityHandler
         var r = (int)(encrypt.GetInteger(PdfName.Get("R")) ?? 0);
         var o = encrypt.GetString(PdfName.Get("O"))?.Bytes ?? [];
         var u = encrypt.GetString(PdfName.Get("U"))?.Bytes ?? [];
+        // S-A A164: a missing /P counts as -1 (all permissions); with revision 6 the permissions sealed in /Perms count instead
         var p = (int)(encrypt.GetInteger(PdfName.Get("P")) ?? -1);
         // /EncryptMetadata counts with crypt filters only (V 4 and 5, ISO 32000-2, 7.6.4.2, Table 21; V 6 of ISO/TS 32003 as V 5): with V 1 to
         // 3 the document's metadata is encrypted like any stream — before, „false“ was obeyed there too and the encrypted XMP read as plain
@@ -191,7 +193,7 @@ public sealed partial class StandardSecurityHandler
         var (stringCipher, streamCipher) = Ciphers(encrypt, v, notes);
         var (named, embedded) = Filters(encrypt, v, streamCipher, notes);
         // V 6 belongs to revision 7 (ISO/TS 32003, 5.1, Table 3): another revision is read as the password algorithm of revision 6 allows,
-        // and said — revision 7 without V 6 is refused (docs/FEHLERGEDAECHTNIS.md, No. 1106)
+        // and said — revision 7 without V 6 is refused (docs/FEHLERGEDAECHTNIS.md, No. 1106; S-A A167)
         if (v == 6 && r != 7) notes.Add(Tr.T("Die Verschlüsselung nennt Version 6 (AES-GCM) mit Revision {0} statt 7.", r));
         StandardSecurityHandler handler;
         try
@@ -250,6 +252,8 @@ public sealed partial class StandardSecurityHandler
     {
         var named = new Dictionary<string, PdfCipher>();
         if (v is not (4 or 5 or 6)) return (named, streams);
+        // S-A A83, S-A A166: every filter of /CF by its /CFM alone — under any name, not only StdCF, whatever its /AuthEvent, and without
+        // regard to a missing /Type or a /Length outside the table of crypt filters
         if (encrypt.GetDictionary(PdfName.Get("CF")) is { } cf)
             foreach (var (key, _) in cf.Entries)
                 named[key.Value] = Method(cf.GetDictionary(key)?.GetName(PdfName.Get("CFM"))?.Value, v, notes);
@@ -258,8 +262,8 @@ public sealed partial class StandardSecurityHandler
             throw new PdfException(Tr.T("Verschlüsselung Version 6 ohne AES-GCM-Filter (AESV4)."));
         var eff = encrypt.GetName(PdfName.Get("EFF"));
         var embedded = eff is null ? streams : eff.Value == "Identity" ? PdfCipher.None : named.TryGetValue(eff.Value, out var c) ? c : streams;
-        // every filter named must stand in /CF (Table 20): an unknown one for the embedded files is said, as for /StmF and /StrF — read with
-        // the filter of the streams as before (docs/FEHLERGEDAECHTNIS.md, No. 1102)
+        // every filter named must stand in /CF (ISO 32000-2, Table 20): an unknown one for the embedded files is said, as for /StmF and
+        // /StrF — read with the filter of the streams as before (docs/FEHLERGEDAECHTNIS.md, No. 1102; S-A A168)
         if (eff is not null && eff.Value != "Identity" && !named.ContainsKey(eff.Value))
             notes.Add(Tr.T("Der Kryptfilter der Anhänge (/EFF „{0}“) fehlt in der Verschlüsselung — die Anhänge werden wie die übrigen Datenströme gelesen.", eff.Value));
         return (named, embedded);
@@ -268,12 +272,13 @@ public sealed partial class StandardSecurityHandler
     /// <summary>
     /// The method of a crypt filter (ISO 32000-2, 7.6.6, Table 25): an unknown one is reported, not guessed (AESV4 read as CBC gave garbage),
     /// AESV3 only with the 256-bit key of V 5; a missing /CFM is assumed after V (V 5: AES-256, else RC4) with a note — a deliberate
-    /// tolerance against the default None, as widespread files leave it out (No. 242); None is noted (docs/FEHLERGEDAECHTNIS.md, No. 544).
+    /// tolerance against the default None, as widespread files leave it out (No. 242; S-A A16); None is noted (docs/FEHLERGEDAECHTNIS.md, No. 544).
     /// </summary>
     private static PdfCipher Method(string? method, int v, List<string> notes)
     {
         switch (method)
         {
+            // S-A A163: V2 and AESV2 are taken under V 5 as well (revision 6 asks for AESV3) — the file names its method unambiguously
             case "V2":
                 return PdfCipher.Rc4;
             case "AESV2":
@@ -304,7 +309,7 @@ public sealed partial class StandardSecurityHandler
     private static StandardSecurityHandler OpenWithPassword(PdfDictionary encrypt, PdfArray? id, string? password, int r,
         byte[] o, byte[] u, int p, bool encryptMetadata, PdfPermissions permissions, PdfCipher stringCipher, PdfCipher streamCipher)
     {
-        // revision 5 (a deprecated vendor extension, still read), 6, and 7 (AES-GCM, ISO/TS 32003: only with V 6, passwords as R 6); beyond
+        // revision 5 (a deprecated vendor extension, still read: S-A A159), 6, and 7 (AES-GCM, ISO/TS 32003: only with V 6, passwords as R 6); beyond
         // is reported (No. 544, 555)
         if (r == 7 && encrypt.GetInteger(PdfName.Get("V")) != 6)
             throw new PdfException(Tr.T("Verschlüsselung Revision {0} wird nicht unterstützt.", r));
@@ -312,6 +317,8 @@ public sealed partial class StandardSecurityHandler
         {
             var oe = encrypt.GetString(PdfName.Get("OE"))?.Bytes ?? [];
             var ue = encrypt.GetString(PdfName.Get("UE"))?.Bytes ?? [];
+            // S-A A165: /O, /U, /OE and /UE longer than the revision asks for are read with the length it asks for (up to revision 4 /O and
+            // /U with 32 bytes)
             if (o.Length < 48 || u.Length < 48 || oe.Length < 32 || ue.Length < 32)
                 throw new PdfException(Tr.T("Verschlüsselungsdaten unvollständig."));
             var pwd = PrepareAesPassword(password ?? "");
@@ -339,8 +346,8 @@ public sealed partial class StandardSecurityHandler
         if (r > 7) throw new PdfException(Tr.T("Verschlüsselung Revision {0} wird nicht unterstützt.", r));
 
         if (r is < 2 or > 4) throw new PdfException(Tr.T("Verschlüsselung Revision {0} wird nicht unterstützt.", r));
-        // /Length belongs to V 2 and 3 (default 40, Table 20); with crypt filters (V 4) the key length comes from the filter of the streams
-        // (Table 25: in bytes for the standard handler, default 128 bits) — V 4 without /Length was read with 40 bits and did not open
+        // /Length belongs to V 2 and 3 (default 40, ISO 32000-2, Table 20); with crypt filters (V 4) the key length comes from the filter of
+        // the streams (Table 25: in bytes for the standard handler, default 128 bits) — V 4 without /Length was read with 40 bits and did not open
         // (docs/FEHLERGEDAECHTNIS.md, No. 1097)
         var lengthBits = (int)(encrypt.GetInteger(PdfName.Length) ?? (encrypt.GetInteger(PdfName.Get("V")) >= 4 ? FilterKeyBits(encrypt) : 40));
         var keyLength = r == 2 ? 5 : Math.Clamp(lengthBits / 8, 5, 16);
@@ -383,6 +390,7 @@ public sealed partial class StandardSecurityHandler
     {
         switch (v)
         {
+            // S-A A82: V 3, an unpublished method the standard excludes, is read as RC4 with /Length, as common readers read it
             case 1 or 2 or 3:
                 return (PdfCipher.Rc4, PdfCipher.Rc4);
             case 4 or 5 or 6:
@@ -397,7 +405,7 @@ public sealed partial class StandardSecurityHandler
 
     /// <summary>
     /// The key length of a file with crypt filters (V 4) and no /Length: the /Length of the filter of the streams, else of the strings, else
-    /// of /StdCF — in bytes as the standard handler counts it (ISO 32000-2, 7.6.6, Table 25; a value of 40 or more is taken as bits) —
+    /// of /StdCF — in bytes as the standard handler counts it (ISO 32000-2, 7.6.6, Table 25; a value of 40 or more is taken as bits, S-A A166) —
     /// and 128 bits where none gives one (docs/FEHLERGEDAECHTNIS.md, No. 1097).
     /// </summary>
     private static long FilterKeyBits(PdfDictionary encrypt)
@@ -417,6 +425,7 @@ public sealed partial class StandardSecurityHandler
     /// "???????", which any password of question marks would then open. See docs/FEHLERGEDAECHTNIS.md, No. 37.</returns>
     public static bool FitsLegacyPassword(string password) => PdfTextEncoding.EncodeDocEncoding(password) is not null;
 
+    // S-A A160: up to revision 4 a password is tried in PDFDocEncoding and, where that differs, in Latin-1 as well — at most two candidates
     private static IEnumerable<byte[]> PasswordCandidates(string password)
     {
         var doc = PdfTextEncoding.EncodeDocEncoding(password);
@@ -530,7 +539,8 @@ public sealed partial class StandardSecurityHandler
     /// <summary>
     /// SASLprep (RFC 4013) in the form needed for passwords: removes characters that are "mapped to nothing" (soft
     /// hyphen, zero-width characters …), maps space characters to a plain space, normalises to NFKC; then UTF-8,
-    /// at most 127 bytes.
+    /// at most 127 bytes. The prohibitions and the bidirectional check are not applied here: setting a password checks them first
+    /// (<see cref="SaslRefusal"/>), opening tolerates them, as a forbidden character can only make the password wrong (S-A A161).
     /// </summary>
     internal static byte[] PrepareAesPassword(string password) => Prepared(password, in32: true);
 
@@ -624,7 +634,7 @@ public sealed partial class StandardSecurityHandler
                 return Tr.T("Das Passwort enthält ein Steuerzeichen.");
             if (category == UnicodeCategory.PrivateUse) return Tr.T("Das Passwort enthält ein Zeichen aus einem privaten Bereich.");
             if (v is (>= 0xFDD0 and <= 0xFDEF) || (v & 0xFFFE) == 0xFFFE) return Tr.T("Das Passwort enthält ein Nichtzeichen.");
-            // C.6 to C.9: inappropriate for plain text or canonical representation, changing display or direction, tags
+            // RFC 3454, C.6 to C.9: inappropriate for plain text or canonical representation, changing display or direction, tags
             if (v is (>= 0xFFF9 and <= 0xFFFD) or (>= 0x2FF0 and <= 0x2FFB) or 0x0340 or 0x0341 or 0x200E or 0x200F or (>= 0x202A and <= 0x202E)
                 or (>= 0x206A and <= 0x206F) or 0xE0001 or (>= 0xE0020 and <= 0xE007F))
                 return Tr.T("Das Passwort enthält ein Zeichen, das in Passwörtern nicht erlaubt ist (Steuerung der Darstellung oder Schreibrichtung).");
@@ -721,7 +731,7 @@ public sealed partial class StandardSecurityHandler
         }
     }
 
-    /// <summary>R5: SHA-256; R6: algorithm 2.B (ISO 32000-2, 7.6.4.3.4).</summary>
+    /// <summary>R5: SHA-256 (read only, S-A A159); R6: algorithm 2.B (ISO 32000-2, 7.6.4.3.4).</summary>
     /// <param name="observeRound">For the tests: called once per round of algorithm 2.B with the round (from 0), the remainder chosen (0, 1, 2)
     /// and the last byte of E; no effect when null.</param>
     internal static byte[] Hash(int r, byte[] password, byte[] salt, byte[] udata, Action<int, int, byte>? observeRound = null)
@@ -787,7 +797,8 @@ public sealed partial class StandardSecurityHandler
     /// <param name="data">The encrypted bytes.</param>
     /// <param name="cipher">The method.</param>
     /// <returns>The decrypted bytes.</returns>
-    /// <exception cref="PdfException">The attachments are locked (no key): access must fail, not yield the encrypted bytes (7.6.6).</exception>
+    /// <exception cref="PdfException">The attachments are locked (no key): access must fail, not yield the encrypted bytes (ISO 32000-2,
+    /// 7.6.6).</exception>
     public byte[] DecryptStream(PdfObjectId id, byte[] data, PdfCipher cipher)
     {
         if (cipher != PdfCipher.None && AttachmentsLocked)
@@ -835,6 +846,8 @@ public sealed partial class StandardSecurityHandler
         }
     }
 
+    // S-B B46: a stream with a crypt filter of its own (V2 or AESV2) is read with the key per object (Algorithm 1), as producers and readers write
+    // it, not with the file key unchanged
     private byte[] Decrypt(PdfObjectId id, byte[] data, PdfCipher cipher)
     {
         switch (cipher)
@@ -852,13 +865,14 @@ public sealed partial class StandardSecurityHandler
                 if (data.Length < 16) return [];
                 var key = cipher == PdfCipher.Aes256 ? _key : ObjectKey(id, aes: true, _readKey);
                 if (key.Length is not (16 or 24 or 32)) throw new PdfException(Tr.T("Verschlüsselungsdaten unvollständig."));
+                // S-A A162: a rest under 16 bytes after the last whole block is dropped; the data stay readable as far as they go
                 var body = data.AsSpan(16, (data.Length - 16) / 16 * 16);
                 using (var aes = Aes.Create())
                 {
                     aes.Key = key;
                     if (!ReferenceEquals(key, _key)) CryptographicOperations.ZeroMemory(key);
                     var plain = aes.DecryptCbc(body, data.AsSpan(0, 16), PaddingMode.None);
-                    // Remove the PKCS#7 padding; leave damaged padding (it occurs) as it is
+                    // Remove the PKCS #7 padding; leave damaged padding (it occurs) as it is (S-A A162)
                     var pad = plain.Length > 0 ? plain[^1] : 0;
                     return pad is >= 1 and <= 16 && pad <= plain.Length ? plain[..^pad] : plain;
                 }
@@ -979,7 +993,7 @@ public sealed partial class StandardSecurityHandler
     /// — as a widely used reader opens revision-4 files whose RC4 key is shorter: test file issue19484_1, _2 (/Length 40, the data encrypted with
     /// the padded key, /U computed with the key as the norm derives it; docs/FEHLERGEDAECHTNIS.md, No. 894). The norm does not describe this; the
     /// document uses the copy only where a stream of the file decodes with it and not with the key of the norm (a read tolerance, sonderregeln.md
-    /// A105). Writing keeps the key of the norm, so a copy is encrypted as the norm asks. Null where it does not apply: not revision 4, no RC4,
+    /// S-A A105). Writing keeps the key of the norm, so a copy is encrypted as the norm asks. Null where it does not apply: not revision 4, no RC4,
     /// or a key of 16 bytes already.
     /// </summary>
     /// <returns>The copy, or null.</returns>
@@ -1050,6 +1064,8 @@ public sealed partial class StandardSecurityHandler
 
             dict.Set(PdfName.Get("V"), PdfInteger.Of(gcm ? 6 : 5));
             dict.Set(PdfName.Get("R"), PdfInteger.Of(gcm ? 7 : 6));
+            // S-B B54: AES-256 in 1.7 exists only as the extension level ADBE 8, whose description gives /Length 256 and which common readers
+            // expect; the writer drops it in 2.0
             if (!gcm) dict.Set(PdfName.Length, PdfInteger.Of(256));
             dict.Set(PdfName.Get("O"), new PdfString(o));
             dict.Set(PdfName.Get("U"), new PdfString(u));
@@ -1139,7 +1155,7 @@ public sealed partial class StandardSecurityHandler
     public bool CanGrantAllPermissions => !AttachmentsLocked && !IsPublicKey && (Revision >= 5 ? _key.Length == 32 : PaddedUser is not null);
 
     /// <summary>
-    /// Same passwords, but all permissions (removing restrictions). Up to revision 4, /P is part of the file key: it is
+    /// Same passwords, but all permissions (removing restrictions; S-B B48). Up to revision 4, /P is part of the file key: it is
     /// recomputed with the known user password, /O stays valid (it depends only on the two passwords) and /U is
     /// rewritten; for this, <paramref name="firstId"/> must be the first part of /ID of the new file. From revision 5
     /// the key stays, and only /P and the encrypted /Perms change. All other entries (methods, crypt filters) stay.

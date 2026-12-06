@@ -5,7 +5,7 @@ namespace PdfKnead.Core.Scanning.Sane;
 /// <summary>
 /// The SANE library of the system (<c>libsane.so.1</c>, „Scanner Access Now Easy“, SANE Standard 1.06, chapter 4 „The SANE Application
 /// Programmer Interface“), loaded at run time and never shipped. Only what scanning needs. All calls except <see cref="Cancel"/> must come
-/// from one thread (<see cref="ScanWorker"/>); the standard does not require the back ends to be reentrant (4.3).
+/// from one thread (<see cref="ScanWorker"/>); the standard does not require the back ends to be reentrant (SANE Standard 1.06, 4.3).
 /// </summary>
 internal sealed unsafe partial class SaneLibrary
 {
@@ -15,29 +15,29 @@ internal sealed unsafe partial class SaneLibrary
     /// </summary>
     internal static string? ConfigDirectoryForTests;
 
-    // SANE_Status (4.2.7)
+    // SANE_Status (SANE Standard 1.06, 4.2.7)
     internal const int StatusGood = 0, StatusUnsupported = 1, StatusCancelled = 2, StatusDeviceBusy = 3, StatusInval = 4, StatusEof = 5,
         StatusJammed = 6, StatusNoDocs = 7, StatusCoverOpen = 8, StatusIoError = 9, StatusNoMem = 10, StatusAccessDenied = 11;
-    // SANE_Value_Type, SANE_Unit, SANE_Constraint_Type (4.2.9)
+    // SANE_Value_Type, SANE_Unit, SANE_Constraint_Type (SANE Standard 1.06, 4.2.9)
     internal const int TypeBool = 0, TypeInt = 1, TypeFixed = 2, TypeString = 3, TypeButton = 4, TypeGroup = 5;
     internal const int UnitNone = 0, UnitPixel = 1, UnitBit = 2, UnitMm = 3, UnitDpi = 4;
     internal const int ConstraintNone = 0, ConstraintRange = 1, ConstraintWordList = 2, ConstraintStringList = 3;
-    // capabilities (4.2.9.7)
+    // capabilities (SANE Standard 1.06, 4.2.9.7)
     internal const int CapSoftSelect = 1, CapSoftDetect = 4, CapInactive = 32;
-    // SANE_Action and the info bits of sane_control_option (4.3.7)
+    // SANE_Action and the info bits of sane_control_option (SANE Standard 1.06, 4.3.7)
     internal const int ActionGetValue = 0, ActionSetValue = 1;
     internal const int InfoReloadOptions = 2;
-    // SANE_Frame (4.2.10)
+    // SANE_Frame (SANE Standard 1.06, 4.2.10)
     internal const int FrameGray = 0, FrameRgb = 1, FrameRed = 2, FrameGreen = 3, FrameBlue = 4;
 
-    /// <summary>SANE_Device (4.2.8): name, vendor, model, type as C strings.</summary>
+    /// <summary>SANE_Device (SANE Standard 1.06, 4.2.8): name, vendor, model, type as C strings.</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct Device
     {
         public nint Name, Vendor, Model, Type;
     }
 
-    /// <summary>SANE_Option_Descriptor (4.2.9): three strings, five words, then the constraint pointer (natural alignment).</summary>
+    /// <summary>SANE_Option_Descriptor (SANE Standard 1.06, 4.2.9): three strings, five words, then the constraint pointer (natural alignment).</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct OptionDescriptor
     {
@@ -46,7 +46,7 @@ internal sealed unsafe partial class SaneLibrary
         public nint Constraint;
     }
 
-    /// <summary>SANE_Parameters (4.2.10).</summary>
+    /// <summary>SANE_Parameters (SANE Standard 1.06, 4.2.10).</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct Parameters
     {
@@ -119,7 +119,7 @@ internal sealed unsafe partial class SaneLibrary
         _initialised = true;
     }
 
-    /// <summary>sane_get_devices: the list is copied at once, it is valid only until the next call (4.3.3).</summary>
+    /// <summary>sane_get_devices: the list is copied at once, it is valid only until the next call (SANE Standard 1.06, 4.3.3).</summary>
     public List<ScanDevice> GetDevices()
     {
         EnsureInitialised();
@@ -207,7 +207,7 @@ internal sealed unsafe partial class SaneLibrary
         return (status, length);
     }
 
-    /// <summary>sane_cancel: the one call that may come from another thread (4.3.11); a blocked read then returns CANCELLED.</summary>
+    /// <summary>sane_cancel: the one call that may come from another thread (SANE Standard 1.06, 4.3.11); a blocked read then returns CANCELLED.</summary>
     public void Cancel(nint handle)
     {
         _cancel(handle);

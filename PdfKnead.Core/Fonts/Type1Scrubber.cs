@@ -68,7 +68,7 @@ internal static partial class Type1Scrubber
         var text = Encoding.Latin1.GetString(priv);
         var lenIV = LenIVPattern().Match(text) is { Success: true } m && int.TryParse(m.Groups[1].Value, CultureInfo.InvariantCulture, out var iv) ? Math.Clamp(iv, -1, 64) : 4;
         // every group of subroutines and charstrings: a hybrid font (Type 1 Font Format 9.2) has one set for low and one for high resolution,
-        // and both are scrubbed — before the second stayed as it was, with the glyphs of the redacted text (docs/FEHLERGEDAECHTNIS.md, No. 1164).
+        // and both are scrubbed — before the second stayed as it was, with the glyphs of the redacted text (docs/FEHLERGEDAECHTNIS.md, No. 1164; S-A A220).
         // The n-th group of charstrings runs the n-th group of subroutines (the last one where there are fewer).
         var subrGroups = Groups(priv, "/Subrs", charStrings: false);
         var glyphGroups = Groups(priv, "/CharStrings", charStrings: true);

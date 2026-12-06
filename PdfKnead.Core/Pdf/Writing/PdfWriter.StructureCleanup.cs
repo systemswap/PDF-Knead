@@ -68,7 +68,7 @@ public static partial class PdfWriter
         /// <summary>Resources with their named property lists and the forms they hold without descriptions; the resources themselves if nothing changes.</summary>
         private static PdfDictionary? StrippedResources(Document.PdfDocument doc, PdfDictionary? resources, Dictionary<PdfStream, PdfStream> forms, int depth)
         {
-            if (resources is null || depth > 8) return resources;
+            if (resources is null || depth > PdfLimits.MaxFormNesting) return resources;
             PdfDictionary? copy = null;
             PdfDictionary Copy() => copy ??= Clone(resources);
             if (resources.GetDictionary(PdfName.Get("Properties")) is { } properties)

@@ -66,7 +66,7 @@ public static class SignatureNatures
             if (kind == SignatureKind.WebCertificate) reasons.Add(Tr.T("Das Zertifikat ist ein Webseiten-Zertifikat, nicht zum Unterschreiben bestimmt."));
             else if (!SignatureTexts.IsValid(check)) reasons.Add(Tr.T("Die Signatur ist nicht gültig."));
             else if (!check.IdentityConfirmed) reasons.Add(Tr.T("Die Identität ist nicht bestätigt."));
-            // content commitment for declarations of a person; a seal may do with digitalSignature (EN 319 412-3)
+            // content commitment for declarations of a person; a seal may do with digitalSignature (ETSI EN 319 412-3)
             else if (!profile.ContentCommitment && kind == SignatureKind.Signature)
                 reasons.Add(Tr.T("Das Zertifikat ist nur zur Anmeldung bestimmt, nicht für Willenserklärungen (Schlüsselverwendung)."));
             else if (check.TrustListsLoaded)

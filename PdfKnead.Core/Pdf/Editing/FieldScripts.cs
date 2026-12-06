@@ -119,7 +119,7 @@ public static class FieldScripts
         return $"AFSimple_Calculate(\"{op}\", new Array ({string.Join(", ", calculation.Fields.Take(1000).Select(Quote))}));";
     }
 
-    /// <summary>Builds a JavaScript action (12.6.4.16) with the script as a string.</summary>
+    /// <summary>Builds a JavaScript action (ISO 32000-2, 12.6.4.16) with the script as a string.</summary>
     /// <param name="script">The script.</param>
     /// <returns>The action dictionary.</returns>
     public static PdfDictionary Action(string script)

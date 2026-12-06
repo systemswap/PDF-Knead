@@ -34,7 +34,7 @@ public sealed record SeedValues(int Ff, string? Filter, IReadOnlyList<string> Su
     IReadOnlyList<string> Reasons, IReadOnlyList<string> LegalAttestations, bool AddRevInfo, string? LockDocument, string? AppearanceFilter,
     int? MdpP, string? TimeStampUrl, bool TimeStampRequired, PdfDictionary? Cert)
 {
-    /// <summary>The highest /V whose entries PDF Knead recognises: all of PDF 2.0 (Table 237: 3).</summary>
+    /// <summary>The highest /V whose entries PDF Knead recognises: all of PDF 2.0 (ISO 32000-2:2020, Table 237: 3).</summary>
     public const int RecognisedVersion = 3;
 
     private const int MaxEntries = 100;
@@ -125,8 +125,8 @@ public sealed record SeedValues(int Ff, string? Filter, IReadOnlyList<string> Su
     }
 
     /// <summary>
-    /// The certificate seed values (Table 238): bits 1 Subject (the certificate itself), 2 Issuer, 3 OID (certificate policies), 4 SubjectDN,
-    /// 6 KeyUsage. Null if the certificate fits or is not known yet; else whether it was required and what was asked.
+    /// The certificate seed values (ISO 32000-2:2020, Table 238): bits 1 Subject (the certificate itself), 2 Issuer, 3 OID (certificate
+    /// policies), 4 SubjectDN, 6 KeyUsage. Null if the certificate fits or is not known yet; else whether it was required and what was asked.
     /// </summary>
     private static (bool Required, string Text)? CertificateCheck(PdfDictionary cert, X509Certificate2? certificate)
     {

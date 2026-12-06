@@ -76,9 +76,9 @@ public sealed partial class TextShaper
     /// The positioning features of a run: cpsp not in a connecting script (OpenType 64.19 sentence 13); in a run of CJK text (Han, kana, Hangul,
     /// Bopomofo), which PDF-Knead sets without a layout after CLREQ, JLREQ or KLREQ, chws where the font has it, else halt (64.15 sentences 21,
     /// 24; 65.10 sentences 12, 15) — mutually exclusive, and with either kern and apkn off for the run (64.15 sentence 28, 65.10 sentence 19)
-    /// unless the caller asked for a width feature itself; kern off with any feature of fixed widths (66.1 sentences 38–39), and otherwise not at
-    /// the glyphs palt lookups cover while palt is off and the font has no apkn (66.1 sentences 28–35). Before, cpsp, chws and halt were never
-    /// applied and kern applied everywhere (No. 1174).
+    /// unless the caller asked for a width feature itself; kern off with any feature of fixed widths (OpenType 66.1 sentences 38–39), and
+    /// otherwise not at the glyphs palt lookups cover while palt is off and the font has no apkn (OpenType 66.1 sentences 28–35). Before, cpsp,
+    /// chws and halt were never applied and kern applied everywhere (No. 1174).
     /// </summary>
     private HashSet<string> PositioningFor(List<ShapedGlyph> run, string[] scripts, RunOptions options, bool joining, Work work)
     {
@@ -385,7 +385,7 @@ public sealed partial class TextShaper
     /// reference shaper composes; the text stays as typed (docs/FEHLERGEDAECHTNIS.md, No. 1193):
     /// <list type="bullet">
     /// <item>Arabic: a letter with the mark immediately after it — madda, hamza above or below (U+0622 … U+0626, U+06C0, U+06C2, U+06D3) —
-    /// after the reordering of AMTRA, no mark skipped (UAX #53, 3.2 sentences 9–13); yeh with hamza above without the dots of yeh, alef-madda as
+    /// after the reordering of AMTRA, no mark skipped (UAX #53, 3.2 sentences 9–13; S-A A251); yeh with hamza above without the dots of yeh, alef-madda as
     /// the font's ccmp draws it. The composed glyph carries the text of both; the appearance writes it as /ActualText (<see cref="IsMarkCluster"/>);</item>
     /// <item>every other script (<see cref="ComposeSequences"/>): a starter with the marks after it, as canonical composition does it (The
     /// Unicode Standard 3.11: in canonical order, a mark blocked by one of its class before it) — e U+0301 as é, A U+030A as Å, Ω U+0301 as Ώ,
@@ -406,7 +406,7 @@ public sealed partial class TextShaper
     }
 
     /// <summary>
-    /// Canonical composition for display outside Arabic, per combining sequence (a starter and the non-starters after it, at most
+    /// Canonical composition for display outside Arabic (S-A A252), per combining sequence (a starter and the non-starters after it, at most
     /// <see cref="MaxReorderedMarks"/> of them; one with an Arabic letter or mark is left to the rule of UAX #53): the starter is taken apart where
     /// the font has all its parts, the marks are put into canonical order, then each mark is composed with the starter where they compose
     /// canonically, no mark of the same class stands between them uncomposed (blocking, The Unicode Standard 3.11) and the font has the

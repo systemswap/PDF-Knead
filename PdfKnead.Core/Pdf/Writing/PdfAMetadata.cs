@@ -35,7 +35,7 @@ internal static class PdfAMetadata
         string? Text(string key) => info.GetString(PdfName.Get(key))?.ToText();
         string? Date(string key) => PdfDate.Parse(Text(key)) is { } date ? XmpDate(date) : null;
         var sb = new StringBuilder();
-        // the header without "bytes" and "encoding" (6.6.2.2)
+        // the header without "bytes" and "encoding" (ISO 19005-2, 6.6.2.2)
         sb.Append("<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n");
         sb.Append("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n");
         sb.Append("<rdf:Description rdf:about=\"\" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"");
@@ -45,7 +45,7 @@ internal static class PdfAMetadata
         if (part.Part() == 4) sb.Append("<pdfaid:rev>2020</pdfaid:rev>\n");
         sb.Append("<dc:format>application/pdf</dc:format>\n");
         if (Text("Title") is { } title) sb.Append($"<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">{Xml(title)}</rdf:li>{Others("title")}</rdf:Alt></dc:title>\n");
-        // dc:creator is a list; the information dictionary's /Author must be its only entry (6.6.2.3.1)
+        // dc:creator is a list; the information dictionary's /Author must be its only entry (ISO 19005-2, 6.6.2.3.1)
         if (Text("Author") is { } author) sb.Append($"<dc:creator><rdf:Seq><rdf:li>{Xml(author)}</rdf:li></rdf:Seq></dc:creator>\n");
         if (Text("Subject") is { } subject) sb.Append($"<dc:description><rdf:Alt><rdf:li xml:lang=\"x-default\">{Xml(subject)}</rdf:li>{Others("description")}</rdf:Alt></dc:description>\n");
         if (Text("Keywords") is { } keywords) sb.Append($"<pdf:Keywords>{Xml(keywords)}</pdf:Keywords>\n");

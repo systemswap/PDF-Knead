@@ -553,7 +553,7 @@ internal sealed class StructurePlan
         if (handle is OutputReference o && _firstPages.TryGetValue(o.Number, out var known)) return known;
         var stack = new Stack<PdfObject>([handle]);
         var steps = 0;
-        while (stack.TryPop(out var item) && ++steps < 5000)
+        while (stack.TryPop(out var item) && ++steps < PdfLimits.MaxPageSearchSteps)
         {
             if (Resolve(item) is not PdfDictionary d) continue;
             if (_host.PageIndexOf(d.GetRaw(Pg)) is { } page) return page;
@@ -608,7 +608,7 @@ internal sealed class StructurePlan
         foreach (var (key, array) in _pageArrays) entries[key] = new PdfArray(array);
         foreach (var (key, element) in _objectKeys) entries[key] = element;
         foreach (var (key, value) in _rebasedPairs) entries[key] = value;
-        // the values as 7.9.6 recommends (for number trees alike): an array an object of its own (No. 779)
+        // the values as ISO 32000-2, 7.9.6 recommends (for number trees alike): an array an object of its own (No. 779)
         var written = entries.Select(e => (e.Key, StoreArray(_host.Rebase(e.Value)))).ToList();
         var tree = NumberTree.Build(written, Store);
         var root = WritableOf(_host.RootReference);
@@ -616,7 +616,7 @@ internal sealed class StructurePlan
         root.Set(ParentTreeNextKey, PdfInteger.Of(Math.Max(_nextKey, written.Count > 0 ? written[^1].Key + 1 : 0)));
         if (_addedIds.Count > 0)
         {
-            // the /IDTree: the pairs the copy keeps and those of the merged files, built anew (7.9.6)
+            // the /IDTree: the pairs the copy keeps and those of the merged files, built anew (ISO 32000-2, 7.9.6)
             var ids = new List<(byte[] Key, PdfObject Value)>();
             if (Resolve(root.GetRaw(IdTree)) is PdfDictionary idTree)
                 foreach (var (key, value) in NameTree.Pairs(idTree, Resolve)) ids.Add((key, _host.Rebase(value)));

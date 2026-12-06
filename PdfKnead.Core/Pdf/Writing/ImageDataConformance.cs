@@ -5,7 +5,7 @@ namespace PdfKnead.Core.Pdf.Writing;
 
 /// <summary>
 /// Image streams the display reads only with a tolerance, written in the form ISO 32000-2 asks for — where that is possible without loss
-/// (decided on 20.11.2026; docs/normabgleich/sonderregeln.md, S-A A14, A75, A76; docs/FEHLERGEDAECHTNIS.md, No. 992):
+/// (decided on 20.11.2026; docs/normabgleich/sonderregeln.md, S-A A14, S-A A75, S-A A76; docs/FEHLERGEDAECHTNIS.md, No. 992):
 /// <list type="bullet">
 /// <item>bytes before the start of a JPEG (S-A A14: the decoder passes over them within the first kilobyte) go — the JPEG itself is unchanged;</item>
 /// <item>a bare JPEG 2000 codestream (S-A A75; 7.4.9 expects a file of the JPX family) gets the JP2 wrapper the PDF/A repair puts around it
@@ -96,7 +96,7 @@ internal static class ImageDataConformance
     }
 
     /// <summary>
-    /// The size of the image of a JPEG 2000 codestream or JP2/JPX file (ISO/IEC 15444-1, A.5.1: Xsiz − XOsiz, Ysiz − YOsiz of the SIZ of the
+    /// The size of the image of a JPEG 2000 codestream or JP2/JPX file (ITU-T T.800, A.5.1: Xsiz − XOsiz, Ysiz − YOsiz of the SIZ of the
     /// first codestream — at the start, or in the first contiguous codestream box at the top level); null if it cannot be found.
     /// </summary>
     internal static (long Width, long Height)? CodestreamSize(ReadOnlySpan<byte> data)

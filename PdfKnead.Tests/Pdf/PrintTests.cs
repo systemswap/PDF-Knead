@@ -119,6 +119,41 @@ public sealed class PrintTests
         }
     }
 
+    /// <summary>
+    /// The sheets as a file for the user are written by the main writer: the file carries a file identifier, which the sheets as they are
+    /// built do not, and it shows what the sheets show.
+    /// </summary>
+    [Fact]
+    public void Save_WritesTheFileOfTheUserThroughTheMainWriter()
+    {
+        using var original = PdfDocument.Open(TestPdf.Simple(3).Build());
+        var items = PageItem.From(original);
+        PrintPage[] pages = [.. items.Select(i => new PrintPage(i.Source, i.Page))];
+        var sheets = PrintLayout.Arrange([.. pages.Select(p => (p.Page.Width, p.Page.Height))],
+            new PrintLayoutOptions { Scaling = PrintScaling.ActualSize, Margin = 0, PaperWidth = 612, PaperHeight = 792 });
+        var path = Path.Combine(Path.GetDirectoryName(TestFiles.Write([0], "druck-ziel.bin"))!, "druck-ueber-den-hauptschreiber.pdf");
+
+        var result = SheetPdf.Save(pages, sheets, null, path);
+
+        using var direct = new MemoryStream();
+        SheetPdf.Write(pages, sheets, null, direct);
+        using var built = PdfDocument.Open(direct.ToArray());
+        using var saved = PdfDocument.Open(File.ReadAllBytes(path));
+        var id = PdfName.Get("ID");
+        Assert.Null(built.Trailer.GetArray(id));
+        Assert.Equal(2, saved.Trailer.GetArray(id)?.Count);
+        Assert.False(saved.WasRepaired);
+        Assert.Equal(3, saved.PageCount);
+        Assert.Equal(result.Version, saved.HeaderVersion);
+        var images = new ImageCache();
+        for (var i = 0; i < 3; i++)
+        {
+            using var sheet = RasterExport.Render(PageItem.From(built)[i], 0.5, images);
+            using var file = RasterExport.Render(PageItem.From(saved)[i], 0.5, images);
+            Assert.True(Difference(sheet, file, 0, 0) < 1, $"Bogen {i + 1}: {Difference(sheet, file, 0, 0):0.0}");
+        }
+    }
+
     /// <summary>Only what is needed: page tree, catalog and annotations of the source do not come along; fonts do.</summary>
     [Fact]
     public void SheetPdf_IsSelfContained_TextStaysVector()

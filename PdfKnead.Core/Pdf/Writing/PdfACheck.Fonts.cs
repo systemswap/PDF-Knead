@@ -12,9 +12,9 @@ namespace PdfKnead.Core.Pdf.Writing;
 public static partial class PdfACheck
 {
     /// <summary>
-    /// The CIDs an embedded CIDFont program has (what its /CIDSet marks, 6.2.11.4.2): of a CID-keyed CFF program the CIDs of its charset, of
-    /// another CFF program its glyph indices, of a TrueType program the CIDs its /CIDToGIDMap leads to a glyph with data (with /Identity or
-    /// none: the glyph indices with data) — slots a subset left empty are no glyphs of the font. Null for another program.
+    /// The CIDs an embedded CIDFont program has (what its /CIDSet marks, ISO 19005-2, 6.2.11.4.2): of a CID-keyed CFF program the CIDs of its
+    /// charset, of another CFF program its glyph indices, of a TrueType program the CIDs its /CIDToGIDMap leads to a glyph with data (with
+    /// /Identity or none: the glyph indices with data) — slots a subset left empty are no glyphs of the font. Null for another program.
     /// </summary>
     /// <param name="program">The embedded program.</param>
     /// <param name="map">The data of a /CIDToGIDMap stream; null for /Identity or none.</param>
@@ -46,12 +46,15 @@ public static partial class PdfACheck
     /// <summary>The rules on fonts and the text shown with them.</summary>
     private sealed partial class Run
     {
-        // ------------------------------------------------------------ 6.2.11 Fonts
+        /// <summary>The most different codes of one font that are checked against its font program; further codes are not checked.</summary>
+        private const int MaxCheckedFontCodes = 100_000;
+
+        // ------------------------------------------------------------ ISO 19005-2, 6.2.11 Fonts
 
         private static string FontName(PdfDictionary font) =>
             font.GetName(PdfName.Get("BaseFont"))?.Value ?? font.GetName(PdfName.Get("Name"))?.Value ?? "?";
 
-        /// <summary>The rules on a font's dictionaries and the form of its program (6.2.11.2, 6.2.11.3, 6.2.11.4.1, 6.2.11.6).</summary>
+        /// <summary>The rules on a font's dictionaries and the form of its program (ISO 19005-2, 6.2.11.2, 6.2.11.3, 6.2.11.4.1, 6.2.11.6).</summary>
         private void FontRules(PdfDictionary font)
         {
             var subtype = font.GetName(PdfName.Subtype)?.Value;
@@ -61,7 +64,7 @@ public static partial class PdfACheck
                 Add(PdfARules.FontSubtype, Tr.T("Die Schrift „{0}“ hat eine Art, die ISO 32000 nicht kennt (/Subtype {1}).", name, subtype ?? "–"));
             if (subtype == "Type3")
             {
-                // a simple font without a program (ISO 32000-1, Table 112): its widths as for every other simple font (6.2.11.2)
+                // a simple font without a program (ISO 32000-1, Table 112): its widths as for every other simple font (ISO 19005-2, 6.2.11.2)
                 WidthsRules(font, name);
                 return;
             }
@@ -81,7 +84,7 @@ public static partial class PdfACheck
             else if (subtype is "Type1" or "MMType1") CharSetRule(font, descriptor!, name);
         }
 
-        /// <summary>/FirstChar, /LastChar and as many /Widths as codes between them (6.2.11.2).</summary>
+        /// <summary>/FirstChar, /LastChar and as many /Widths as codes between them (ISO 19005-2, 6.2.11.2).</summary>
         private void WidthsRules(PdfDictionary font, string name)
         {
             var first = font.GetInteger(PdfName.Get("FirstChar"));
@@ -120,13 +123,15 @@ public static partial class PdfACheck
                     Add(PdfARules.CharSet, Tr.T("Die Zeichenliste (/CharSet) der Schrift „{0}“ nennt nicht alle Glyphen, die der Text zeigt.", name));
         }
 
-        /// <summary>A font name with the tag of a subset (ISO 32000-1, 9.6.4: six capital letters and „+“) — the fonts 6.2.11.4.2 is about.</summary>
+        /// <summary>A font name with the tag of a subset (ISO 32000-1, 9.6.4: six capital letters and „+“) — the fonts ISO 19005-2, 6.2.11.4.2
+        /// is about.</summary>
         private static bool SubsetName(string name) =>
             name.Length > 7 && name[6] == '+' && name.AsSpan(0, 6).IndexOfAnyExceptInRange('A', 'Z') < 0;
 
         /// <summary>
-        /// 6.2.11.4.2: the /CharSet of an embedded Type 1 subset, where it has one, names every glyph of its program (besides .notdef). PDF/A-1
-        /// (6.3.5) asks every Type 1 subset for one, naming the glyphs the text shows (<see cref="UsedGlyphsListed"/>, once all pages are read).
+        /// ISO 19005-2, 6.2.11.4.2: the /CharSet of an embedded Type 1 subset, where it has one, names every glyph of its program (besides
+        /// .notdef). PDF/A-1 (6.3.5) asks every Type 1 subset for one, naming the glyphs the text shows (<see cref="UsedGlyphsListed"/>, once all
+        /// pages are read).
         /// </summary>
         private void CharSetRule(PdfDictionary font, PdfDictionary descriptor, string name)
         {
@@ -155,9 +160,9 @@ public static partial class PdfACheck
         }
 
         /// <summary>
-        /// 6.2.11.4.2: the /CIDSet of an embedded CIDFont subset, where it has one, marks every CID its program has (<see cref="PresentCids"/>).
-        /// PDF/A-1 (6.3.5) asks every CIDFont subset for one that marks the CIDs of its program the text shows (judged once all pages are read,
-        /// <see cref="UsedGlyphsListed"/>).
+        /// ISO 19005-2, 6.2.11.4.2: the /CIDSet of an embedded CIDFont subset, where it has one, marks every CID its program has
+        /// (<see cref="PresentCids"/>). PDF/A-1 (6.3.5) asks every CIDFont subset for one that marks the CIDs of its program the text shows
+        /// (judged once all pages are read, <see cref="UsedGlyphsListed"/>).
         /// </summary>
         private void CidSetRule(PdfDictionary font, PdfDictionary cid, PdfDictionary descriptor, string name)
         {
@@ -226,7 +231,7 @@ public static partial class PdfACheck
                     break;
                 }
             }
-            // the character collection of the CIDFont and of the CMap agree, except with an identity CMap (6.2.11.3.1)
+            // the character collection of the CIDFont and of the CMap agree, except with an identity CMap (ISO 19005-2, 6.2.11.3.1)
             // (the supplement of the CIDFont no higher than the CMap's — strict readers hold it so; PDF/A-1, 6.3.3.1, asks only for registry
             // and ordering)
             if (CMapCollection(font.Get(PdfName.Get("Encoding"))) is var (registry, ordering, supplement) &&
@@ -237,8 +242,8 @@ public static partial class PdfACheck
         }
 
         /// <summary>
-        /// A CMap an embedded CMap uses that is not one of ISO 32000-1, Table 118 (6.2.11.3.3): by its /UseCMap entry or the usecmap operator of its
-        /// program; null if it uses none or only predefined ones.
+        /// A CMap an embedded CMap uses that is not one of ISO 32000-1, Table 118 (ISO 19005-2, 6.2.11.3.3): by its /UseCMap entry or the
+        /// usecmap operator of its program; null if it uses none or only predefined ones.
         /// </summary>
         private static string? OtherCMap(PdfStream cmap, byte[] data)
         {
@@ -255,7 +260,7 @@ public static partial class PdfACheck
             return null;
         }
 
-        /// <summary>The writer's note of the codes a font shows (for rebuilding fonts that break 6.2.11).</summary>
+        /// <summary>The writer's note of the codes a font shows (for rebuilding fonts that break ISO 19005-2, 6.2.11).</summary>
         private void NoteShown(PdfDictionary dict, PdfObject? shown, bool invisible)
         {
             if (!Shown!.TryGetValue(dict, out var entry)) Shown[dict] = entry = (doc, []);
@@ -284,7 +289,8 @@ public static partial class PdfACheck
             }
         }
 
-        /// <summary>The writer's part of 6.2.11.3.1: a CIDFont whose collection differs from its CMap's is noted with the CMap's.</summary>
+        /// <summary>The writer's part of ISO 19005-2, 6.2.11.3.1: a CIDFont whose collection differs from its CMap's is noted with the
+        /// CMap's.</summary>
         private void NoteCollection(PdfDictionary font)
         {
             if (font.Get(PdfName.Get("DescendantFonts")) is not PdfArray { Count: > 0 } descendants || descendants.Get(0) is not PdfDictionary cid ||
@@ -294,7 +300,7 @@ public static partial class PdfACheck
         }
 
         /// <summary>
-        /// The character collection a CIDFont is given so that it agrees with its CMap (6.2.11.3.1): the CMap's registry and ordering, a
+        /// The character collection a CIDFont is given so that it agrees with its CMap (ISO 19005-2, 6.2.11.3.1): the CMap's registry and ordering, a
         /// supplement no higher than the CMap's; null if it agrees already.
         /// </summary>
         internal static PdfDictionary? CollectionFor(PdfDictionary cid, string registry, string ordering, long supplement)
@@ -352,9 +358,9 @@ public static partial class PdfACheck
         /// /Type1C or as OpenType of FontFile3 /OpenType.
         /// </summary>
         /// <summary>
-        /// A program not in the form its font kind prescribes: a /Subtype of FontFile3 that ISO 32000 does not know (6.2.11.2), otherwise a
-        /// program strict readers cannot take as the font's (a Type 1 program as PFB, a CFF under FontFile2 …) — for them it is not embedded
-        /// (6.2.11.4.1).
+        /// A program not in the form its font kind prescribes: a /Subtype of FontFile3 that ISO 32000 does not know (ISO 19005-2, 6.2.11.2),
+        /// otherwise a program strict readers cannot take as the font's (a Type 1 program as PFB, a CFF under FontFile2 …) — for them it is not
+        /// embedded (6.2.11.4.1).
         /// </summary>
         private void ProgramFormFault(string key, PdfStream stream, string name)
         {
@@ -397,14 +403,14 @@ public static partial class PdfACheck
             };
         }
 
-        /// <summary>The rules on TrueType fonts (6.2.11.6): how codes are meant to reach the glyphs.</summary>
+        /// <summary>The rules on TrueType fonts (ISO 19005-2, 6.2.11.6): how codes are meant to reach the glyphs.</summary>
         private void TrueTypeRules(PdfDictionary font, PdfDictionary descriptor, string name)
         {
             if (FontProgram.Embedded(descriptor, doc)?.OpenType is not { } program) return;
             var symbolic = ((descriptor.GetInteger(PdfName.Get("Flags")) ?? 0) & 4) != 0;
             var encoding = font.Get(PdfName.Get("Encoding"));
-            // the cmap subtables the parts ask for (6.2.11.6): part 2 and 3 a single one or (3,0) in a symbolic font, one besides (3,0) in a
-            // non-symbolic one; part 4 (3,0) or (1,0), and (3,1) or (1,0)
+            // the cmap subtables the parts ask for (ISO 19005-2, 6.2.11.6): part 2 and 3 a single one or (3,0) in a symbolic font, one
+            // besides (3,0) in a non-symbolic one; part 4 (3,0) or (1,0), and (3,1) or (1,0)
             // part 1 (ISO 19005-1, 6.3.7): exactly one in a symbolic font, nothing on the cmap of a non-symbolic one
             var four = _part.Part() == 4;
             var one = _part.Part() == 1;
@@ -427,7 +433,7 @@ public static partial class PdfACheck
             };
             if (baseEncoding is not ("WinAnsiEncoding" or "MacRomanEncoding"))
                 Add(PdfARules.TrueTypeEncoding, Tr.T("Die TrueType-Schrift „{0}“ hat nicht die Kodierung WinAnsi oder MacRoman.", name));
-            // part 1 (6.3.7): the encoding as it is, without differences
+            // part 1 (ISO 19005-1, 6.3.7): the encoding as it is, without differences
             else if (one && encoding is PdfDictionary withDifferences && withDifferences.ContainsKey(PdfName.Get("Differences")))
                 Add(PdfARules.TrueTypeEncoding, Tr.T("Die TrueType-Schrift „{0}“ ändert ihre Kodierung (/Differences).", name));
             else if (encoding is PdfDictionary e && e.Get(PdfName.Get("Differences")) is PdfArray differences &&
@@ -437,8 +443,9 @@ public static partial class PdfACheck
         }
 
         /// <summary>
-        /// The text of a code shown, also in invisible text: level u (6.2.11.7.2) asks for one; no part allows the values 0, U+FEFF, U+FFFE in it
-        /// (level u, and part 4 at every level: ISO 19005-4, 6.2.10.7). The rules apply by part and level (<see cref="Add(PdfARule, string, int?)"/>).
+        /// The text of a code shown, also in invisible text: level u (ISO 19005-2, 6.2.11.7.2) asks for one; no part allows the values 0,
+        /// U+FEFF, U+FFFE in it (level u, and part 4 at every level: ISO 19005-4, 6.2.10.7). The rules apply by part and level
+        /// (<see cref="Add(PdfARule, string, int?)"/>).
         /// </summary>
         private void Unicode(string? text, string name, bool forbidden = false)
         {
@@ -452,7 +459,7 @@ public static partial class PdfACheck
             }
         }
 
-        /// <summary>The codes of shown text against the font program (6.2.11.4.1, 6.2.11.5, 6.2.11.8).</summary>
+        /// <summary>The codes of shown text against the font program (ISO 19005-2, 6.2.11.4.1, 6.2.11.5, 6.2.11.8).</summary>
         private void Glyphs(PdfDictionary dict, PdfObject? shown, bool invisible)
         {
             var font = PdfFont.Get(dict, doc);
@@ -471,10 +478,10 @@ public static partial class PdfACheck
                         Add(PdfARules.GlyphPresent, Tr.T("Die Schrift „{0}“ zeigt einen Code, den ihre Kodierung nicht kennt (/Encoding).", name));
                         continue;
                     }
-                    // level a (6.2.11.7.3): a character in a private use area needs a replacement text around it
+                    // level a (ISO 19005-2, 6.2.11.7.3): a character in a private use area needs a replacement text around it
                     if (_actualText == 0 && PdfARules.PuaActualText.Id(_part) is not null && font.StrictText(code, length) is { } shownText && HasPrivateUse(shownText))
                         Add(PdfARules.PuaActualText, Tr.T("Die Schrift „{0}“ zeigt Zeichen aus dem privaten Bereich von Unicode ohne Ersatztext (/ActualText).", name));
-                    if (seen.Count > 100_000 || !seen.Add((code, length, invisible))) continue;
+                    if (seen.Count > MaxCheckedFontCodes || !seen.Add((code, length, invisible))) continue;
                     Unicode(font.StrictText(code, length), name, font.ForbiddenUnicode(code, length));
                     if (font.Strict(code, length) is not { } glyph) return;
                     if (!glyph.Embedded)

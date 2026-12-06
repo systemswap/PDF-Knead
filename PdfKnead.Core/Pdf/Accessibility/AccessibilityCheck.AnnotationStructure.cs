@@ -8,6 +8,14 @@ public static partial class AccessibilityCheck
 {
     private sealed partial class Run
     {
+        /// <summary>
+        /// The deepest nesting of form XObjects (a form in the resources of a form) that is followed; forms nested deeper are not read.
+        /// </summary>
+        private const int MaxFormNestingHere = 4;
+
+        /// <summary>The most kids (/K entries) of one structure element that are looked at; kids beyond it are not looked at.</summary>
+        private const int MaxStructureKidsHere = 1000;
+
         /// <summary>The markup annotations (ISO 32000-2, 12.5.6.2, Table 171 as ISO 14289-2, 8.9.2.3 lists them).</summary>
         private static readonly HashSet<string> Markup = new(["Text", "FreeText", "Line", "Square", "Circle", "Polygon", "PolyLine", "Highlight", "Underline",
             "Squiggly", "StrikeOut", "Caret", "Stamp", "Ink", "FileAttachment", "Redact"], StringComparer.Ordinal);
@@ -30,7 +38,7 @@ public static partial class AccessibilityCheck
             {
                 cancel.ThrowIfCancellationRequested();
                 if (page.Dictionary.Get(Annots) is not PdfArray annots) continue;
-                for (var i = 0; i < annots.Count && i < 10_000 && ++visited < MaxElements; i++)
+                for (var i = 0; i < annots.Count && i < PdfLimits.MaxPageAnnotations && ++visited < MaxElements; i++)
                     if (annots.Get(i) is PdfDictionary annot) AnnotationInStructure(annot, page, page.Index + 1, root);
             }
             foreach (var element in root is null ? [] : Elements())
@@ -44,12 +52,12 @@ public static partial class AccessibilityCheck
         private void AnnotationInStructure(PdfDictionary annot, PdfPage page, int number, PdfDictionary? root)
         {
             var subtype = annot.GetName(PdfName.Subtype)?.Value;
-            var flags = annot.GetInteger(PdfName.F) ?? 0;
+            var flags = AnnotationFlagSet.Of(annot);
             var element = root is null ? null : StructureOf(annot);
             var type = element is null ? null : StandardStructure.Resolve(element, root)?.Name;
             if (part == 1)
             {
-                if ((flags & 2) != 0 || OutsideCropBox(annot, page)) return;
+                if (flags.Any(AnnotationFlags.Hidden) || OutsideCropBox(annot, page)) return;
                 switch (subtype)
                 {
                     case "Widget":
@@ -71,9 +79,9 @@ public static partial class AccessibilityCheck
             }
             var artifact = type == "Artifact";
             var real = element is not null && !artifact;
-            if (real && (flags & 1) != 0)
+            if (real && flags.Any(AnnotationFlags.Invisible))
                 Add(AccessibilityRules.InvisibleArtifact, Tr.T("Eine unsichtbare Anmerkung (Invisible) steht als Inhalt im Strukturbaum statt als Artefakt."), number);
-            if (real && (flags & 32) != 0 && (flags & 256) == 0)
+            if (real && flags.Any(AnnotationFlags.NoView) && !flags.Any(AnnotationFlags.ToggleNoView))
                 Add(AccessibilityRules.NoViewArtifact, Tr.T("Eine nicht angezeigte Anmerkung (NoView) steht als Inhalt im Strukturbaum statt als Artefakt."), number);
             if (real && subtype is not null && Markup.Contains(subtype) && type != "Annot")
                 Add(AccessibilityRules.MarkupInAnnot, Tr.T("Eine Kommentar-Anmerkung steht nicht in einem Annot-Element der Struktur."), number);
@@ -97,9 +105,10 @@ public static partial class AccessibilityCheck
             if (element is not null && annot.Get(ContentsKey) is PdfString contents && element.Get(AltKey) is PdfString alt &&
                 PdfACheck.RawText(contents) != PdfACheck.RawText(alt))
                 Add(AccessibilityRules.ContentsEqualsAlt, Tr.T("Das /Contents einer Anmerkung sagt etwas anderes als das /Alt ihres Elements."), number);
-            // outside the tree: allowed for artifacts — only a sign where no rule makes it one (8.9.2.1)
-            if (element is null && subtype is not ("Popup" or "PrinterMark") && (flags & 1) == 0 && !((flags & 32) != 0 && (flags & 256) == 0) &&
-                !(subtype == "Widget" && ZeroSize(annot)) && (flags & 2) == 0)
+            // outside the tree: allowed for artifacts — only a sign where no rule makes it one (ISO 14289-2, 8.9.2.1)
+            if (element is null && subtype is not ("Popup" or "PrinterMark") && !flags.Any(AnnotationFlags.Invisible) &&
+                !(flags.Any(AnnotationFlags.NoView) && !flags.Any(AnnotationFlags.ToggleNoView)) &&
+                !(subtype == "Widget" && ZeroSize(annot)) && !flags.Any(AnnotationFlags.Hidden))
                 Add(AccessibilityRules.AnnotationInTree, Tr.T("Eine Anmerkung steht nicht im Strukturbaum — ist sie wirklich nur Schmuck (Artefakt)?"), number);
         }
 
@@ -107,12 +116,8 @@ public static partial class AccessibilityCheck
         /// <summary>A widget of a signature field (/FT /Sig on it or a parent).</summary>
         private static bool IsSignature(PdfDictionary widget)
         {
-            PdfDictionary? field = widget;
-            for (var i = 0; i < 32 && field is not null; i++)
-            {
+            foreach (var field in ParentChain.Of(widget))
                 if (field.GetName(PdfName.Get("FT")) is { } type) return type.Value == "Sig";
-                field = field.Get(PdfName.Get("Parent")) as PdfDictionary;
-            }
             return false;
         }
 
@@ -121,7 +126,7 @@ public static partial class AccessibilityCheck
         {
             static bool Paints(PdfObject? xobject, int depth)
             {
-                if (xobject is not PdfStream stream || depth > 4) return false;
+                if (xobject is not PdfStream stream || depth > MaxFormNestingHere) return false;
                 if (stream.Dictionary.GetName(PdfName.Subtype)?.Value == "Image") return true;
                 if (stream.Dictionary.GetDictionary(PdfName.Get("Resources"))?.GetDictionary(PdfName.Get("XObject")) is not { } xobjects) return false;
                 foreach (var (key, _) in xobjects.Entries.Take(256))
@@ -189,7 +194,7 @@ public static partial class AccessibilityCheck
         {
             if (element.Get(KKey) is not PdfArray list) return;
             var targets = new HashSet<string>(StringComparer.Ordinal);
-            for (var i = 0; i < list.Count && i < 1000; i++)
+            for (var i = 0; i < list.Count && i < MaxStructureKidsHere; i++)
                 if (list.Get(i) is PdfDictionary r && r.GetName(PdfName.Type)?.Value == "OBJR" && r.Get(PdfName.Get("Obj")) is PdfDictionary link &&
                     link.GetName(PdfName.Subtype)?.Value == "Link")
                     targets.Add(Target(link));

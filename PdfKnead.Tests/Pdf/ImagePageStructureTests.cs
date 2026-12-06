@@ -183,4 +183,44 @@ public sealed class ImagePageStructureTests
         Assert.Equal(["Table", "Figure", "P"], kids.Select(k => k.GetName(S)!.Value));
         Assert.Single(Kids(kids[0]));
     }
+
+    /// <summary>
+    /// A part whose content lies on the page replaced by its image, holding first a subtree without a page whose elements are shared: every
+    /// level names the one element of the next level 64 times, eight levels deep (docs/FEHLERGEDAECHTNIS.md, No. 1331). The search for the
+    /// page of the part looks at each of these elements once per level; before, it followed every one of the 64 to the power of eight ways
+    /// and the file was never written. The Figure of the image stands where the part stood.
+    /// </summary>
+    [Fact]
+    public async Task AdditionallyAsImage_SharedElementsWithoutAPage_AreLookedAtOnce()
+    {
+        var pdf = Simple(2);
+        var root = pdf.Add(new PdfDictionary());
+        var document = pdf.Add(new PdfDictionary());
+        var part = pdf.Add(new PdfDictionary());
+        pdf.Replace(4, new PdfStream(new PdfDictionary(), "/H1 <</MCID 0>> BDC BT /F1 12 Tf 72 700 Td (Zeile 0) Tj ET EMC"u8.ToArray()));
+        pdf.Replace(6, new PdfStream(new PdfDictionary(), "/P <</MCID 0>> BDC BT /F1 12 Tf 72 700 Td (Zeile 0) Tj ET EMC"u8.ToArray()));
+        var heading = pdf.Add(Dict(("Type", N("StructElem")), ("S", N("H1")), ("P", Ref(document)), ("Pg", Ref(5)), ("K", PdfInteger.Of(0))));
+        var paragraph = pdf.Add(Dict(("Type", N("StructElem")), ("S", N("P")), ("P", Ref(part)), ("Pg", Ref(7)), ("K", PdfInteger.Of(0))));
+        // eight levels without a page, the lowest without content
+        var below = pdf.Add(Dict(("Type", N("StructElem")), ("S", N("Div")), ("P", Ref(part))));
+        for (var level = 0; level < 7; level++)
+            below = pdf.Add(Dict(("Type", N("StructElem")), ("S", N("Div")), ("P", Ref(part)), ("K", new PdfArray(Enumerable.Repeat<PdfObject>(Ref(below), 64)))));
+        var inPart = new PdfArray(Enumerable.Repeat<PdfObject>(Ref(below), 63));
+        inPart.Add(Ref(paragraph));
+        pdf.Replace(part, Dict(("Type", N("StructElem")), ("S", N("Sect")), ("P", Ref(document)), ("K", inPart)));
+        pdf.Replace(document, Dict(("Type", N("StructElem")), ("S", N("Document")), ("P", Ref(root)), ("K", new PdfArray([Ref(heading), Ref(part)]))));
+        pdf.Replace(root, Dict(("Type", N("StructTreeRoot")), ("K", Ref(document)), ("ParentTreeNextKey", PdfInteger.Of(2)),
+            ("ParentTree", Dict(("Nums", new PdfArray([PdfInteger.Of(0), new PdfArray([Ref(heading)]), PdfInteger.Of(1), new PdfArray([Ref(paragraph)])]))))));
+        ((PdfDictionary)pdf.Get(5)).Set(PdfName.Get("StructParents"), PdfInteger.Of(0));
+        ((PdfDictionary)pdf.Get(7)).Set(PdfName.Get("StructParents"), PdfInteger.Of(1));
+        var catalog = (PdfDictionary)pdf.Get(pdf.RootNumber);
+        catalog.Set(PdfName.Get("StructTreeRoot"), Ref(root));
+        catalog.Set(PdfName.Get("MarkInfo"), Dict(("Marked", PdfBoolean.True)));
+        var tagged = pdf.Build();
+
+        var writing = Task.Run(() => SecondPageAsImage(tagged));
+        Assert.True(await Task.WhenAny(writing, Task.Delay(TimeSpan.FromSeconds(20))) == writing, "The file was not written within 20 s.");
+        using var doc = await writing;
+        Assert.Equal(["H1", "Figure"], Kids(Document(doc)).Select(k => k.GetName(S)!.Value));
+    }
 }

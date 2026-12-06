@@ -29,7 +29,7 @@ internal static class Jbig2Decoder
             // Nonsensical values that no check anticipated: treat them like damaged data
             truncated = true;
         }
-        // An extension the decoder does not know but that is necessary for the page (T.88, 7.4.14, bit 31): the page is shown as decoded and
+        // An extension the decoder does not know but that is necessary for the page (ITU-T T.88, 7.4.14, bit 31): the page is shown as decoded and
         // reported as incomplete (FG 1021; before, it was passed over silently)
         if (document.MissesNecessaryExtension) truncated = true;
 
@@ -95,7 +95,7 @@ internal static class Jbig2Decoder
 
         public Jbig2Bitmap? Page { get; private set; }
 
-        /// <summary>Whether an extension segment flagged necessary was passed over (T.88, 7.4.14; no such type is known to this decoder).</summary>
+        /// <summary>Whether an extension segment flagged necessary was passed over (ITU-T T.88, 7.4.14; no such type is known to this decoder).</summary>
         public bool MissesNecessaryExtension { get; private set; }
 
         public void Run(byte[] d)
@@ -203,7 +203,7 @@ internal static class Jbig2Decoder
         }
 
         /// <summary>
-        /// Length of the AT field of a generic region (T.88, 7.4.6.3): none with MMR; with template 0 eight bytes, or 24 with the extended
+        /// Length of the AT field of a generic region (ITU-T T.88, 7.4.6.3): none with MMR; with template 0 eight bytes, or 24 with the extended
         /// template (EXTTEMPLATE, bit 4 of the flags; Amd. 2, Figure 50: twelve AT pixels — the text of Amd. 2 says a 32-byte field, its figure
         /// and the conformance stream TT7 have 24); two bytes with the other templates, for which the bit has no meaning
         /// (docs/FEHLERGEDAECHTNIS.md, No. 966).
@@ -217,7 +217,7 @@ internal static class Jbig2Decoder
             var h = Jbig2Read.U32(d, p + 4, end);
             var height = h == 0xFFFFFFFF ? -1 : Jbig2Read.Count(h, 1 << 24);
             var flags = Jbig2Read.U8(d, p + 16, end);
-            // the colour extension (T.88 Amd. 3, 7.4.1.5 bit 3) adds data PDF does not allow (ISO 32000-2, 7.4.7): refused rather than read wrongly
+            // the colour extension (ITU-T T.88 Amd. 3, 7.4.1.5 bit 3) adds data PDF does not allow (ISO 32000-2, 7.4.7): refused rather than read wrongly
             // (docs/FEHLERGEDAECHTNIS.md, No. 730)
             if ((flags & 0x08) != 0) throw new Jbig2Exception("JBIG2: Farberweiterung (in PDF nicht erlaubt)");
             return new RegionInfo(width, height, Jbig2Read.U32(d, p + 8, end), Jbig2Read.U32(d, p + 12, end), flags & 7);
@@ -281,7 +281,8 @@ internal static class Jbig2Decoder
                     _results[s.Number] = Jbig2Huffman.FromSegment(d, p, end);
                     break;
                 case 62:
-                    // Extension (7.4.14): the comments of 7.4.15 and every other known or unknown type are passed over; bit 31 marks data the page needs
+                    // Extension (ITU-T T.88, 7.4.14): the comments of 7.4.15 and every other known or unknown type are passed over; bit 31
+                    // marks data the page needs
                     // (a segment shorter than its type field is passed over like any unknown one)
                     if (end - p >= 4 && (Jbig2Read.U32(d, p, end) & 0x80000000) != 0) MissesNecessaryExtension = true;
                     break;

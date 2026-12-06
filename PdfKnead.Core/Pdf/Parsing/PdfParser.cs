@@ -5,7 +5,7 @@ namespace PdfKnead.Core.Pdf.Parsing;
 
 /// <summary>
 /// Reads objects from the tokens of a <see cref="PdfLexer"/> (ISO 32000-2, 7.3). Lenient: missing "&gt;&gt;" or "]",
-/// keys without a value and a wrong /Length of a stream are repaired instead of rejected. Nesting is limited
+/// keys without a value and a wrong /Length of a stream are repaired instead of rejected (S-A A02). Nesting is limited
 /// (<see cref="PdfLimits.MaxNesting"/>).
 /// </summary>
 /// <remarks>Not thread-safe; uses the position of its lexer.</remarks>

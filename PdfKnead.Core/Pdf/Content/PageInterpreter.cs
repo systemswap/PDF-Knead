@@ -13,7 +13,7 @@ namespace PdfKnead.Core.Pdf.Content;
 /// </summary>
 public sealed partial class PageInterpreter
 {
-    /// <summary>How deep forms in forms are drawn; the writer writes the content down to this depth in the form of 7.3.3 (No. 934).</summary>
+    /// <summary>How deep forms in forms are drawn; the writer writes the content down to this depth in the form of ISO 32000-2, 7.3.3 (No. 934).</summary>
     internal const int MaxFormDepth = 24;
 
     private readonly PdfDocument _doc;
@@ -522,6 +522,8 @@ public sealed partial class PageInterpreter
         // over (ISO 32000-2, 8.6.8, PDF 2.0; before, "ri" and "sh" took effect — docs/FEHLERGEDAECHTNIS.md, No. 1130)
         if (_uncolored && UncolouredSkipped.Contains(op)) return;
         if (_textOnly && GraphicsOnlyOperators.Contains(op)) return;
+        // S-A A174: an operator acts where it stands, also outside the place the content syntax gives it — a colour or cm inside a path,
+        // a path inside a text object, text operators without BT
         switch (op)
         {
             // ---------------------------------------------- Graphics state
@@ -531,6 +533,7 @@ public sealed partial class PageInterpreter
                 if (_stack.Count < 512) _stack.Push(_gs.Clone());
                 break;
             case "Q":
+                // S-A A22: a Q without its q is passed over — it never restores below the state at the call of a form or pattern cell
                 if (_stack.Count > _stackFloor) _gs = _stack.Pop();
                 break;
             case "cm" when o.Count >= 6:
@@ -539,7 +542,7 @@ public sealed partial class PageInterpreter
                 if (m.IsFinite && m * _gs.Ctm is { IsFinite: true } ctm) _gs.Ctm = ctm;
                 break;
             case "w" when o.Count >= 1:
-                _gs.LineWidth = Math.Max(0, o[0].Number);   // out of range forced into it: a negative width is the thinnest line (8.4.1; No. 1123)
+                _gs.LineWidth = Math.Max(0, o[0].Number);   // out of range forced into it: a negative width is the thinnest line (ISO 32000-2, 8.4.1; No. 1123)
                 break;
             case "J" when o.Count >= 1:
                 _gs.LineCap = (byte)Math.Clamp((int)o[0].Number, 0, 2);
@@ -603,7 +606,7 @@ public sealed partial class PageInterpreter
             case "W*": _pendingClipEvenOdd = true; break;
 
             // ---------------------------------------------- Colours
-            // the initial colour of the Pattern space is a pattern that paints nothing (8.6.8, Table 73): the pattern chosen before is
+            // the initial colour of the Pattern space is a pattern that paints nothing (ISO 32000-2, 8.6.8, Table 73): the pattern chosen before is
             // forgotten, until scn names one nothing is painted (before, the grey of a broken pattern or the old pattern; No. 1123)
             case "CS" when o.Count >= 1 && o[0].Object is { } csStroke:
                 _gs.StrokeSpace = Space(csStroke, resources);
@@ -620,7 +623,7 @@ public sealed partial class PageInterpreter
                 _gs.PaintIndex = -1;
                 break;
             // Pattern name without a preceding "/Pattern cs" (files written by a browser, issue18466): use the pattern as the other readers
-            // do; otherwise the initial colour black applies and a page-sized rectangle covers the text
+            // do; otherwise the initial colour black applies and a page-sized rectangle covers the text (S-A A20)
             case "SC" or "SCN":
                 _gs.StrokeColor = Numbers(o);
                 if (!_gs.StrokeSpace.IsPattern && op == "SCN" && o.Count >= 1 && o[^1].Name is { } implicitStroke && PatternNamed(implicitStroke, resources) is not null)
@@ -671,7 +674,7 @@ public sealed partial class PageInterpreter
             case "BI" when parser.InlineImage is { } inline:
                 if (_observer is { } inlineObserver) ReportClip(inlineObserver);
                 _observer?.Image(_op, _gs.Ctm, null, inline, resources, Hidden);
-                // in a d1 glyph or an uncoloured cell only an image mask paints (8.6.8, PDF 2.0; No. 1130)
+                // in a d1 glyph or an uncoloured cell only an image mask paints (ISO 32000-2, 8.6.8, PDF 2.0; No. 1130)
                 if (!Hidden && !(_uncolored && !IsStencil(inline.Dictionary))) Image(new ImageSource(null, inline, resources, IsStencil(inline.Dictionary), 0));
                 break;
             case "sh" when o.Count >= 1 && o[0].Name is { } shName:
@@ -758,12 +761,14 @@ public sealed partial class PageInterpreter
     // /DefaultGray … of the resources first (stated for exactly these colours), then the ICC space of the enclosing isolated group or the
     // page group, then the device space itself
     /// <summary>
-    /// The initial colour after cs/CS: DeviceCMYK starts at 0 0 0 1 also where /DefaultCMYK or the group stands in for it (8.6.8; before, the
+    /// The initial colour after cs/CS: DeviceCMYK starts at 0 0 0 1 also where /DefaultCMYK or the group stands in for it (ISO 32000-2, 8.6.8; before, the
     /// ICC space of /DefaultCMYK started at 0 0 0 0, white — docs/FEHLERGEDAECHTNIS.md, No. 1126).
     /// </summary>
     private double[] InitialOf(ColorSpace space, PdfDictionary? resources) =>
         space.Components == 4 && !space.IsDeviceCmyk && ReferenceEquals(space, DeviceSpace(4, resources)) ? [0, 0, 0, 1] : space.InitialColor;
 
+    // S-B B02: only the colour operators take the ICC space of the group for device colours; images and shadings read their device space
+    // themselves and stay in it
     private ColorSpace GroupOrDevice(int components, PdfDictionary? resources) =>
         _groupDevice?[components] is { } group && !ColorSpace.HasDefault(components, resources) ? group : ColorSpace.Device(components, resources, _doc);
 
@@ -820,14 +825,14 @@ public sealed partial class PageInterpreter
         }
         // In a d1 glyph the colour comes from the text: the blend mode of a graphics state is passed over (ISO 32000-2, 9.6.4 sentences 85–88,
         // as one of three reference readers; the other two leave such a glyph out). The constant opacity and the soft mask still apply, as two
-        // of three reference readers draw them (special rule; docs/FEHLERGEDAECHTNIS.md, No. 1165, 1201: the mask measured with the real file
+        // of three reference readers draw them (special rule; S-A A205; docs/FEHLERGEDAECHTNIS.md, No. 1165, 1201: the mask measured with the real file
         // issue19634 and probes SM1–SM8 — one reference reader masks always, one where the mask shows an image, one never)
         var d1Glyph = _uncolored && _type3Depth > 0;
         if (d.GetNumber(PdfName.Get("CA")) is { } ca) _gs.StrokeAlpha = Math.Clamp(ca, 0, 1);
         if (d.GetNumber(PdfName.Get("ca")) is { } fa) _gs.FillAlpha = Math.Clamp(fa, 0, 1);
         if (!d1Glyph && d.Get(PdfName.Get("BM")) is { } bm and not PdfNull) _gs.BlendMode = BlendModes.From(bm);
         if (!_textOnly && d.Get(PdfName.Get("SMask")) is { } mask and not PdfNull) _gs.SoftMask = mask is PdfName ? -1 : SoftMaskIndex(mask, resources);
-        // text knockout (9.3.8): for whole text objects only — set between BT and ET it is passed over
+        // text knockout (ISO 32000-2, 9.3.8): for whole text objects only — set between BT and ET it is passed over
         if (!_inTextObject && d.GetBoolean(PdfName.Get("TK")) is { } tk) _gs.TextKnockout = tk;
         if (_observer is { } watcher && d.Get(PdfName.Get("SMask")).AsDictionary()?.Get(PdfName.Get("G")) is PdfStream group) ObserveSoftMask(watcher, group, resources);
         // /OP also applies to fills as long as /op is absent (ISO 32000-2, 8.4.5)
@@ -836,7 +841,7 @@ public sealed partial class PageInterpreter
         if (d.GetInteger(PdfName.Get("OPM")) is { } opm) _gs.OverprintMode = (int)opm;
         // rendering intent and black point compensation (ISO 32000-2, 8.6.5.8, 8.6.5.9; docs/FEHLERGEDAECHTNIS.md, No. 572)
         if (d.Get(PdfName.Get("RI")) is PdfName ri) _gs.Intent = ColorSpace.IntentFrom(ri);
-        // passed over in a d1 glyph and an uncoloured cell (8.6.8, PDF 2.0; No. 1130)
+        // passed over in a d1 glyph and an uncoloured cell (ISO 32000-2, 8.6.8, PDF 2.0; No. 1130)
         if (!_uncolored && d.Get(PdfName.Get("UseBlackPtComp")) is PdfName bpc) _gs.Bpc = ColorSpace.BpcFrom(bpc);
     }
 
@@ -954,6 +959,7 @@ public sealed partial class PageInterpreter
                 emptyObserver.PathGeometry(_op, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_verbs),
                     System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_points), _gs.Ctm, false, 0, false);
         }
+        // S-A A173: a painting operator without a current path has no effect; a W set before any path waits for the path painted here
         // invisible (hidden layer) and without a clip: nothing to do, not even bounds to compute
         if (_verbs.Count > 0 && (!Hidden || _pendingClipEvenOdd is not null))
         {
@@ -1027,7 +1033,7 @@ public sealed partial class PageInterpreter
         _cellDepth++;
         try
         {
-            // the state the display starts the cell from (the beginning of the parent stream, 8.7.3.1 step b; before, the current state —
+            // the state the display starts the cell from (the beginning of the parent stream, ISO 32000-2, 8.7.3.1 step b; before, the current state —
             // docs/FEHLERGEDAECHTNIS.md, No. 1130); the clip and the transparency of the painting stay, they act on the pattern as a whole
             var start = CellStart.Of(_streamStart).State;
             start.Ctm = cellToPage;
@@ -1234,8 +1240,8 @@ public sealed partial class PageInterpreter
     }
 
     /// <summary>
-    /// Overprint mode 1 with a DeviceCMYK colour (8.6.7 sentences 21–22): the plates a component other than 0 replaces — bit 1 cyan, 2 magenta,
-    /// 4 yellow, which the RGB preview carries in its red, green and blue channel (<see cref="Paint.OverprintReplace"/>); 0 otherwise.
+    /// Overprint mode 1 with a DeviceCMYK colour (ISO 32000-2, 8.6.7 sentences 21–22): the plates a component other than 0 replaces — bit 1
+    /// cyan, 2 magenta, 4 yellow, which the RGB preview carries in its red, green and blue channel (<see cref="Paint.OverprintReplace"/>); 0 otherwise.
     /// </summary>
     private byte ReplacedPlates(ColorSpace space, double[] color) =>
         space.IsDeviceCmyk && _gs.OverprintMode == 1 && color.Length >= 4
@@ -1418,7 +1424,8 @@ public sealed partial class PageInterpreter
         _group = _builder.Group(group).Parent;
     }
 
-    /// <summary>A shading in the colorant /None (or DeviceN of /None only): it never marks, with „sh“ or as a pattern (8.6.6.4; No. 1123).</summary>
+    /// <summary>A shading in the colorant /None (or DeviceN of /None only): it never marks, with „sh“ or as a pattern
+    /// (ISO 32000-2, 8.6.6.4; No. 1123).</summary>
     private bool ShadingMarksNothing(PdfDictionary shading, PdfDictionary? resources) =>
         shading.Get(PdfName.Get("ColorSpace")) is { } space and not PdfNull && ColorSpace.Create(space, resources, _doc).PaintsNothing;
 
@@ -1494,7 +1501,8 @@ public sealed partial class PageInterpreter
                 color, toPage)
             {
                 Alpha = (byte)Math.Round(Math.Clamp(alpha, 0, 1) * 255),
-                // types 1 and 3 by whole device pixels (8.7.3.1; before, every type with the exact step — docs/FEHLERGEDAECHTNIS.md, No. 1130)
+                // types 1 and 3 by whole device pixels (ISO 32000-2, 8.7.3.1; before, every type with the exact step —
+                // docs/FEHLERGEDAECHTNIS.md, No. 1130)
                 WholePixels = dict.GetInteger(PdfName.Get("TilingType")) is 1 or 3,
             });
         return _tilingIndex[key] = index;
@@ -1503,7 +1511,8 @@ public sealed partial class PageInterpreter
     /// <summary>
     /// Cell of a tiling pattern as a display list of its own in pattern space, clipped to /BBox, starting from <paramref name="start"/> (the state at
     /// the beginning of the pattern's parent content stream). Built by a separate interpreter whose work counts towards the work limit of this
-    /// build. The cell of an uncoloured pattern is run as a d1 glyph is (8.6.8: colour operators, ri, sh and images other than masks passed over).
+    /// build. The cell of an uncoloured pattern is run as a d1 glyph is (ISO 32000-2, 8.6.8: colour operators, ri, sh and images other than
+    /// masks passed over).
     /// </summary>
     private DisplayList? TilingCell(PdfStream pattern, PdfKnead.Core.Pdf.Document.PdfRectangle box, CellStart start)
     {
@@ -1555,7 +1564,7 @@ public sealed partial class PageInterpreter
         if (_optional.IsHidden(oc, resources))
         {
             // ISO 32000-2, 8.9.5.4 c): an image hidden by its /OC shows the first of its /Alternates without /OC or with one that is on;
-            // none: nothing (docs/FEHLERGEDAECHTNIS.md, No. 763)
+            // none: nothing (docs/FEHLERGEDAECHTNIS.md, No. 763; S-A A191)
             if (dict.GetName(PdfName.Subtype)?.Value == "Image" && !Hidden && !_textOnly && Alternate(dict, resources, printing: false, out _) is { } shown
                 && !(_uncolored && !IsStencil(shown.Dictionary)))
                 Image(new ImageSource(shown, null, resources, IsStencil(shown.Dictionary), 0));
@@ -1566,14 +1575,14 @@ public sealed partial class PageInterpreter
             case "Image":
                 if (Hidden || _textOnly) break;
                 var image = stream;
-                // 8.9.5.4 d): printed, an image without /OC takes the first of its /Alternates marked /DefaultForPrinting — whose own /OC
-                // decides whether anything is printed
+                // ISO 32000-2, 8.9.5.4 d): printed, an image without /OC takes the first of its /Alternates marked /DefaultForPrinting — whose
+                // own /OC decides whether anything is printed
                 if (_forPrint && oc is null or PdfNull && Alternate(dict, resources, printing: true, out var chosen) is var printed && chosen)
                 {
                     if (printed is null) break;
                     image = printed;
                 }
-                // in a d1 glyph or an uncoloured cell only an image mask paints (8.6.8, PDF 2.0; No. 1130)
+                // in a d1 glyph or an uncoloured cell only an image mask paints (ISO 32000-2, 8.6.8, PDF 2.0; No. 1130)
                 if (_uncolored && !IsStencil(image.Dictionary)) break;
                 Image(new ImageSource(image, null, resources, IsStencil(image.Dictionary), 0));
                 break;
@@ -1728,7 +1737,7 @@ public sealed partial class PageInterpreter
         }
         else
         {
-            // an image in the colorant /None (or DeviceN of /None only) never marks (8.6.6.4; docs/FEHLERGEDAECHTNIS.md, No. 1123)
+            // an image in the colorant /None (or DeviceN of /None only) never marks (ISO 32000-2, 8.6.6.4; docs/FEHLERGEDAECHTNIS.md, No. 1123)
             if ((image.Dictionary.Get(PdfName.Get("ColorSpace")) is { } declared and not PdfNull ? declared : image.Dictionary.Get(PdfName.Get("CS"))) is
                 { } named and not PdfNull && ColorSpace.Create(named, image.Resources, _doc).PaintsNothing) return;
             // /Intent of the image before that of the graphics state; /UseBlackPtComp only from the state (ISO 32000-2, 8.9.5, 8.6.5.9)
@@ -1746,11 +1755,11 @@ public sealed partial class PageInterpreter
             // an inline image's dictionary has its abbreviations expanded (ContentParser), /ColorSpace stands there
             var overprints = OverprintsIn(dict.Get(PdfName.Get("ColorSpace")), image.Resources);
             var style = _builder.PaintAt(paint);
-            // overprint mode 1 never applies to images (8.6.7 sentence 32): the plates of the fill colour do not count
+            // overprint mode 1 never applies to images (ISO 32000-2, 8.6.7 sentence 32): the plates of the fill colour do not count
             paint = _builder.AddPaint(style with { Overprint = (byte)((style.Overprint & ~1) | (overprints ? 1 : 0)), OverprintReplace = (byte)(style.OverprintReplace & 0xF0) });
         }
         // A mask of the image's own (/SMask, /Mask as stream or colour key, JPX with /SMaskInData) replaces the soft mask of the graphics
-        // state for this image — one mask per composition; stencil masks stay under it (ISO 32000-2, 11.6.4.3; docs/FEHLERGEDAECHTNIS.md, No. 562)
+        // state for this image — one mask per composition; stencil masks stay under it (ISO 32000-2, 11.6.4.3; docs/FEHLERGEDAECHTNIS.md, No. 562; S-B B05)
         var own = image.Dictionary;
         var ownMask = !image.IsStencil && (own.Get(PdfName.Get("SMask")) is PdfStream || own.Get(PdfName.Get("Mask")) is PdfStream or PdfArray
                                            || (own.GetInteger(PdfName.Get("SMaskInData")) ?? 0) != 0);
@@ -1775,7 +1784,7 @@ public sealed partial class PageInterpreter
     /// <summary>Form XObject: its own content with /Matrix, clipped to /BBox.</summary>
     private void Form(PdfStream stream, Matrix extra, PdfDictionary? parentResources)
     {
-        if (_formDepth >= MaxFormDepth || !_activeForms.Add(stream)) return;   // recursion
+        if (_formDepth >= MaxFormDepth || !_activeForms.Add(stream)) return;   // recursion (S-A A21)
         var saved = _gs.Clone();
         var savedPatternBase = _patternBase;
         var savedStreamStart = _streamStart;
@@ -1793,11 +1802,11 @@ public sealed partial class PageInterpreter
             _gs.Ctm = matrix * extra * _gs.Ctm;
             _gs.MatrixIndex = -1;
             _patternBase = _gs.Ctm;
-            _streamStart = _gs;   // what the form's patterns start from (8.7.3.1 step b, 11.6.7; No. 1130)
+            _streamStart = _gs;   // what the form's patterns start from (ISO 32000-2, 8.7.3.1 step b, 11.6.7; No. 1130)
             if (_gs.FillSpace.IsPattern || _gs.StrokeSpace.IsPattern) _gs.PaintIndex = -1;   // inherited pattern: here relative to the form
             var bboxObject = dict.Get(PdfName.Get("BBox"));
             // BBox of valid numbers but without area ([0 0 0 0]) clips everything away, as in common PDF
-            // readers (issue6413). If it is missing or unreadable, there is no clip
+            // readers (issue6413; S-A A28). If it is missing or unreadable, there is no clip
             // as PdfRectangle.From reads it: the first four numbers (before, five elements escaped the check and drew without a clip; No. 1124)
             if (bboxObject is PdfArray { Count: >= 4 } box && Enumerable.Range(0, 4).All(i => box.GetNumber(i) is { } v && double.IsFinite(v))
                 && PdfKnead.Core.Pdf.Document.PdfRectangle.From(box) is null)
@@ -1810,8 +1819,8 @@ public sealed partial class PageInterpreter
                 var bounds = _gs.Ctm.TransformBounds(RectD.FromLtrb(bbox.Left, bbox.Bottom, bbox.Right, bbox.Top));
                 _gs.Clip = AddClip(_gs.Clip, path, _builder.AddMatrix(_gs.Ctm), false, bounds, formBox: true);
             }
-            // without resources of its own: those of the page (7.8.3, sentence 18; No. 791) — an appearance drawn on its own (no caller) keeps
-            // none, as before
+            // without resources of its own: those of the page (ISO 32000-2, 7.8.3, sentence 18; No. 791) — an appearance drawn on its own (no
+            // caller) keeps none, as before
             var resources = dict.GetDictionary(PdfName.Resources) ?? (parentResources is null ? null : _pageResources ?? parentResources);
             group = BeginTransparencyGroup(dict);
             savedGroupDevice = EnterGroupSpace(dict, resources, page: false);
@@ -1863,7 +1872,7 @@ public sealed partial class PageInterpreter
             return;
         }
         // a shading that cannot be read paints nothing, like an invalid one — before, the clip was filled with the colour of the middle
-        // (black from zeros, or /Background, which never applies to "sh", 8.7.4.3): a broken shading could black out a page (No. 1123)
+        // (black from zeros, or /Background, which never applies to "sh", ISO 32000-2, 8.7.4.3): a broken shading could black out a page (No. 1123)
     }
 
     /// <summary>
@@ -1896,8 +1905,8 @@ public sealed partial class PageInterpreter
         var page = _currentPageBox;
         if (covered.Left > page.Left || covered.Top > page.Top || covered.Right < page.Right || covered.Bottom < page.Bottom) return;
         if (!_builder.ClipIsRectangular(_gs.Clip)) return;
-        // the knockout group of a text object composites with Normal, full opacity and no mask (9.3.8): what covers it opaquely covers its
-        // surroundings as well (docs/FEHLERGEDAECHTNIS.md, No. 1165)
+        // the knockout group of a text object composites with Normal, full opacity and no mask (ISO 32000-2, 9.3.8): what covers it opaquely covers
+        // its surroundings as well (docs/FEHLERGEDAECHTNIS.md, No. 1165)
         var group = _group >= 0 && _group == _textGroup ? _builder.Group(_group).Parent : _group;
         if (group < 0) _builder.HideEarlier();
         else _builder.HideEarlierInGroup(group);
@@ -1911,8 +1920,8 @@ public sealed partial class PageInterpreter
     /// <summary>Draws the appearance /AP /N of an annotation, mapped onto its /Rect (ISO 32000-2, 12.5.5, Algorithm 8.1).</summary>
     private void DrawAnnotation(PdfDictionary annot)
     {
-        var flags = annot.GetInteger(PdfName.Get("F")) ?? 0;
-        if (_forPrint ? (flags & (2 | 4)) != 4 : (flags & (2 | 32)) != 0) return;   // Hidden, NoView; when printing: Print set and Hidden not set
+        var flags = AnnotationFlagSet.Of(annot);
+        if (_forPrint ? !flags.Printed() : flags.HiddenOnScreen()) return;   // Hidden, NoView; when printing: Print set and Hidden not set
         if (annot.GetName(PdfName.Subtype)?.Value == "Popup") return;  // appears only on click
         if (_optional.IsHidden(annot.Get(PdfName.Get("OC")), null)) return;
 
@@ -1922,9 +1931,9 @@ public sealed partial class PageInterpreter
             normal = annot.GetName(PdfName.Get("AS")) is { } state ? states.Get(state) : null;
         if (AnnotationAppearance.RectOf(annot) is not { } rect) return;   // notes also with an empty /Rect
         var subtype = annot.GetName(PdfName.Subtype)?.Value;
-        // NoZoom: on screen the size at 100 %, anchored at the top-left corner of /Rect (12.5.3); a closed text note behaves as if it were
-        // set (12.5.6.4); printing uses /Rect (No. 576)
-        var noZoom = ((flags & 8) != 0 || subtype == "Text") && !_forPrint;
+        // NoZoom: on screen the size at 100 %, anchored at the top-left corner of /Rect (ISO 32000-2, 12.5.3); a closed text note behaves as if it
+        // were set (12.5.6.4); printing uses /Rect (No. 576)
+        var noZoom = (flags.Any(AnnotationFlags.NoZoom) || subtype == "Text") && !_forPrint;
         if (noZoom) _builder.BeginNoZoom(rect.Left, rect.Top);
         try
         {
@@ -1936,11 +1945,11 @@ public sealed partial class PageInterpreter
         }
     }
 
-    private void DrawAnnotation(PdfDictionary annot, PdfObject? normal, Document.PdfRectangle rect, string? subtype, long flags)
+    private void DrawAnnotation(PdfDictionary annot, PdfObject? normal, Document.PdfRectangle rect, string? subtype, AnnotationFlags flags)
     {
-        // NoRotate on a rotated page: stays upright, rotated about the top-left corner of /Rect (ISO 32000-2, 12.5.3; bug2082236)
-        var upright = (flags & 16) != 0 && _pageRotate != 0;
-        // Without any /AP /N: draw square, circle, line, ink, markups … ourselves, as the other readers do
+        // NoRotate on a rotated page: stays upright, rotated about the top-left corner of /Rect (ISO 32000-2, 12.5.3; bug2082236; S-A A52)
+        var upright = flags.Any(AnnotationFlags.NoRotate) && _pageRotate != 0;
+        // Without any /AP /N: draw square, circle, line, ink, markups … ourselves, as the other readers do (S-A A49)
         // (in page space; its box is /Rect or encloses the points that extend beyond it)
         if (normal is null or PdfNull && subtype is not ("Widget" or "FreeText") && AnnotationAppearance.Build(annot, rect) is { } generated)
         {
@@ -2033,7 +2042,7 @@ internal struct GraphicsState
     public PdfObject? FillPattern;
     public PdfObject? StrokePattern;
 
-    // the Pattern space chosen, but no pattern yet: its initial colour, a pattern that paints nothing (8.6.8; No. 1123)
+    // the Pattern space chosen, but no pattern yet: its initial colour, a pattern that paints nothing (ISO 32000-2, 8.6.8; No. 1123)
     public bool FillPatternUnset;
     public bool StrokePatternUnset;
 

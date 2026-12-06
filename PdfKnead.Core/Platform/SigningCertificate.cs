@@ -10,13 +10,13 @@ public enum SigningCertificateSource
     /// <summary>Created by PDF-Knead for this user on this computer (self-signed).</summary>
     Own,
 
-    /// <summary>A PKCS#12 file (.pfx, .p12) chosen by the user.</summary>
+    /// <summary>A PKCS #12 file (.pfx, .p12) chosen by the user.</summary>
     File,
 
     /// <summary>The personal certificate store of Windows (also smart cards registered there).</summary>
     Store,
 
-    /// <summary>A signature card or token through its PKCS#11 driver (Linux); the key stays on the card.</summary>
+    /// <summary>A signature card or token through its PKCS #11 driver (Linux); the key stays on the card.</summary>
     Token,
 }
 
@@ -42,7 +42,7 @@ public sealed class SigningCertificate : IDisposable
     internal AsymmetricAlgorithm? Key { get; }
 
     /// <summary>
-    /// Further certificates that came with it (intermediate authorities and root of a PKCS#12 file): they form the chain embedded in the
+    /// Further certificates that came with it (intermediate authorities and root of a PKCS #12 file): they form the chain embedded in the
     /// signature, so that readers can confirm the identity without fetching anything.
     /// </summary>
     public IReadOnlyList<X509Certificate2> Chain { get; }
@@ -88,7 +88,7 @@ public sealed class SigningCertificate : IDisposable
 
 /// <summary>
 /// Finds, creates and loads signing certificates: the user's own self-signed one (stored like the device identity, with an optional
-/// password of its own), a PKCS#12 file with password, and on Windows the personal certificate store. No network connection.
+/// password of its own), a PKCS #12 file with password, and on Windows the personal certificate store. No network connection.
 /// </summary>
 public static class SigningCertificates
 {
@@ -280,7 +280,7 @@ public static class SigningCertificates
         }
     }
 
-    /// <summary>Whether the stored PKCS#12 data needs a password (its integrity check fails without one).</summary>
+    /// <summary>Whether the stored PKCS #12 data needs a password (its integrity check fails without one).</summary>
     private static bool Protected(byte[] data)
     {
         try
@@ -311,7 +311,7 @@ public static class SigningCertificates
     }
 
     /// <summary>
-    /// The PKCS#12 data of the own certificate: without a password as before; with one, the key encrypted with it and the certificate in
+    /// The PKCS #12 data of the own certificate: without a password as before; with one, the key encrypted with it and the certificate in
     /// the clear (to be shown before the password is given), both marked with the same local key identifier, sealed with the password.
     /// </summary>
     private static byte[] Pack(X509Certificate2 certificate, string? password)
@@ -352,7 +352,7 @@ public static class SigningCertificates
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation, true));
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
-        var from = DateTimeOffset.UtcNow.AddMinutes(-5);   // tolerate a slightly wrong clock of the reader
+        var from = DateTimeOffset.UtcNow.AddMinutes(-5);   // tolerate a slightly wrong clock of the reader (S-B B43)
         using var created = request.CreateSelfSigned(from, from.AddYears(OwnValidityYears));
         var data = created.ExportPkcs12(Pkcs12ExportPbeParameters.Pbes2Aes256Sha256, password: null);
         if (File.Exists(file)) UserSecretFile.TryBackUp(file);
@@ -364,7 +364,7 @@ public static class SigningCertificates
     public const int MinExportPassword = 8;
 
     /// <summary>
-    /// Writes the own certificate with its private key as an ordinary PKCS#12 file protected by a password (AES-256, SHA-256): to keep
+    /// Writes the own certificate with its private key as an ordinary PKCS #12 file protected by a password (AES-256, SHA-256): to keep
     /// it as a backup or to sign with it on another computer („Zertifikat aus einer Datei“). The stored one is bound to this computer
     /// (Windows) or protected by file permissions (Linux), and by its own password if one is set (<see cref="SetOwnPassword"/>).
     /// </summary>
@@ -427,7 +427,7 @@ public static class SigningCertificates
         return all;
     }
 
-    /// <summary>Loads a certificate with private key from a PKCS#12 file (.pfx, .p12).</summary>
+    /// <summary>Loads a certificate with private key from a PKCS #12 file (.pfx, .p12).</summary>
     /// <param name="path">Path of the file.</param>
     /// <param name="password">Password of the file; null or empty if it has none.</param>
     /// <returns>The certificate.</returns>
@@ -487,7 +487,7 @@ public static class SigningCertificates
     /// <summary>
     /// Why a certificate must not make a signature at the given time — not yet valid, expired, or meant for something else (a certification
     /// authority, key usage without digital signature and non-repudiation, extended key usage without a purpose that covers documents) — or
-    /// null if it may. Only for making signatures: checking those of others keeps its own rules (EN 319 122-1, 6.3; RFC 5280, 4.2.1.3 and
+    /// null if it may. Only for making signatures: checking those of others keeps its own rules (ETSI EN 319 122-1, 6.3; RFC 5280, 4.2.1.3 and
     /// 4.2.1.12; docs/FEHLERGEDAECHTNIS.md, No. 526).
     /// </summary>
     /// <param name="certificate">The signing certificate.</param>
@@ -504,7 +504,7 @@ public static class SigningCertificates
     }
 
     /// <summary>
-    /// How a certificate is offered for signing (docs/ABLAUFPLAN.md, 9.4.0; docs/FEHLERGEDAECHTNIS.md, No. 720): the level its signature can
+    /// How a certificate is offered for signing (docs/ABLAUFPLAN.md, 9.4.0; docs/FEHLERGEDAECHTNIS.md, No. 720; S-B B41): the level its signature can
     /// reach — from the certificate (<see cref="Pdf.Signatures.SignatureLevels"/>), but a certificate of the Windows store whose key can be
     /// exported gives a simple signature only (the advanced one needs a key under the signer's sole control: TPM, smart card, Windows Hello);
     /// why it cannot sign now (<see cref="Unusable"/>: expired, a log-on certificate without a purpose for documents …), then it is shown but

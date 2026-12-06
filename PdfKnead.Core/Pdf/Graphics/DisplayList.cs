@@ -132,7 +132,7 @@ public sealed record DashPattern(float[] Lengths, float Phase)
 }
 
 /// <summary>
-/// Transparency group (11.4) or run of entries under a soft mask: the entries <see cref="Start"/> to
+/// Transparency group (ISO 32000-2, 11.4) or run of entries under a soft mask: the entries <see cref="Start"/> to
 /// <see cref="End"/> − 1 are drawn into a layer of their own and composited as a whole, with opacity, blend mode and
 /// mask. Groups are contiguous ranges of the flat list and properly nested (ascending by start, parents before
 /// children), so clips, styles and the spatial index stay unchanged.
@@ -156,7 +156,7 @@ public readonly record struct GroupNode(int Start, int End, int Parent, byte Alp
     bool NeedsLayer, RectD Bounds = default, bool InnerBlend = false, bool OverprintOnly = false);
 
 /// <summary>
-/// Soft mask (11.6.5.2): its content (group /G) as a display list of its own in mask space. Luminosity: the luminosity over the
+/// Soft mask (ISO 32000-2, 11.6.5.2): its content (group /G) as a display list of its own in mask space. Luminosity: the luminosity over the
 /// backdrop <see cref="Backdrop"/> (/BC) becomes the opacity; Alpha: the opacity of the content. <see cref="Transfer"/>: /TR
 /// as a table of 256 levels, null = unchanged.
 /// </summary>

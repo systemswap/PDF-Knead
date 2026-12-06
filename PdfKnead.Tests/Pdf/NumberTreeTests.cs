@@ -59,4 +59,24 @@ public sealed class NumberTreeTests
         Assert.Equal(50, ((PdfInteger)NumberTree.Value(root, 5)!).Value);
         Assert.Null(NumberTree.Value(root, 4));
     }
+
+    /// <summary>
+    /// A node that names itself eight times as its kid, without /Limits: looking up a key the tree does not hold ends — every node is looked
+    /// into once —, and a key it holds is still found. Before, the lookup went into every kid again at every depth, eight to the power of 32
+    /// calls (docs/FEHLERGEDAECHTNIS.md, No. 1329).
+    /// </summary>
+    [Fact]
+    public async Task Value_NodeNamingItself_Ends()
+    {
+        var root = Node("Nums", Ints(1, 10));
+        var kids = new PdfArray();
+        for (var i = 0; i < 8; i++) kids.Add(root);
+        kids.Add(Node("Nums", Ints(7, 70)));
+        root.Set(PdfName.Get("Kids"), kids);
+        var lookup = Task.Run(() => (NumberTree.Value(root, 4), NumberTree.Value(root, 7)));
+        Assert.True(await Task.WhenAny(lookup, Task.Delay(TimeSpan.FromSeconds(10))) == lookup, "The lookup did not end within 10 s.");
+        var (missing, held) = await lookup;
+        Assert.Null(missing);
+        Assert.Equal(70, ((PdfInteger)held!).Value);
+    }
 }

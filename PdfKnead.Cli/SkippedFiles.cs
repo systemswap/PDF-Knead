@@ -4,7 +4,7 @@ namespace PdfKnead.Cli;
 
 /// <summary>
 /// "pdf-knead uebersprungen &lt;folder&gt;": the files the checks of the command line pass over, each with its reason — not readable (the
-/// exception), encrypted, repaired, without pages (docs/normabgleich/sonderregeln.md, C01: does „skipped“ hide a reading error?). The counts
+/// exception), encrypted, repaired, without pages (docs/normabgleich/sonderregeln.md, S-C C01: does „skipped“ hide a reading error?). The counts
 /// the checks print say how many; this says which, so that each can be compared with other readers.
 /// </summary>
 internal static class SkippedFiles

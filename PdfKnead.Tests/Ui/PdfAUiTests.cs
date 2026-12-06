@@ -56,6 +56,59 @@ public sealed class PdfAUiTests
         [6] = ("", "BT /F1 12 Tf 72 780 Td (Sichtbar) Tj ET"),
     });
 
+    /// <summary>
+    /// Every row of the two lists shows its mark and its size whole, in both languages: the row holds the name of the part, the mark
+    /// „passend für diese Datei“ and the size after the trial, and laid out in one line it was wider than its half of the window —
+    /// the mark was cut off in German, the unit of the size in English (docs/FEHLERGEDAECHTNIS.md, No. 1319).
+    /// </summary>
+    [Theory]
+    [InlineData("de")]
+    [InlineData("en")]
+    public void Rows_ShowMarkAndSizeWhole(string language)
+    {
+        var pdf = TestFiles.Write(Shapes(), $"pdfa-zeilen-{language}.pdf");
+        UiSession.Run(async () =>
+        {
+            Tr.Use(PdfKnead.Core.Localization.Languages.All(out _).Single(l => l.Code == language));
+            var vm = new MainViewModel();
+            var window = new MainWindow { DataContext = vm, Width = 1280, Height = 800 };
+            window.Show();
+            try
+            {
+                await vm.OpenAsync([pdf]);
+                var running = vm.ExportPdfACommand.ExecuteAsync(null);
+                WaitUntil(window, () => window.OwnedWindows.OfType<PdfAWindow>().Any());
+                var dialog = window.OwnedWindows.OfType<PdfAWindow>().Single();
+                var model = (PdfAViewModel)dialog.DataContext!;
+                WaitUntil(dialog, () => !model.Probing && model.Recommended is not null, 60);
+                if (model.PartlyProbed)
+                {
+                    model.ProbeAllCommand.Execute(null);
+                    WaitUntil(dialog, () => !model.Probing && !model.PartlyProbed, 120);
+                }
+                UiSession.Capture(dialog);
+                var lists = dialog.GetVisualDescendants().OfType<ItemsControl>().Where(l => ReferenceEquals(l.ItemsSource, model.Possible) || ReferenceEquals(l.ItemsSource, model.NotPossible)).ToList();
+                Assert.Equal(2, lists.Count);
+                var texts = 0;
+                foreach (var list in lists)
+                    foreach (var text in list.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Bounds.Width > 0))
+                    {
+                        var right = text.TranslatePoint(new Point(text.Bounds.Width, 0), list)!.Value.X;
+                        Assert.True(right <= list.Bounds.Width + 0.5, $"„{text.Text}“ reicht bis {right:0}, die Liste ist {list.Bounds.Width:0} breit");
+                        texts++;
+                    }
+                Assert.True(texts >= 20, "die Zeilen der Fassungen sind nicht aufgebaut");
+                dialog.Close();
+                await running.WaitAsync(TimeSpan.FromSeconds(60));
+            }
+            finally
+            {
+                window.Close();
+                Tr.Use(Language.German);
+            }
+        });
+    }
+
     [Fact]
     public void Conforming_SavedUnderANewName_TheTabKeepsTheOpenedFile()
     {

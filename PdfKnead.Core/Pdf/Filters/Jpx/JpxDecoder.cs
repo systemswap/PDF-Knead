@@ -19,7 +19,7 @@ internal enum JpxColor
     Icc,
 
     /// <summary>
-    /// CIELab (ISO/IEC 15444-2, Table M.25, value 14): the channels already in the encoding of a PDF /Lab colour space with the range
+    /// CIELab (ITU-T T.801, Table M.25, value 14): the channels already in the encoding of a PDF /Lab colour space with the range
     /// [−128 127 −128 127] — L* 0…100 as 0…255, a* and b* plus 128 — under <see cref="JpxImage.WhitePoint"/>.
     /// </summary>
     Lab,
@@ -43,7 +43,7 @@ internal sealed class JpxImage
     /// <summary>
     /// The colour channels once more at 16 bits (big-endian, laid out as a PDF image of 16 bits per component) where the image is in the wide
     /// working space (<see cref="JpxParameterized.WideProfile"/>): its 8-bit steps are coarser than those of sRGB, and drawn from 8 bits the
-    /// T.803 files 2 and 3 came out up to 7 steps from their reference (Table G.1 allows 4); the display draws from these
+    /// ITU-T T.803 files 2 and 3 came out up to 7 steps from their reference (Table G.1 allows 4); the display draws from these
     /// (docs/FEHLERGEDAECHTNIS.md, No. 1092). Null otherwise.
     /// </summary>
     public byte[]? Fine { get; init; }
@@ -86,7 +86,7 @@ internal sealed class JpxImage
     /// <summary>
     /// The image for a PDF page: where no colour fits its colour channels — not the /ColorSpace (<paramref name="declaredComponents"/>), not
     /// a colour specification of the data, not 1, 3 or 4 channels (ISO 32000-2, 7.4.9 names grey, RGB and CMYK only for those) — the first
-    /// channel as grey (two channels) or the first four as CMYK (five and more), the rest passed over; otherwise the image itself. Before all
+    /// channel as grey (two channels) or the first four as CMYK (five and more), the rest passed over (S-A A115); otherwise the image itself. Before all
     /// channels went through RGB, and the image came out in stripes (docs/FEHLERGEDAECHTNIS.md, No. 996).
     /// </summary>
     /// <param name="declaredComponents">The number of components of the image's /ColorSpace; null without one.</param>
@@ -107,7 +107,7 @@ internal sealed class JpxImage
 }
 
 /// <summary>
-/// JPEG 2000 (JPXDecode, ISO 32000-2, 7.4.9; ISO/IEC 15444-1): raw codestream (J2K) or JP2 wrapper. Large images are
+/// JPEG 2000 (JPXDecode, ISO 32000-2, 7.4.9; ITU-T T.800): raw codestream (J2K) or JP2 wrapper. Large images are
 /// decoded at a reduced resolution level until they are below <c>maxPixels</c>; the finer levels are then not
 /// decoded at all. Damaged data: what could be read, and <see cref="JpxImage.Truncated"/>.
 /// </summary>
@@ -147,7 +147,7 @@ internal static class JpxDecoder
     }
 
     /// <summary>
-    /// The greatest common divisor M of the subsampling factors of all decoded components (ISO/IEC 15444-1, Equation I-1): where every
+    /// The greatest common divisor M of the subsampling factors of all decoded components (ITU-T T.800, Equation I-1): where every
     /// component is subsampled by a common factor, the image is shown at the size Equation I-2 gives, ⌈Xsiz/M⌉ − ⌈XOsiz/M⌉ by
     /// ⌈Ysiz/M⌉ − ⌈YOsiz/M⌉ (I.5.3.1.1) — before at the size of the image area on the reference grid, M times as wide and high, every sample
     /// repeated (docs/FEHLERGEDAECHTNIS.md, No. 1054).
@@ -245,7 +245,7 @@ internal static class JpxDecoder
     /// multiple reaches 255 · 254 · 253 · 251, far above 2^31) are left out of L, and where the image has to move all the same, each such
     /// component is resampled onto the step g = gcd(f, L), which divides D: every block of g pixels lies inside one block of f, so the new
     /// plane repeats the very sample the assembly would have taken at each pixel. Before such codestreams were refused as soon as a coordinate
-    /// exceeded 2^31 − 1, although T.800 Table A.9 allows the factors 1 to 255 with coordinates up to 2^32 − 1 (docs/FEHLERGEDAECHTNIS.md,
+    /// exceeded 2^31 − 1, although ITU-T T.800 Table A.9 allows the factors 1 to 255 with coordinates up to 2^32 − 1 (docs/FEHLERGEDAECHTNIS.md,
     /// No. 1060). The new planes are at most as long as the shown image in that direction (one more sample); they and the tables of which
     /// sample each repeats count against the memory budget, and components with the same factor share one table.
     /// </summary>
@@ -318,7 +318,7 @@ internal static class JpxDecoder
     /// is the opacity channel /SMaskInData announces: where the colour that applies fits all channels but the last and not all of them —
     /// /ColorSpace where present, otherwise the colour specification of the data, otherwise grey, RGB or CMYK by 1, 3 or 4 channels
     /// (ISO 32000-2, 7.4.9). Without a channel definition every channel is an ordinary one, and a /ColorSpace must have as many components
-    /// as there are (7.4.9): the file does not conform, and the image dictionary says what the extra channel is. Before it was a colour,
+    /// as there are (7.4.9): the file does not conform, and the image dictionary says what the extra channel is (S-A A114). Before it was a colour,
     /// and an image of grey and opacity came out in stripes (docs/FEHLERGEDAECHTNIS.md, No. 996).
     /// </summary>
     /// <param name="channels">The number of channels.</param>
@@ -390,7 +390,7 @@ internal static class JpxDecoder
             memoryBudget: Math.Min(Math.Max(64L << 20, 16 * pixels * components), PdfLimits.Budget(8L << 30)),
             blockBudget: 1 << 24);
 
-        // Decoded components at output size (after the multiple component transformation of ISO/IEC 15444-2, if any), raw values after the
+        // Decoded components at output size (after the multiple component transformation of ITU-T T.801, if any), raw values after the
         // level shift (up to 16 bits)
         var planes = new ushort[cs.Output.Length][];
         var planeW = new int[planes.Length];
@@ -410,7 +410,7 @@ internal static class JpxDecoder
             planes[c] = new ushort[size];
         }
 
-        // The Pixel Format box (ISO/IEC 15444-2, M.11.7.8) names channels: a component directly, or a palette column through the Component
+        // The Pixel Format box (ITU-T T.801, M.11.7.8) names channels: a component directly, or a palette column through the Component
         // Mapping box. Fixed and floating point components are turned into levels while the tiles are stored; mantissa and exponent
         // components keep their integers for the assembly, which puts each pair together (docs/FEHLERGEDAECHTNIS.md, No. 969)
         var formats = new int[planes.Length];
@@ -470,11 +470,12 @@ internal static class JpxDecoder
             foreach (var tc in tile.Components) state.Release(tc.Bytes);
         }
 
-        // a channel of the component mapping that names a component the codestream does not have (I.5.3.5, CMPi): Assemble takes the last one,
-        // as before, and the image counts as damaged (docs/FEHLERGEDAECHTNIS.md, No. 1050)
+        // a channel of the component mapping that names a component the codestream does not have (ITU-T T.800, I.5.3.5, CMPi):
+        // Assemble takes the last one, as before, and the image counts as damaged (docs/FEHLERGEDAECHTNIS.md, No. 1050; S-A A136)
         if (box.Mapping is { } named2 && named2.Any(m2 => m2.Component >= cs.Output.Length)) box.Damaged = true;
-        // a codestream whose Rsiz names profile 0 or 1 (T.800 Table A.10) but which breaks a restriction Table A.45 sets for it: decoded as any
-        // codestream, and reported (decided on 23.11.2026: read and report; before it was read silently, docs/FEHLERGEDAECHTNIS.md, No. 1077).
+        // a codestream whose Rsiz names profile 0 or 1 (ITU-T T.800 Table A.10) but which breaks a restriction Table A.45 sets for it: decoded as any
+        // codestream, and reported (decided on 23.11.2026: read and report; before it was read silently, docs/FEHLERGEDAECHTNIS.md, No. 1077;
+        // S-A A154).
         // The check reads the marker segments once more, the packet data not at all; other codestreams are not walked
         var profileBroken = cs.Rsiz is 1 or 2 && JpxProfile.Check(box.Data.AsSpan(box.Start, box.End - box.Start)) == JpxProfileResult.Broken;
         return new JpxPlanes(cs, box, planes, planeW, planeH, planeX0, planeY0, outW, outH, reduce,
@@ -484,7 +485,7 @@ internal static class JpxDecoder
         };
     }
 
-    /// <summary>The largest component depth of ISO/IEC 15444-1, Table A.11 (Ssiz 0x25); deeper values of SIZ are reserved.</summary>
+    /// <summary>The largest component depth of ITU-T T.800, Table A.11 (Ssiz 0x25); deeper values of SIZ are reserved.</summary>
     private const int MaxDepth = JpxCodestream.MaxDepth;
 
     /// <summary>The area of the shown image (Equation I-2) at <paramref name="reduce"/> levels less.</summary>
@@ -496,7 +497,7 @@ internal static class JpxDecoder
 
     /// <summary>
     /// Component transformation, level shift, non-linearity, clamping; then copies the tile to its place in the image. With the array-based
-    /// multiple component transformation of ISO/IEC 15444-2 (Annex J) the reconstructed components come from <see cref="JpxPart2.Transform"/>
+    /// multiple component transformation of ITU-T T.801 (Annex J) the reconstructed components come from <see cref="JpxPart2.Transform"/>
     /// and no level shift applies (its offsets take the place of it, J.1); a non-linearity of Annex K follows on the reconstructed values.
     /// </summary>
     private static void Store(JpxCodestream cs, JpxTile tile, ushort[][] planes, int[] planeW, int[] planeH, long[] planeX0, long[] planeY0, int reduce,
@@ -505,7 +506,7 @@ internal static class JpxDecoder
         var tcs = tile.Components;
         var own = tile.OwnHeader.Part2;
         // a wavelet-based multiple component transformation in the COD of a tile-part header is refused as in the main header (SetOutput) —
-        // before the tile was decoded the ordinary way, level-shifted and without a transformation: a wrong image without a word (M2, T.801 J.3.2,
+        // before the tile was decoded the ordinary way, level-shifted and without a transformation: a wrong image without a word (M2, ITU-T T.801 J.3.2,
         // 23.11.2026)
         if (JpxPart2.MultipleComponent(cs.Rsiz) && (tile.ComponentTransform & 4) != 0)
             throw new JpxException("JPX: Wavelet-Komponenten-Transformation nicht unterstützt");
@@ -555,7 +556,7 @@ internal static class JpxDecoder
         for (var c = 0; c < tcs.Length && c < planes.Length; c++)
         {
             var comp = cs.Components[c];
-            // the DC level shift of unsigned components (ISO/IEC 15444-1, G.1.2): 2^(depth − 1) for every depth of Table A.11, up to 2^37 — before it was
+            // the DC level shift of unsigned components (ITU-T T.800, G.1.2): 2^(depth − 1) for every depth of Table A.11, up to 2^37 — before it was
             // capped at 2^29, and components of 31 to 38 bits came out far too dark (docs/FEHLERGEDAECHTNIS.md, No. 1046)
             Put(c, tcs[c].Data, tcs[c].Exact, tcs[c].Resolutions[tcs[c].Keep], tcs[c], comp,
                 shift: comp.Signed ? 0 : 1L << (Math.Min(comp.Precision, MaxDepth) - 1));
@@ -567,14 +568,14 @@ internal static class JpxDecoder
         {
             var output = cs.Output[c];
             var nlt = JpxPart2.Extended(cs.Rsiz) ? JpxPart2.NonLinearityOf(tile.OwnHeader.Part2, cs.Main.Part2, c) : null;
-            // more table values than the input has values (ISO/IEC 15444-2, K.2.2: at most 2^b_y): computed as given, and reported
-            // (docs/FEHLERGEDAECHTNIS.md, No. 1049)
+            // more table values than the input has values (ITU-T T.801, K.2.2: at most 2^b_y): computed as given, and reported
+            // (docs/FEHLERGEDAECHTNIS.md, No. 1049; S-A A141)
             if (nlt?.Table is { } lut && lut.Length - 1 >> Math.Min(input.Precision, 30) != 0) tile.State.Truncated = true;
-            // all depths of Table A.11 in 64 bits: before the range was capped at 30 bits (docs/FEHLERGEDAECHTNIS.md, No. 1046)
+            // all depths of ITU-T T.800, Table A.11 in 64 bits: before the range was capped at 30 bits (docs/FEHLERGEDAECHTNIS.md, No. 1046)
             var precision = Math.Min(output.Precision, MaxDepth);
             var max = (1L << precision) - 1;
             var display = output.Signed ? 1L << (precision - 1) : 0;
-            // at most the 38 bits of Table A.11: a reserved depth of SIZ (up to 128) ran the shifts below over (probe of T.801, B17)
+            // at most the 38 bits of ITU-T T.800, Table A.11: a reserved depth of SIZ (up to 128) ran the shifts below over (probe of ITU-T T.801, B17)
             var down = Math.Max(0, precision - 16);
             // the reconstructed values within their own range, before a non-linearity
             var inBits = Math.Min(input.Precision, MaxDepth);
@@ -661,6 +662,7 @@ internal static class JpxDecoder
         var channels = new List<(int Component, int PaletteColumn)>();
         if (box.Palette is { } palette && box.Mapping is { Count: > 0 } mapping && applyPalette)
         {
+            // S-A A136: a channel that names a component the codestream does not have takes the last one (reported in DecodePlanes)
             foreach (var (component, type, column) in mapping)
                 channels.Add((Math.Min(component, planes.Length - 1), type == 1 && column < palette.Columns ? column : -1));
         }
@@ -674,7 +676,7 @@ internal static class JpxDecoder
             for (var c = 0; c < planes.Length; c++) channels.Add((c, -1));
         }
 
-        // Channel definition: colours sorted by association, opacity separate. The Opacity box of the first compositing layer (ISO/IEC 15444-2,
+        // Channel definition: colours sorted by association, opacity separate. The Opacity box of the first compositing layer (ITU-T T.801,
         // M.11.7.6) says the same in short: the last channel is opacity (type 0) or premultiplied opacity (type 1), the others are colours in
         // their order; a chroma key (type 2) is ignored in PDF (ISO 32000-2, 7.4.9)
         var colorChannels = Enumerable.Range(0, channels.Count).ToList();
@@ -704,7 +706,7 @@ internal static class JpxDecoder
             else colorChannels.Remove(alphaChannel);
         }
 
-        // Mantissa and exponent channels (ISO/IEC 15444-2, M.11.7.8, Table M.35bis): each mantissa channel takes the exponent channel of
+        // Mantissa and exponent channels (ITU-T T.801, M.11.7.8, Table M.35bis): each mantissa channel takes the exponent channel of
         // its colour, else the one for the whole image (association 0), as the Channel Definition box associates them; the number
         // V = mantissa · 2^(exponent − 136) becomes the level of the mantissa channel, and exponent channels are no colours — their type
         // in the Channel Definition box is ignored (docs/FEHLERGEDAECHTNIS.md, No. 969)
@@ -746,7 +748,7 @@ internal static class JpxDecoder
         if (count * n > Array.MaxLength) throw new JpxException("JPX: Bild zu groß");
         budget.Reserve(count * n + (alphaChannel >= 0 ? count : 0));
 
-        // Colour: the supported specification of the highest precedence (ISO 32000-2, 7.4.9; ISO/IEC 15444-2, M.11.7.2) — an ICC profile that
+        // Colour: the supported specification of the highest precedence (ISO 32000-2, 7.4.9; ITU-T T.801, M.11.7.2) — an ICC profile that
         // cannot be used, or a colour space the colour channels do not fit, gives way to the next; none: by the number of channels. With
         // /Indexed from the PDF page the indices stay as they are and the colour of the page applies, and so does a /ColorSpace of the page
         // that fits the channels (ISO 32000-2, 7.4.9).
@@ -764,7 +766,7 @@ internal static class JpxDecoder
         }).ToArray();
         var colourOfTheFile = applyPalette && (ownColour?.Invoke(n) ?? true);
         var choice = colourOfTheFile ? Choose(box.Colours, n, forms) : default;
-        // signed channels through an ICC profile (ISO/IEC 15444-1, I.5.3.3 sentences 36 and 37): clipped to the range of the profile's curve
+        // signed channels through an ICC profile (ITU-T T.800, I.5.3.3 sentences 36 and 37): clipped to the range of the profile's curve
         // before it, negative values to 0 — not shifted by half the range as for display (decided on 20.11.2026; before they were
         // shifted, docs/FEHLERGEDAECHTNIS.md, No. 979); a signed fixed or floating point channel the same with MAX 1.0 (No. 1067)
         if (choice.Color == JpxColor.Icc && choice.Parameterized is null && forms.Any(s => s.Signed))
@@ -814,7 +816,8 @@ internal static class JpxDecoder
             WhitePoint = choice.White ?? Illuminant(0x00443530),
             Truncated = truncated,
             Reduced = reduce,
-            // scRGB (Table M.14, value 83) is provided where the image is drawn as scRGB: the box evaluated again with it (JpxRequirements.ScRgb).
+            // scRGB (ITU-T T.801, Table M.14, value 83) is provided where the image is drawn as scRGB: the box evaluated again with it
+            // (JpxRequirements.ScRgb).
             // Where the PDF gives the colour space (ISO 32000-2, 7.4.9: /ColorSpace, or an indexed space), the colour specification of the file
             // does not count, and neither do the colour spaces its Reader Requirements name — before they were reported as missing all the same
             MissingFeatures = JpxRequirements.WithoutColourSpaces(choice.Parameterized is { IsScRgb: true } && box.Requirements is { } rreq
@@ -822,7 +825,7 @@ internal static class JpxDecoder
                 : box.MissingFeatures, colourOfTheFile),
         };
 
-        // The Parameterized colour specification (ISO/IEC 15444-2, M.11.7.3.4; ITU-T H.273) and the enumerated spaces read the same way (sYCC,
+        // The Parameterized colour specification (ITU-T T.801, M.11.7.3.4; ITU-T H.273) and the enumerated spaces read the same way (sYCC,
         // e-sYCC, YCbCr, e-sRGB, YPbPr, YCCK): the colour channels of a pixel together, from their codes at full bit depth (a component above
         // 16 bits came shifted down: shifted back up; a palette column with its depth Bi) in double precision to 8 bits — no 8-bit step in
         // between (docs/FEHLERGEDAECHTNIS.md, No. 1044, 1057 and 1072). Signed channels arrive shifted by half their range (Store, JpxPalette)
@@ -985,11 +988,11 @@ internal static class JpxDecoder
     internal static byte Stretch(int value, int bits) =>
         bits >= 8 ? (byte)(value >> (bits - 8)) : (byte)(value * 255 / Math.Max(1, (1 << bits) - 1));
 
-    // ---- Colour specifications (ISO/IEC 15444-1, I.5.3.3; ISO/IEC 15444-2, M.11.7.2–M.11.7.4)
+    // ---- Colour specifications (ITU-T T.800, I.5.3.3; ITU-T T.801, M.11.7.2–M.11.7.4)
 
     /// <summary>
     /// The colour of <paramref name="n"/> colour channels: the first of <paramref name="specs"/> (best first) that is supported and fits them —
-    /// the JPX baseline set of ISO/IEC 15444-2, M.9.2.4, that ISO 32000-2, 7.4.9 requires, except CIEJab, which PDF excludes; also CMYK (which
+    /// the JPX baseline set of ITU-T T.801, M.9.2.4, that ISO 32000-2, 7.4.9 requires, except CIEJab, which PDF excludes; also CMYK (which
     /// PDF allows) and the two bi-level spaces; and the Parameterized specification with the ITU-T H.273 codes it can read (M.11.7.3.4). Map:
     /// per colour channel the raw value → 8 bits where the space needs more than stretching; Parameterized: the channels of a pixel together.
     /// <paramref name="forms"/>: how each colour channel is a number (signed, fixed or floating point, depth), for the mapping of M.11.7.2.
@@ -997,7 +1000,7 @@ internal static class JpxDecoder
     internal static (JpxColor Color, byte[]? Icc, double[]? White, Func<int, int, int, int, byte>? Map, JpxParameterized? Parameterized) Choose(
         IReadOnlyList<JpxColourSpec> specs, int n, JpxChannelForm[]? forms = null)
     {
-        // signed channels of sRGB and sRGB-grey (T.801 M.11.7.2 sentence 16; T.800 I.5.3.3 sentences 13 and 14): from the value of no light,
+        // signed channels of sRGB and sRGB-grey (ITU-T T.801 M.11.7.2 sentence 16; ITU-T T.800 I.5.3.3 sentences 13 and 14): from the value of no light,
         // Dzero = Lzero = 0 — d = Dmax·x / MAX, MAX = 2^(n−1) − 1 (Table M.24bis; a signed fixed or floating point channel came as 16 bits of
         // the same coding, MAX standing for 1.0), the negative values below black. Before they were shown shifted by half their range, 0 as
         // mid-grey (docs/FEHLERGEDAECHTNIS.md, No. 1066)
@@ -1023,8 +1026,8 @@ internal static class JpxDecoder
                             var (white, lab) = Lab(spec.Parameters, forms);
                             return (JpxColor.Lab, null, white, lab, null);
                         case (12, 4): return (JpxColor.Cmyk, null, null, null, null);                  // CMYK
-                        // Table M.25 (decided on 23.11.2026; before passed over): YCbCr(2) full range with the matrix of BT.601 — the same
-                        // conversion as sYCC; YCbCr(1) and YCbCr(3) in the limited range of BT.601 (Y 16–235, Cb and Cr 16–240 at 8 bits,
+                        // ITU-T T.801, Table M.25 (decided on 23.11.2026; before passed over): YCbCr(2) full range with the matrix of ITU-R BT.601 — the same
+                        // conversion as sYCC; YCbCr(1) and YCbCr(3) in the limited range of ITU-R BT.601 (Y 16–235, Cb and Cr 16–240 at 8 bits,
                         // scaled with the bits), the same matrix (both above); CMY inverted (0 no ink, 2^BPS − 1 full ink); YCCK as YCbCr(2)
                         // of the inverted C, M, Y, K unchanged — in double precision like sYCC, without the 8-bit fixed point step it had
                         // before (No. 1072). Their signed channels stay shifted by half the range: the colour of no light has no unique values
@@ -1033,7 +1036,7 @@ internal static class JpxDecoder
                         case (13, 4): return (JpxColor.Cmyk, null, null, null, JpxParameterized.Enumerated(13));               // YCCK
                         // scRGB (25), linear, after the ICC Colour Encoding Registry (decided on 23.11.2026; before passed over, No. 1071):
                         // 16-bit codes and fixed or floating point channels, read in double precision by Assemble — other channels are
-                        // passed over, the next specification counts (JpxParameterized.Enumerated)
+                        // passed over, the next specification counts (JpxParameterized.Enumerated; S-B B53)
                         case (25, 3) when ScRgbFits(forms):
                             var scrgb = JpxParameterized.Enumerated(25)!;
                             var (scrgbSpace, scrgbProfile) = scrgb.Space(n);
@@ -1041,7 +1044,8 @@ internal static class JpxDecoder
                         case (15, 1): return (JpxColor.Gray, null, null, null, null);                  // bi-level(2): 1 is white
                         case (0, 1): return (JpxColor.Gray, null, null, (_, v, b, _) => (byte)(255 - Stretch(v, b)), null);   // bi-level: 1 is black
                         // not read, the next specification counts: PhotoYCC (9) — its encoding is given only in Kodak's Photo CD documents
-                        // (Table M.25: Part No. DC1200R, PCD045), which are not at hand; scRGB grey (26) — Table M.25 refers to IEC 61966-2-2
+                        // (ITU-T T.801, Table M.25: Part No. DC1200R, PCD045), which are not at hand;
+                        // scRGB grey (26) — Table M.25 refers to IEC 61966-2-2
                         // for it, which is not at hand, and the ICC Colour Encoding Registry, which fixes scRGB itself, does not register a
                         // grey: neither its codes nor whether it is linear or non-linear are known — so it is not guessed
                     }
@@ -1077,7 +1081,7 @@ internal static class JpxDecoder
     private static int CeilLog2(long m) => m <= 1 ? 0 : 64 - (int)long.LeadingZeroCount(m - 1);
 
     /// <summary>
-    /// A signed channel from its value of no light 0 (T.801 M.11.7.2: d = Dzero + (Dmax − Dzero)·x / MAX with Dzero 0): the sample of
+    /// A signed channel from its value of no light 0 (ITU-T T.801 M.11.7.2: d = Dzero + (Dmax − Dzero)·x / MAX with Dzero 0): the sample of
     /// <paramref name="bits"/> bits shifted by half its range (Store) → x, 8 bits = 255·x / (2^(bits−1) − 1), the negative values 0.
     /// </summary>
     internal static byte FromZero(int value, int bits)
@@ -1087,7 +1091,7 @@ internal static class JpxDecoder
     }
 
     /// <summary>
-    /// CIELab (ISO/IEC 15444-2, M.11.7.4.1, Equation M-18 solved for L*, a*, b*): L* = RL·(N − 2^⌈log2 MAX⌉·OL / 2^n) / MAX, a* and b* the same
+    /// CIELab (ITU-T T.801, M.11.7.4.1, Equation M-18 solved for L*, a*, b*): L* = RL·(N − 2^⌈log2 MAX⌉·OL / 2^n) / MAX, a* and b* the same
     /// with their range and offset, n the bit depth of the channel; MAX after Table M.24bis — 2^n − 1 for unsigned and 2^(n−1) − 1 for signed
     /// integers, 1.0 for fixed and floating point numbers. So an offset counts as itself for unsigned integers, as half of it for signed ones
     /// and as O / 2^n of 1.0 for numbers. Without parameters the ranges 100, 170, 200 and the offsets of Table M.29bis: 0, 2^(n−1),
@@ -1123,7 +1127,7 @@ internal static class JpxDecoder
     }
 
     /// <summary>
-    /// The white point (CIE XYZ, 2° observer, Y = 1) of the illuminant field IL (ISO/IEC 15444-2, Table M.29; ITU-T T.4, Annex E): a standard
+    /// The white point (CIE XYZ, 2° observer, Y = 1) of the illuminant field IL (ITU-T T.801, Table M.29; ITU-T T.4, Annex E): a standard
     /// illuminant, or „CT“ with a colour temperature (CIE daylight locus, 4 000–25 000 K); anything else D50.
     /// </summary>
     internal static double[] Illuminant(uint il)
@@ -1188,7 +1192,7 @@ internal sealed record JpxPlanes(JpxCodestream Codestream, JpxBoxes Boxes, ushor
     /// <summary>Memory budget of decoding; assembly continues to count against it.</summary>
     public JpxDecodeState Budget { get; init; } = null!;
 
-    /// <summary>The pixel format of each component (ISO/IEC 15444-2, M.11.7.8); 0 for integers.</summary>
+    /// <summary>The pixel format of each component (ITU-T T.801, M.11.7.8); 0 for integers.</summary>
     public int[] Formats { get; init; } = [];
 
     /// <summary>The pixel format of palette columns, by column.</summary>
@@ -1205,13 +1209,13 @@ internal sealed record JpxPlanes(JpxCodestream Codestream, JpxBoxes Boxes, ushor
 }
 
 /// <summary>
-/// How the values of a colour channel are numbers (ISO/IEC 15444-2, M.11.7.2, Table M.24bis): signed or not (Ssiz of a component, Bi of a
+/// How the values of a colour channel are numbers (ITU-T T.801, M.11.7.2, Table M.24bis): signed or not (Ssiz of a component, Bi of a
 /// palette column), a fixed or floating point number (Pixel Format box; MAX 1.0) or an integer (MAX 2^n − 1, signed 2^(n−1) − 1), and the bit
 /// depth n of the channel.
 /// </summary>
 internal readonly record struct JpxChannelForm(bool Signed, bool Number, int Depth);
 
-/// <summary>One Colour Specification box (ISO/IEC 15444-1, I.5.3.3; ISO/IEC 15444-2, M.11.7.2).</summary>
+/// <summary>One Colour Specification box (ITU-T T.800, I.5.3.3; ITU-T T.801, M.11.7.2).</summary>
 /// <param name="Method">METH: 1 enumerated, 2 restricted ICC, 3 any ICC, 4 vendor, 5 parameterized.</param>
 /// <param name="Precedence">PREC (signed).</param>
 /// <param name="Approx">APPROX: 1 accurate … 4 poor; 0 in JP2.</param>
@@ -1222,7 +1226,7 @@ internal readonly record struct JpxChannelForm(bool Signed, bool Number, int Dep
 internal sealed record JpxColourSpec(int Method, int Precedence, int Approx, uint EnumCs, byte[]? Parameters, byte[]? Profile, int Order);
 
 /// <summary>
-/// JP2/JPX wrapper (ISO/IEC 15444-1, Annex I; ISO/IEC 15444-2, Annex M, as far as JPX baseline needs it, M.9.2): where the first codestream lies
+/// JP2/JPX wrapper (ITU-T T.800, Annex I; ITU-T T.801, Annex M, as far as JPX baseline needs it, M.9.2): where the first codestream lies
 /// (a Contiguous Codestream box or a Fragment Table box), and for the first compositing layer the colour specifications, palette, component
 /// mapping, channel definition and opacity.
 /// </summary>
@@ -1242,14 +1246,14 @@ internal sealed class JpxBoxes
     public List<(int Component, int Type, int Column)>? Mapping;
     public List<(int Channel, int Type, int Association)>? Definitions;
 
-    /// <summary>Otyp of the Opacity box of the first compositing layer (ISO/IEC 15444-2, M.11.7.6); null without.</summary>
+    /// <summary>Otyp of the Opacity box of the first compositing layer (ITU-T T.801, M.11.7.6); null without.</summary>
     public int? OpacityType;
 
-    /// <summary>The Pixel Format box of the JP2 Header box or the first compositing layer (ISO/IEC 15444-2, M.11.7.8): channel → format, only
+    /// <summary>The Pixel Format box of the JP2 Header box or the first compositing layer (ITU-T T.801, M.11.7.8): channel → format, only
     /// the formats other than integers; null without.</summary>
     public Dictionary<int, int>? PixelFormats;
 
-    /// <summary>What the Reader Requirements box asks for to display the image and the decoder lacks (M.6.3); empty without one.</summary>
+    /// <summary>What the Reader Requirements box asks for to display the image and the decoder lacks (ITU-T T.801, M.6.3); empty without one.</summary>
     public int[] MissingFeatures = [];
 
     /// <summary>The contents of the Reader Requirements box, for its evaluation once the colour is chosen (scRGB, <see cref="JpxRequirements.ScRgb"/>);
@@ -1258,16 +1262,16 @@ internal sealed class JpxBoxes
 
     /// <summary>
     /// A box had a reserved or invalid value the decoder reads past (docs/FEHLERGEDAECHTNIS.md, No. 1050): a reserved box length (LBox 2 to 7,
-    /// I.4), a palette column deeper than 38 bits (Table I.13), a component mapping type MTYP of 2 to 255 (Table I.14) or a component the
+    /// ITU-T T.800, I.4), a palette column deeper than 38 bits (Table I.13), a component mapping type MTYP of 2 to 255 (Table I.14) or a component the
     /// codestream does not have (CMPi), a colour channel without an associated colour (Tables I.16, I.17: type 0 with association 2^16 − 1), a
-    /// colour specification method other than 1 and 2 in a JP2 file (Table I.9), a reserved one (0, 6 to 255) in a JPX file (T.801 Table M.22;
+    /// colour specification method other than 1 and 2 in a JP2 file (Table I.9), a reserved one (0, 6 to 255) in a JPX file (ITU-T T.801 Table M.22;
     /// see <see cref="ColourSpec"/>). The image is shown as before, and counts as damaged.
     /// </summary>
     public bool Damaged;
 
     /// <summary>
     /// Whether the file is a JP2 file and not a JPX file: brand „jp2 “ in the File Type box, and „jpx “ not among its compatible brands
-    /// (T.800 I.5.2; a JPX file lists „jpx “, T.801 M.2.1). Only there are the colour specification methods of T.801 reserved.
+    /// (ITU-T T.800 I.5.2; a JPX file lists „jpx “, ITU-T T.801 M.2.1). Only there are the colour specification methods of ITU-T T.801 reserved.
     /// </summary>
     private bool _plainJp2;
 
@@ -1276,11 +1280,12 @@ internal sealed class JpxBoxes
     public static JpxBoxes Read(byte[] data)
     {
         var boxes = new JpxBoxes { Data = data, Start = 0, End = data.Length };
+        // S-A A75: a bare codestream without the JP2/JPX wrapper is read as it is, as common readers show it
         if (data.Length >= 2 && data[0] == 0xFF && data[1] == 0x4F) return boxes;
         // neither a codestream (SOC) nor a JP2/JPX file whose boxes name one: no image, as ISO 32000-2, 7.4.9 and the three reference readers
         // have it — before, the first 4 KB were searched for the start of a codestream behind other bytes or a damaged wrapper, and PDF-Knead
         // showed an image no other reader showed; no file of the collections needs it (S-A A11; docs/FEHLERGEDAECHTNIS.md, No. 939)
-        // a JP2/JPX file begins with the signature box and the file type box (ISO/IEC 15444-1, I.5.1, I.5.2); without them the three
+        // a JP2/JPX file begins with the signature box and the file type box (ITU-T T.800, I.5.1, I.5.2); without them the three
         // reference readers show no image, and PDF-Knead read the boxes anyway (S-A A112; docs/FEHLERGEDAECHTNIS.md, No. 970)
         if (!Signed(data)) throw new JpxException("JPX: keine JP2-Datei (Signatur- oder Dateityp-Box fehlt)");
         boxes._plainJp2 = PlainJp2(data);
@@ -1288,13 +1293,14 @@ internal sealed class JpxBoxes
         return boxes;
     }
 
-    /// <summary>The fixed signature box of 12 bytes first, the file type box right after it (I.5.1, I.5.2).</summary>
+    /// <summary>The fixed signature box of 12 bytes first, the file type box right after it (ITU-T T.800, I.5.1, I.5.2).</summary>
     private static bool Signed(byte[] d) =>
         d.Length >= 20 && U32(d, 0) == 12 && U32(d, 4) == 0x6A502020 && U32(d, 8) == 0x0D0A870A && U32(d, 16) == 0x66747970;
 
     /// <summary>
     /// Brand „jp2 “ and no „jpx “ among the compatible brands of the File Type box right behind the signature (<see cref="Signed"/>): BR at
-    /// byte 20, CL from byte 28 to the end of the box (I.5.2, Table I.3). A box length below its 16 fixed bytes (also 0 and 1) gives no list.
+    /// byte 20, CL from byte 28 to the end of the box (ITU-T T.800, I.5.2, Table I.3). A box length below its 16 fixed bytes (also 0 and 1)
+    /// gives no list.
     /// </summary>
     private static bool PlainJp2(byte[] d)
     {
@@ -1310,7 +1316,7 @@ internal sealed class JpxBoxes
 
     /// <summary>
     /// The boxes in [pos, end): type and contents; a length beyond the end is cut to it (damaged files). A reserved length (LBox 2 to 7, I.4)
-    /// reaches to the end, as before, and marks <paramref name="owner"/> damaged.
+    /// reaches to the end, as before, and marks <paramref name="owner"/> damaged (S-A A134).
     /// </summary>
     private static IEnumerable<(uint Type, int Start, int End)> Children(byte[] d, int pos, int end, JpxBoxes? owner = null)
     {
@@ -1333,7 +1339,7 @@ internal sealed class JpxBoxes
             {
                 owner.Damaged = true;
             }
-            // compared without adding: an XLBox near 2^63 made pos + length run over, the position jumped back and the loop never ended (M2, T.800 I.4, 23.11.2026)
+            // compared without adding: an XLBox near 2^63 made pos + length run over, the position jumped back and the loop never ended (M2, ITU-T T.800 I.4, 23.11.2026)
             if (length < header || length > end - pos) length = end - pos;
             yield return (type, pos + header, (int)(pos + length));
             pos = (int)(pos + length);
@@ -1342,13 +1348,13 @@ internal sealed class JpxBoxes
 
     /// <summary>
     /// The boxes of the top level, the contents of Grouping boxes in their place: what a Grouping box holds counts as if it stood at its level
-    /// (M.11.25; docs/FEHLERGEDAECHTNIS.md, No. 968); nested at most eight deep.
+    /// (ITU-T T.801, M.11.25; docs/FEHLERGEDAECHTNIS.md, No. 968); nested at most eight deep.
     /// </summary>
     private IEnumerable<(uint Type, int Start, int End)> TopLevel(byte[] d, int s, int e, int depth)
     {
         foreach (var box in Children(d, s, e, this))
         {
-            if (box.Type == Grp && depth < 8)
+            if (box.Type == Grp && depth < PdfLimits.MaxJpxBoxNesting)
             {
                 foreach (var inner in TopLevel(d, box.Start, box.End, depth + 1)) yield return inner;
             }
@@ -1375,7 +1381,7 @@ internal sealed class JpxBoxes
             switch (type)
             {
                 // the first codestream: in a Contiguous Codestream box, or in fragments listed by a Fragment Table box, which counts the same
-                // (M.11.3); the JPX baseline file has its fragments in the file itself (M.9.2.5)
+                // (ITU-T T.801, M.11.3); the JPX baseline file has its fragments in the file itself (M.9.2.5)
                 // only the first one: when its fragments cannot be put together (a fragment in another file), no later codestream takes its
                 // place — the image is the first codestream's (M.9.2.2 sentence 5; before a later Contiguous Codestream box was shown,
                 // docs/FEHLERGEDAECHTNIS.md, No. 985)
@@ -1390,22 +1396,22 @@ internal sealed class JpxBoxes
                 case Jp2h:
                     foreach (var (inner, si, ei) in Children(d, s, e, this)) ReadHeaderBox(d, inner, si, ei, header, ref order);
                     break;
-                // the Reader Requirements box (M.11.1): tested against what the decoder can do and reported, the image still shown (decided
-                // on 23.11.2026; before it was passed over)
+                // the Reader Requirements box (ITU-T T.801, M.11.1): tested against what the decoder can do and reported, the image still shown
+                // (decided on 23.11.2026; before it was passed over)
                 case Rreq:
                     MissingFeatures = JpxRequirements.Missing(d, s, e);
                     Requirements = d[s..e];
                     break;
                 // the Codestream Header box of the first codestream: its boxes add to those of the JP2 Header box, or take their place
-                // (M.5.2.1); the JPX baseline only forbids the same box in both (M.9.2) — before, it was passed over and a palette in it was
-                // lost (docs/FEHLERGEDAECHTNIS.md, No. 968)
+                // (ITU-T T.801, M.5.2.1); the JPX baseline only forbids the same box in both (M.9.2) — before, it was passed over and a palette
+                // in it was lost (docs/FEHLERGEDAECHTNIS.md, No. 968)
                 case Jpch when firstCodestreamHeader:
                     firstCodestreamHeader = false;
                     foreach (var (child, cs, ce) in Children(d, s, e, this))
                         if (Resolve(d, d, child, cs, ce) is { } box) ReadHeaderBox(box.Data, box.Type, box.Start, box.End, header, ref order);
                     break;
                 // the first Compositing Layer Header box: its colour group replaces the colour specifications of the JP2 Header box, its channel
-                // definition the default, and an Opacity box takes the place of both channel definitions (M.11.7, M.9.2.2)
+                // definition the default, and an Opacity box takes the place of both channel definitions (ITU-T T.801, M.11.7, M.9.2.2)
                 case Jplh when firstLayer:
                     firstLayer = false;
                     foreach (var (child, cs, ce) in Children(d, s, e, this))
@@ -1416,7 +1422,7 @@ internal sealed class JpxBoxes
                         {
                             case Cgrp:
                                 // its Colour Specification boxes, each also given by a Cross-Reference box (M.5.2.2, M.11.4 — the conformance file
-                                // reboxing.jpx of T.803 has one; before it was passed over, docs/FEHLERGEDAECHTNIS.md, No. 975)
+                                // reboxing.jpx of ITU-T T.803 has one; before it was passed over, docs/FEHLERGEDAECHTNIS.md, No. 975)
                                 layer ??= [];
                                 foreach (var (member, sm, em) in Children(b, si, ei, this))
                                     if (Resolve(d, b, member, sm, em) is { Type: Colr } colr && ColourSpec(colr.Data, colr.Start, colr.End, order++) is { } spec)
@@ -1451,11 +1457,11 @@ internal sealed class JpxBoxes
 
     /// <summary>
     /// A box inside a header superbox as it counts: a Cross-Reference box stands for the box its fragments make up — Rtyp its type, the fragments
-    /// its contents (of a superbox: its boxes) — within the file only (M.9.2.6), never another Cross-Reference box (M.11.4; No. 949); null if
-    /// it cannot be resolved. The offsets of the fragments count from the start of the file (M.11.3), also for a Cross-Reference box inside a
+    /// its contents (of a superbox: its boxes) — within the file only (ITU-T T.801, M.9.2.6), never another Cross-Reference box (M.11.4; No. 949);
+    /// null if it cannot be resolved. The offsets of the fragments count from the start of the file (M.11.3), also for a Cross-Reference box inside a
     /// box that itself came from fragments (before they were read in the copied bytes of that box). All the boxes resolved in a file together
     /// are never larger than it: a crafted file with thousands of Cross-Reference boxes over the same large range made a copy of up to the
-    /// file size for each (probe of T.801, 23.11.2026, B15).
+    /// file size for each (probe of ITU-T T.801, 23.11.2026, B15).
     /// </summary>
     /// <param name="file">The whole file, where the fragments lie.</param>
     /// <param name="d">The data holding the box (the file, or the contents of a box resolved before).</param>
@@ -1485,7 +1491,7 @@ internal sealed class JpxBoxes
             case Cmap:
                 Mapping = [];
                 for (var i = s; i + 4 <= e; i += 4) Mapping.Add((d[i] << 8 | d[i + 1], d[i + 2], d[i + 3]));
-                // MTYP 2 to 255 is reserved (Table I.14): the channel is read from the component directly, as with 0, and reported
+                // MTYP 2 to 255 is reserved (ITU-T T.800, Table I.14): the channel is read from the component directly, as with 0, and reported (S-A A137)
                 if (Mapping.Any(m => m.Type > 1)) Damaged = true;
                 break;
             case Cdef:
@@ -1499,7 +1505,7 @@ internal sealed class JpxBoxes
     }
 
     /// <summary>
-    /// A Pixel Format box (ISO/IEC 15444-2, M.11.7.8): per channel how its bit patterns are read — integers, mantissas, exponents, fixed or
+    /// A Pixel Format box (ITU-T T.801, M.11.7.8): per channel how its bit patterns are read — integers, mantissas, exponents, fixed or
     /// floating point numbers (<see cref="JpxPixelFormat"/>); null if it names only integers, what the decoder does anyway. A reserved format
     /// is refused: its numbers would be shown with meaningless values (docs/FEHLERGEDAECHTNIS.md, No. 969).
     /// </summary>
@@ -1518,12 +1524,12 @@ internal sealed class JpxBoxes
     }
 
     /// <summary>
-    /// A Colour Specification box; null if it is too short to say anything. In a JP2 file (<see cref="_plainJp2"/>) T.800 Table I.9 reserves
-    /// every method but 1 and 2: such a box — the ICC profile of any kind (3), a vendor method (4), the parameterized one (5) of T.801 —
+    /// A Colour Specification box; null if it is too short to say anything. In a JP2 file (<see cref="_plainJp2"/>) ITU-T T.800 Table I.9 reserves
+    /// every method but 1 and 2: such a box — the ICC profile of any kind (3), a vendor method (4), the parameterized one (5) of ITU-T T.801 —
     /// is read as in a JPX file, as before, and the image counts as damaged (decided on 23.11.2026: read and report; before without a word,
-    /// docs/FEHLERGEDAECHTNIS.md, No. 1061). In a JPX file the methods 0 and 6 to 255 are reserved (T.801 Table M.22): such a box is passed
-    /// over as the table asks — never chosen, the image unchanged — and the image counts as damaged (decided on 23.11.2026: read and report;
-    /// before without a word, No. 1073).
+    /// docs/FEHLERGEDAECHTNIS.md, No. 1061; S-A A150). In a JPX file the methods 0 and 6 to 255 are reserved (ITU-T T.801 Table M.22): such a box
+    /// is passed over as the table asks — never chosen, the image unchanged — and the image counts as damaged (decided on 23.11.2026: read and
+    /// report; before without a word, No. 1073; S-A A153).
     /// </summary>
     private JpxColourSpec? ColourSpec(byte[] d, int s, int e, int order)
     {
@@ -1534,7 +1540,7 @@ internal sealed class JpxBoxes
         {
             1 when e - s >= 7 => new JpxColourSpec(1, precedence, approx, U32(d, s + 3), e - s > 7 ? d[(s + 7)..e] : null, null, order),
             2 or 3 when e - s > 3 => new JpxColourSpec(method, precedence, approx, 0, null, d[(s + 3)..e], order),
-            // Parameterized (ISO/IEC 15444-2, M.11.7.3.4): METHDAT kept as the parameters, read by JpxParameterized (shorter than 7 bytes:
+            // Parameterized (ITU-T T.801, M.11.7.3.4): METHDAT kept as the parameters, read by JpxParameterized (shorter than 7 bytes:
             // not understood, never chosen)
             5 => new JpxColourSpec(5, precedence, approx, 0, d[(s + 3)..e], null, order),
             _ => new JpxColourSpec(method, precedence, approx, 0, null, null, order),   // not understood: kept in order, never chosen
@@ -1542,8 +1548,8 @@ internal sealed class JpxBoxes
     }
 
     /// <summary>
-    /// A colour channel (type 0) whose association says it belongs to no colour (2^16 − 1, Table I.17: no colour;
-    /// type 0 is colour image data, Table I.16): it stays a colour channel, as before, and the image counts as damaged.
+    /// A colour channel (type 0) whose association says it belongs to no colour (2^16 − 1, ITU-T T.800, Table I.17: no colour;
+    /// type 0 is colour image data, Table I.16): it stays a colour channel, as before, and the image counts as damaged (S-A A138).
     /// </summary>
     private void ColourWithoutAssociation(List<(int Channel, int Type, int Association)>? definitions)
     {
@@ -1565,7 +1571,7 @@ internal sealed class JpxBoxes
     }
 
     /// <summary>
-    /// The fragments of a Fragment List box put together in their order: the codestream of a Fragment Table box (ISO/IEC 15444-2, M.11.3), the
+    /// The fragments of a Fragment List box put together in their order: the codestream of a Fragment Table box (ITU-T T.801, M.11.3), the
     /// contents of the box a Cross-Reference box stands for (M.11.4). Null if one lies in another file (data reference not 0: not followed,
     /// JPX baseline keeps them in the file, M.9.2.5, M.9.2.6), outside the file, or together larger than <paramref name="limit"/>.
     /// </summary>
@@ -1590,8 +1596,8 @@ internal sealed class JpxBoxes
                 var offset = (ulong)U32(d, p) << 32 | U32(d, p + 4);
                 var length = U32(d, p + 8);
                 var reference = d[p + 12] << 8 | d[p + 13];
-                // a fragment begins behind the signature box at the earliest (T.801, Table M.17: OFF at least 12) — before one could point into it
-                // (M2, T.801 M.11.3.1, 23.11.2026)
+                // a fragment begins behind the signature box at the earliest (ITU-T T.801, Table M.17: OFF at least 12) — before one could point into it
+                // (M2, ITU-T T.801 M.11.3.1, 23.11.2026)
                 if (reference != 0 || offset < 12 || offset > (ulong)file.Length || offset + length > (ulong)file.Length) return null;
                 parts[i] = ((int)offset, (int)length);
                 total += length;
@@ -1622,13 +1628,14 @@ internal sealed class JpxPalette
     private readonly int[][] _values;
     private readonly int[] _bits;
 
-    /// <summary>The entries with all their bits as integers (signed where Bi says so), for a column with a pixel format (M.11.7.8).</summary>
+    /// <summary>The entries with all their bits as integers (signed where Bi says so), for a column with a pixel format
+    /// (ITU-T T.801, M.11.7.8).</summary>
     private readonly long[][] _integers;
 
     /// <summary>The bit depth of each column as Bi gives it (up to 38).</summary>
     private readonly int[] _depth;
 
-    /// <summary>Whether each column is signed (Bi, Table I.13).</summary>
+    /// <summary>Whether each column is signed (Bi, ITU-T T.800, Table I.13).</summary>
     private readonly bool[] _signed;
 
     private JpxPalette(int[][] values, int[] bits, long[][] integers, int[] depth, bool[] signed)
@@ -1648,7 +1655,7 @@ internal sealed class JpxPalette
     /// <summary>The bit depth of a column (Bi, up to 38).</summary>
     public int Depth(int column) => _depth[column];
 
-    /// <summary>A column had a reserved depth of 39 to 128 bits (Table I.13): read with its top 38 bits.</summary>
+    /// <summary>A column had a reserved depth of 39 to 128 bits (ITU-T T.800, Table I.13): read with its top 38 bits.</summary>
     public bool Reserved { get; private init; }
 
     public static JpxPalette? Read(byte[] d, int s, int e)
@@ -1659,7 +1666,7 @@ internal sealed class JpxPalette
         if (entries == 0 || columns == 0 || e - s < 3 + columns) return null;
         var bits = new int[columns];
         var signed = new bool[columns];
-        // the bytes each entry of a column takes as stored: Bi + 1 bits rounded up, also for a reserved depth (Table I.13: 39 to 128 bits)
+        // the bytes each entry of a column takes as stored: Bi + 1 bits rounded up, also for a reserved depth (ITU-T T.800, Table I.13: 39 to 128 bits)
         var storedBytes = new int[columns];
         var reserved = false;
         for (var c = 0; c < columns; c++)
@@ -1668,7 +1675,7 @@ internal sealed class JpxPalette
             signed[c] = (d[s + 3 + c] & 0x80) != 0;
             storedBytes[c] = (bits[c] + 7) / 8;
             // a reserved depth: the column is read with its top 38 bits, a value as with a column of 38 bits — before the entry ran over the
-            // 64-bit register and the shifts by more than 63 bits wrapped round (docs/FEHLERGEDAECHTNIS.md, No. 1050)
+            // 64-bit register and the shifts by more than 63 bits wrapped round (docs/FEHLERGEDAECHTNIS.md, No. 1050; S-A A135)
             if (bits[c] > 38)
             {
                 bits[c] = 38;
@@ -1696,9 +1703,9 @@ internal sealed class JpxPalette
             values[c][i] = (int)(bits[c] > 16 ? v >> (bits[c] - 16) : v);
             integers[c][i] = signed[c] && (v >> (bits[c] - 1) & 1) != 0 ? v - (1L << bits[c]) : v;
         }
-        // an entry above the depth Bi gives (ISO/IEC 15444-1, I.5.3.4: Bi bits) — a faulty file: the column is read with the width its entries
-        // are stored in; in the file that showed it the /Indexed palette of the PDF holds the same bytes, so these are the colours meant (S-A
-        // A113). Before such a value was stretched as if it had Bi bits and ran over into wrong colours
+        // an entry above the depth Bi gives (ITU-T T.800, I.5.3.4: Bi bits) — a faulty file: the column is read with the width its entries
+        // are stored in; in the file that showed it the /Indexed palette of the PDF holds the same bytes, so these are the colours meant
+        // (S-A A113). Before such a value was stretched as if it had Bi bits and ran over into wrong colours
         for (var c = 0; c < columns; c++)
         {
             var stored = (bits[c] + 7) / 8 * 8;
@@ -1717,7 +1724,7 @@ internal sealed class JpxPalette
 
     /// <summary>
     /// The entries of a column as codes with their bit depth: the depth Bi (up to 38) with all stored bits; with a fixed or floating point
-    /// <paramref name="format"/> (M.11.7.8) each entry read as that number, as a level of 16 bits (a signed column: 2^15 + (2^15 − 1)·x,
+    /// <paramref name="format"/> (ITU-T T.801, M.11.7.8) each entry read as that number, as a level of 16 bits (a signed column: 2^15 + (2^15 − 1)·x,
     /// <see cref="JpxPixelFormat.SignedLevel"/>). For the Parameterized colour specification.
     /// </summary>
     public (long[] Codes, int Bits) Codes(int column, int format = 0)
@@ -1737,8 +1744,8 @@ internal sealed class JpxPalette
     }
 
     /// <summary>
-    /// The entries of a column read as the numbers of a fixed or floating point <paramref name="format"/> (M.11.7.8), as they are, beyond 0 … 1
-    /// too. For scRGB, whose numbers are linear light (<see cref="JpxParameterized.NumberCode"/>).
+    /// The entries of a column read as the numbers of a fixed or floating point <paramref name="format"/> (ITU-T T.801, M.11.7.8), as they are,
+    /// beyond 0 … 1 too. For scRGB, whose numbers are linear light (<see cref="JpxParameterized.NumberCode"/>).
     /// </summary>
     public double[] Numbers(int column, int format)
     {
@@ -1751,7 +1758,7 @@ internal sealed class JpxPalette
 
     /// <summary>
     /// Returns a column as a table index → 8 bits: stretched, or through <paramref name="map"/> (raw value, bits, 0). With a fixed or floating
-    /// point <paramref name="format"/> (M.11.7.8) each entry is read as that number first, as a level of 16 bits.
+    /// point <paramref name="format"/> (ITU-T T.801, M.11.7.8) each entry is read as that number first, as a level of 16 bits.
     /// </summary>
     public byte[] Table(int column, Func<int, int, int, byte>? map = null, int format = 0)
     {

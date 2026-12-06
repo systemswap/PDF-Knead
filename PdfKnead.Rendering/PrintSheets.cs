@@ -419,6 +419,28 @@ public sealed class PrintJobSheets : ISheetSource, IDisposable
         }
     }
 
+    /// <summary>
+    /// Saves the sheets <paramref name="sheets"/> as a file for the user, written by the main writer (<see cref="SheetPdf.Save"/>).
+    /// </summary>
+    /// <param name="sheets">Sheet indices in output order (−1 = blank page).</param>
+    /// <param name="path">The target path.</param>
+    /// <param name="cancel">Cancels writing; the target stays unchanged.</param>
+    /// <returns>The result of the writer.</returns>
+    /// <exception cref="OperationCanceledException">The pages are already being released, or writing was cancelled.</exception>
+    /// <exception cref="UnauthorizedAccessException">The target file is read-only.</exception>
+    public PdfSaveResult SavePdf(IReadOnlyList<int> sheets, string path, CancellationToken cancel)
+    {
+        if (!_pages.TryAcquire()) throw new OperationCanceledException();
+        try
+        {
+            return SheetPdf.Save(_pages.Pages, _sheets, sheets, path, cancel);
+        }
+        finally
+        {
+            _pages.Release();
+        }
+    }
+
     /// <summary>Writes the sheets as images in a PDF (permission "low resolution only" with CUPS): JPEG at <paramref name="dpi"/>, quality 90.</summary>
     /// <param name="sheets">Sheet indices in output order (−1 = blank page of the size of the preceding sheet).</param>
     /// <param name="dpi">Image resolution in dots per inch.</param>

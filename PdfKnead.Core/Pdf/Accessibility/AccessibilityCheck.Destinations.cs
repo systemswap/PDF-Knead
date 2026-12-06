@@ -43,7 +43,7 @@ public static partial class AccessibilityCheck
             var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
             var stack = new Stack<PdfDictionary>();
             if (Catalog.GetDictionary(PdfName.Get("Outlines"))?.Get(PdfName.Get("First")) is PdfDictionary outline) stack.Push(outline);
-            while (stack.Count > 0 && seen.Count < 100_000)
+            while (stack.Count > 0 && seen.Count < PdfLimits.MaxOutlineItems)
             {
                 var item = stack.Pop();
                 if (!seen.Add(item)) continue;
@@ -54,7 +54,7 @@ public static partial class AccessibilityCheck
             }
             foreach (var page in doc.Pages)
                 if (page.Dictionary.Get(PdfName.Get("Annots")) is PdfArray annots)
-                    for (var i = 0; i < annots.Count && i < 10_000; i++)
+                    for (var i = 0; i < annots.Count && i < PdfLimits.MaxPageAnnotations; i++)
                         if (annots.Get(i) is PdfDictionary annot)
                         {
                             Destination(annot.Get(DestKey), page.Index + 1);

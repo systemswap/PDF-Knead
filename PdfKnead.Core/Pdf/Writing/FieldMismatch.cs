@@ -69,7 +69,7 @@ internal static class FieldMismatch
     private static bool Differs(PageItem item, ForeignAnnotation foreign, FormField field)
     {
         var widget = foreign.Original;
-        if (((widget.GetInteger(F) ?? 0) & (2 | 32)) != 0) return false;   // hidden: „Was niemand sieht“ deals with it
+        if (AnnotationFlagSet.Of(widget).HiddenOnScreen()) return false;   // hidden: „Was niemand sieht“ deals with it
         switch (field.Kind)
         {
             case FormFieldKind.CheckBox or FormFieldKind.Radio:

@@ -147,8 +147,8 @@ public static class PdfMac
     public static byte[] Token(byte[] kek, byte[] macKey, byte[] dataDigest) => Token(kek, macKey, dataDigest, null);
 
     /// <inheritdoc cref="Token(byte[], byte[], byte[])"/>
-    /// <param name="signatureDigest">In a signed revision: SHA-256 of the signature value the token is attached to (6.6.3); null in an unsigned
-    /// one, where the field is absent (6.6.2).</param>
+    /// <param name="signatureDigest">In a signed revision: SHA-256 of the signature value the token is attached to (ISO/TS 32004, 6.6.3); null
+    /// in an unsigned one, where the field is absent (6.6.2).</param>
     internal static byte[] Token(byte[] kek, byte[] macKey, byte[] dataDigest, byte[]? signatureDigest)
     {
         var info = new AsnWriter(AsnEncodingRules.DER);
@@ -228,11 +228,12 @@ public static class PdfMac
 
     // ------------------------------------------------------------ writing into files
 
-    /// <summary>The key encryption key of a document that asks for a MAC: from its file key and its /KDFSalt (6.4).</summary>
+    /// <summary>The key encryption key of a document that asks for a MAC: from its file key and its /KDFSalt (ISO/TS 32004, 6.4).</summary>
     internal static byte[] KekOf(PdfDocument doc) =>
         doc.Security!.MacKek(doc.EncryptDictionary!.GetString(PdfName.Get("KDFSalt"))!.Bytes);
 
-    /// <summary>The placeholders of a standalone /AuthCode (Table 6): a fixed-width /ByteRange and the /MAC gap of exactly the token's length.</summary>
+    /// <summary>The placeholders of a standalone /AuthCode (ISO/TS 32004, Table 6): a fixed-width /ByteRange and the /MAC gap of exactly the
+    /// token's length.</summary>
     internal static PdfDictionary StandalonePlaceholder()
     {
         var authCode = new PdfDictionary();
@@ -242,7 +243,8 @@ public static class PdfMac
         return authCode;
     }
 
-    /// <summary>The /AuthCode of a signed revision (6.5.2, Table 6): /MACLocation /AttachedToSig and the signature dictionary, nothing else.</summary>
+    /// <summary>The /AuthCode of a signed revision (ISO/TS 32004, 6.5.2, Table 6): /MACLocation /AttachedToSig and the signature dictionary,
+    /// nothing else.</summary>
     /// <param name="signature">The signature dictionary the token is attached to.</param>
     internal static PdfDictionary AttachedAuthCode(PdfReference signature)
     {
@@ -253,8 +255,8 @@ public static class PdfMac
     }
 
     /// <summary>
-    /// Completes a standalone MAC in the last part of a file (6.5.1, 6.6.2): /ByteRange from 0 to the end of the file around the /MAC gap (padded
-    /// with spaces, the same width), the digest of those bytes, the token as hexadecimal digits exactly in the gap.
+    /// Completes a standalone MAC in the last part of a file (ISO/TS 32004, 6.5.1, 6.6.2): /ByteRange from 0 to the end of the file around the
+    /// /MAC gap (padded with spaces, the same width), the digest of those bytes, the token as hexadecimal digits exactly in the gap.
     /// </summary>
     /// <param name="tail">The last part of the file, holding the trailer with the placeholders; filled in place.</param>
     /// <param name="tailStart">Where <paramref name="tail"/> starts in the file.</param>
@@ -281,8 +283,8 @@ public static class PdfMac
     }
 
     /// <summary>
-    /// Attaches the token of a signed revision to the single signer of a CMS block (6.5.2, 6.6.3): the one value of the unsigned attribute
-    /// id-attr-pdfMacData; its dataDigest is the digest of the signature's byte range, its signatureDigest that of the signature value. The
+    /// Attaches the token of a signed revision to the single signer of a CMS block (ISO/TS 32004, 6.5.2, 6.6.3): the one value of the unsigned
+    /// attribute id-attr-pdfMacData; its dataDigest is the digest of the signature's byte range, its signatureDigest that of the signature value. The
     /// signature stays as it is — unsigned attributes lie outside what it signs.
     /// </summary>
     /// <param name="cms">The CMS block of a signature or a document time stamp (SignedData).</param>
@@ -301,9 +303,9 @@ public static class PdfMac
     // ------------------------------------------------------------ checking (ISO/TS 32004, Annex B)
 
     /// <summary>
-    /// Checks the MAC of the newest revision (Annex B): only /AuthCode of the newest trailer counts; standalone tokens are bound to the file
-    /// by /ByteRange (from 0 to the end, the gap exactly the hexadecimal /MAC value) and checked as CMS (RFC 5652, 9.3) with the key derived
-    /// from the file key. Where in doubt „not checkable“, never wrongly „violated“.
+    /// Checks the MAC of the newest revision (ISO/TS 32004, Annex B): only /AuthCode of the newest trailer counts; standalone tokens are bound
+    /// to the file by /ByteRange (from 0 to the end, the gap exactly the hexadecimal /MAC value) and checked as CMS (RFC 5652, 9.3) with the key
+    /// derived from the file key. Where in doubt „not checkable“, never wrongly „violated“ (S-C C07).
     /// </summary>
     public static MacCheck Verify(PdfDocument doc)
     {
@@ -314,6 +316,8 @@ public static class PdfMac
             return doc.Trailer.HasValue(AuthCodeKey) || required
                 ? new MacCheck(MacState.NotCheckable, Tr.T("Die Querverweise der Datei mussten repariert werden; die neueste Fassung ist nicht sicher bestimmt."), empty)
                 : new MacCheck(MacState.None);
+        // S-A A169: /AuthCode, its entries and /KDFSalt are read through indirect references as well, though ISO/TS 32004 has them direct —
+        // the meaning is the same, and the check of the MAC covers their content
         if (newest.GetDictionary(AuthCodeKey) is not { } authCode)
             return required ? new MacCheck(MacState.MissingButRequired, null, empty) : new MacCheck(MacState.None);
         // only the attachments encrypted and not unlocked: without the file key the MAC key cannot be unwrapped — not checkable, not
@@ -333,7 +337,8 @@ public static class PdfMac
 
     private static readonly PdfName AuthCodeKey = PdfName.Get("AuthCode");
 
-    /// <summary>Where the token stands (B.2.1): in /AuthCode itself or attached to a signature; an unknown place is not checkable.</summary>
+    /// <summary>Where the token stands (ISO/TS 32004, B.2.1): in /AuthCode itself or attached to a signature; an unknown place is not
+    /// checkable.</summary>
     private static MacCheck Bound(PdfDocument doc, StandardSecurityHandler security, PdfDictionary encrypt, PdfDictionary authCode)
     {
         var location = authCode.GetName(PdfName.Get("MACLocation"))?.Value;
@@ -348,12 +353,12 @@ public static class PdfMac
 
     private static MacCheck Standalone(PdfDocument doc, StandardSecurityHandler security, PdfDictionary encrypt, PdfDictionary authCode)
     {
-        // /SigObjRef belongs to a token attached to a signature (Table 6)
+        // /SigObjRef belongs to a token attached to a signature (ISO/TS 32004, Table 6)
         if (authCode.HasValue(PdfName.Get("SigObjRef")))
             return new MacCheck(MacState.Invalid, Tr.T("Ein eigenständiger MAC nennt keine Signatur (/SigObjRef)."));
 
-        // the byte range: [0 L1 S L2], to the end of the file, the gap exactly „<“ hexadecimal digits „>“ (5.2.3, Table 6)
-        // four integers (Table 6) — a real was truncated and taken (docs/FEHLERGEDAECHTNIS.md, No. 1109)
+        // the byte range: [0 L1 S L2], to the end of the file, the gap exactly „<“ hexadecimal digits „>“ (ISO/TS 32004, 5.2.3,
+        // Table 6) four integers (Table 6) — a real was truncated and taken (docs/FEHLERGEDAECHTNIS.md, No. 1109)
         if (authCode.GetArray(PdfName.Get("ByteRange")) is not { Count: 4 } range
             || Enumerable.Range(0, 4).Any(i => range.Get(i) is not PdfInteger)
             || range.GetNumber(0) is not 0.0 || range.GetNumber(1) is not { } l1 || range.GetNumber(2) is not { } s || range.GetNumber(3) is not { } l2
@@ -367,8 +372,8 @@ public static class PdfMac
             || gap.AsSpan(1, gap.Length - 2).ContainsAnyExcept("0123456789abcdefABCDEF"u8))
             return new MacCheck(MacState.Invalid, Tr.T("Der MAC-Wert steht nicht genau in der ausgesparten Lücke."));
         var token = Convert.FromHexString(System.Text.Encoding.ASCII.GetString(gap, 1, gap.Length - 2));
-        // the gap is the value of /MAC (5.2, Table 6: required with Standalone, the token stands between L1 and S) — a /AuthCode without
-        // /MAC, or one whose /MAC is not what the gap holds, was taken (docs/FEHLERGEDAECHTNIS.md, No. 1110)
+        // the gap is the value of /MAC (ISO/TS 32004, 5.2, Table 6: required with Standalone, the token stands between L1 and S) — a
+        // /AuthCode without /MAC, or one whose /MAC is not what the gap holds, was taken (docs/FEHLERGEDAECHTNIS.md, No. 1110)
         if (authCode.GetString(PdfName.Get("MAC"))?.Bytes is not { } macValue)
             return new MacCheck(MacState.Invalid, Tr.T("Im Integritätsschutz fehlt der MAC-Wert (/MAC)."));
         if (!macValue.AsSpan().SequenceEqual(token))
@@ -388,10 +393,11 @@ public static class PdfMac
     }
 
     /// <summary>
-    /// A token attached to a signature (6.5.2, B.2.3): /AuthCode names the signature dictionary by an indirect reference (/SigObjRef) and has
-    /// neither /ByteRange nor /MAC; the signature's /ByteRange covers the whole file but the value of its /Contents; its CMS block has one signer
-    /// whose unsigned attributes carry the token as the one value of id-attr-pdfMacData; the token's dataDigest is the digest of that byte range
-    /// and its signatureDigest the digest of the signature value (6.6.3). The signature itself is checked elsewhere; the MAC stands on its own.
+    /// A token attached to a signature (ISO/TS 32004, 6.5.2, B.2.3): /AuthCode names the signature dictionary by an indirect reference
+    /// (/SigObjRef) and has neither /ByteRange nor /MAC; the signature's /ByteRange covers the whole file but the value of its /Contents; its CMS
+    /// block has one signer whose unsigned attributes carry the token as the one value of id-attr-pdfMacData; the token's dataDigest is the
+    /// digest of that byte range and its signatureDigest the digest of the signature value (6.6.3). The signature itself is checked elsewhere;
+    /// the MAC stands on its own.
     /// </summary>
     private static MacCheck Attached(PdfDocument doc, StandardSecurityHandler security, PdfDictionary encrypt, PdfDictionary authCode)
     {
@@ -407,7 +413,7 @@ public static class PdfMac
         long start = (long)l1, gapEnd = (long)s, tail = (long)l2;
         if (gapEnd + tail != doc.FileSize)
             return new MacCheck(MacState.Invalid, Tr.T("Der Integritätsschutz deckt nicht die ganze Datei ab — sie wurde danach verändert, oder ein anderes Programm hat ihn beim Anhängen nicht erneuert."));
-        // the gap is the value of /Contents, nothing else (B.2.3.2)
+        // the gap is the value of /Contents, nothing else (ISO/TS 32004, B.2.3.2)
         var gap = doc.FileBytes(start, Math.Min(gapEnd - start, 1 << 22)).ToArray();
         if (gap.Length != gapEnd - start || gap.Length < 4 || gap[0] != '<' || gap[^1] != '>'
             || gap.AsSpan(1, gap.Length - 2).ContainsAnyExcept("0123456789abcdefABCDEF"u8))
@@ -431,8 +437,8 @@ public static class PdfMac
     }
 
     /// <summary>
-    /// The token among the unsigned attributes of the one signer of a signature's CMS block, and the signature value (6.5.2: the attribute
-    /// id-attr-pdfMacData with exactly one value); read as BER, which a signature block may use.
+    /// The token among the unsigned attributes of the one signer of a signature's CMS block, and the signature value (ISO/TS 32004, 6.5.2:
+    /// the attribute id-attr-pdfMacData with exactly one value); read as BER, which a signature block may use.
     /// </summary>
     private static (byte[]? Token, byte[] SignatureValue, MacCheck? Problem) AttachedToken(byte[] block)
     {
@@ -479,8 +485,8 @@ public static class PdfMac
     }
 
     /// <summary>
-    /// What every token is checked for (B.3; RFC 5652, 9.3): its key unwrapped with the key derived from the file key and /KDFSalt, the MAC over
-    /// the authenticated attributes, the message digest of the content; null if they hold.
+    /// What every token is checked for (ISO/TS 32004, B.3; RFC 5652, 9.3): its key unwrapped with the key derived from the file key and
+    /// /KDFSalt, the MAC over the authenticated attributes, the message digest of the content; null if they hold.
     /// </summary>
     private static MacCheck? CmsCheck(Token_ parsed, StandardSecurityHandler security, PdfDictionary encrypt)
     {
@@ -539,7 +545,7 @@ public static class PdfMac
         var recipients = data.ReadSetOf();
         if (!recipients.PeekTag().HasSameClassAndValue(new Asn1Tag(TagClass.ContextSpecific, 3))) return Failed(MacState.NotCheckable, invalid);
         var pwri = recipients.ReadSequence(new Asn1Tag(TagClass.ContextSpecific, 3));
-        if (recipients.HasData) return Failed(MacState.Invalid, invalid);   // exactly one recipient (6.3.3)
+        if (recipients.HasData) return Failed(MacState.Invalid, invalid);   // exactly one recipient (ISO/TS 32004, 6.3.3)
         pwri.ReadInteger();
         if (!pwri.PeekTag().HasSameClassAndValue(new Asn1Tag(TagClass.ContextSpecific, 0))) return Failed(MacState.NotCheckable, invalid);
         var kdf = pwri.ReadSequence(new Asn1Tag(TagClass.ContextSpecific, 0));
@@ -569,13 +575,13 @@ public static class PdfMac
                 return Failed(MacState.Invalid, Tr.T("Im MAC an der Signatur fehlt die Prüfsumme der Signatur (signatureDigest)."));
             signatureDigest = info.ReadOctetString(new Asn1Tag(TagClass.ContextSpecific, 0));
         }
-        if (info.HasData) return Failed(MacState.Invalid, invalid);   // a signature digest has no place in a standalone token (6.6.2)
+        if (info.HasData) return Failed(MacState.Invalid, invalid);   // a signature digest has no place in a standalone token (ISO/TS 32004, 6.6.2)
         if (!data.PeekTag().HasSameClassAndValue(new Asn1Tag(TagClass.ContextSpecific, 2))) return Failed(MacState.Invalid, invalid);
         var authAttrs = data.ReadEncodedValue();
         var mac = data.ReadOctetString();
-        if (data.HasData) return Failed(MacState.Invalid, invalid);   // no unauthenticated attributes (6.3.7)
+        if (data.HasData) return Failed(MacState.Invalid, invalid);   // no unauthenticated attributes (ISO/TS 32004, 6.3.7)
 
-        // exactly one content type (the PdfMacIntegrityInfo) and one message digest; an algorithm protection must match (6.3.6)
+        // exactly one content type (the PdfMacIntegrityInfo) and one message digest; an algorithm protection must match (ISO/TS 32004, 6.3.6)
         byte[]? messageDigest = null;
         int contentTypes = 0, digests = 0, protections = 0;
         var set = new AsnReader(authAttrs, AsnEncodingRules.DER).ReadSetOf(new Asn1Tag(TagClass.ContextSpecific, 2));

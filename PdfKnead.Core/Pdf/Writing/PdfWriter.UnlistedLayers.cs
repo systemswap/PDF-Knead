@@ -40,7 +40,7 @@ public static partial class PdfWriter
                     {
                         if (groups.Get(i) is not PdfDictionary group) continue;
                         listed.Add(group);
-                        // listed without /Type: not a layer that counts (8.11.2.1); one with another /Type (a membership) stays as it is
+                        // listed without /Type: not a layer that counts (ISO 32000-2, 8.11.2.1); one with another /Type (a membership) stays as it is
                         if (groups[i] is PdfReference reference && group.GetRaw(PdfName.Type) is null) candidates.TryAdd(reference.Id.Number, group);
                     }
                 var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
@@ -50,11 +50,11 @@ public static partial class PdfWriter
                     if (!seen.Add(ocmd)) return;
                     if (ocmd.GetRaw(Ocgs) is PdfReference single) inMemberships.Add(single.Id.Number);
                     else if (ocmd.Get(Ocgs) is PdfArray members)
-                        for (var i = 0; i < members.Count && i < 10_000; i++)
+                        for (var i = 0; i < members.Count && i < PdfLimits.MaxMembershipLayers; i++)
                             if (members[i] is PdfReference member) inMemberships.Add(member.Id.Number);
                     void Walk(PdfObject? raw, int depth)
                     {
-                        if (depth > 32 || --budget < 0) return;
+                        if (depth > PdfLimits.MaxVisibilityExpressionDepth || --budget < 0) return;
                         if (raw is PdfReference operand && source.Doc.Resolve(operand.Id) is PdfDictionary) inMemberships.Add(operand.Id.Number);
                         else if ((raw is PdfReference r ? source.Doc.Resolve(r.Id) : raw) is PdfArray expression)
                             for (var i = 1; i < expression.Count; i++) Walk(expression[i], depth + 1);
@@ -87,7 +87,7 @@ public static partial class PdfWriter
                         InProperties(x.Dictionary.GetDictionary(PdfName.Resources));
                     }
                     if (page.Dictionary.Get(Annots) is PdfArray annots)
-                        for (var i = 0; i < annots.Count && i < 10_000; i++)
+                        for (var i = 0; i < annots.Count && i < PdfLimits.MaxPageAnnotations; i++)
                             if (annots.Get(i) is PdfDictionary annot) Marked(annot.GetRaw(PdfName.Get("OC")), property: false);
                 }
                 var entered = new List<int>();
@@ -147,7 +147,7 @@ public static partial class PdfWriter
             if (sourceConfig.GetArray(PdfName.Get("AS")) is { } usages)
             {
                 var applications = new PdfArray();
-                for (var i = 0; i < usages.Count && i < 1000; i++)
+                for (var i = 0; i < usages.Count && i < PdfLimits.MaxUsageApplications; i++)
                 {
                     if (usages.Get(i) is not PdfDictionary usage)
                     {

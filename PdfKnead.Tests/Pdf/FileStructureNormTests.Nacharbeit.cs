@@ -1,4 +1,5 @@
 using System.Text;
+using PdfKnead.Core.Pdf;
 using PdfKnead.Core.Pdf.Document;
 using PdfKnead.Core.Pdf.Writing;
 
@@ -20,8 +21,8 @@ public sealed partial class FileStructureNormTests
     [InlineData("10.0", "9.9", 1)]
     public void Versions_TwoIntegers_ComparedAsSuch(string a, string b, int sign)
     {
-        Assert.Equal(sign, Math.Sign(PdfWriter.CompareVersions(a, b)));
-        Assert.Equal(-sign, Math.Sign(PdfWriter.CompareVersions(b, a)));
+        Assert.Equal(sign, Math.Sign(new PdfVersion(a).CompareTo(b)));
+        Assert.Equal(-sign, Math.Sign(new PdfVersion(b).CompareTo(a)));
     }
 
     /// <summary>I.2: the newest of several versions, and which are newer than 2.0 — by major and minor.</summary>

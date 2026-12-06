@@ -486,7 +486,7 @@ internal static class ImageBlanker
     /// JPEG 2000 through the own decoder at full size (up to <see cref="PdfImageDecoder.MaxPixels"/>; larger ones a resolution level smaller, as
     /// the display draws them): its channels with 8 bits each, in the image's colour space if it has one that fits them, otherwise in the
     /// one the codestream gives (ICC profile; grey, RGB or CMYK by the number of channels) — written into the new image. With /SMaskInData its
-    /// opacity becomes the soft mask. Before, JPEG 2000 went through the display: converted to RGB and reduced above 16 megapixels.
+    /// opacity becomes the soft mask. Before, JPEG 2000 went through the display: converted to RGB and reduced above 16 megapixels (S-B B19).
     /// </summary>
     private static Source? Jpx(PdfDocument doc, PdfStream stream, byte[] data, int n) =>
         DecodeJpx(stream, data, n) is not { } d ? null
@@ -509,7 +509,8 @@ internal static class ImageBlanker
         try
         {
             // a /ColorSpace of the image that fits the channels determines them (ISO 32000-2, 7.4.9), as when drawing
-            // /SMaskInData for data without a channel definition, channels no colour fits: as when drawing (docs/FEHLERGEDAECHTNIS.md, No. 996)
+            // /SMaskInData for data without a channel definition, channels no colour fits: as when drawing (docs/FEHLERGEDAECHTNIS.md, No. 996;
+            // S-A A114, S-A A115)
             int? declared = spaceObj is PdfNull ? null : n;
             jpx = JpxDecoder.Decode(data, PdfImageDecoder.MaxPixels, applyPalette: !indexed, channels => spaceObj is PdfNull || n != channels,
                 indexed ? PdfFunction.Numbers(dict.Get(PdfName.Get("Decode")) as PdfArray) : null, PdfImageDecoder.SMaskInData(dict), declared).Fitted(declared);

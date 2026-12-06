@@ -25,7 +25,7 @@ internal static class ImageEditCheck
     /// <summary>At most this many groups of a page are moved (spread over the page's objects).</summary>
     private const int MaxGroups = 60;
 
-    /// <summary>Allowance for positions in points (bounds from the interpreter, rounding of the written matrices).</summary>
+    /// <summary>Allowance for positions in points (bounds from the interpreter, rounding of the written matrices; S-C C02).</summary>
     private const double Tolerance = 0.05;
 
     public static int Run(List<string> files, Dictionary<string, string> passwords, int maxPages, string? keep)

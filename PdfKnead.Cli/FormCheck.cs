@@ -295,7 +295,7 @@ internal static class FormCheck
     private static IEnumerable<FormField> Widgets(PageItem item, FormField field) =>
         item.Elements.Select(e => e is ForeignAnnotation f && FormField.Of(f) is { } ff && ReferenceEquals(ff.Field, field.Field) && f.Value is not null &&
                                   ff.Kind is FormFieldKind.Text or FormFieldKind.ComboBox or FormFieldKind.ListBox && !ff.Password &&
-                                  (f.Original.GetInteger(Core.Pdf.Objects.PdfName.Get("F")) ?? 0) is var flags && (flags & (2 | 32)) == 0 ? ff : null)
+                                  !Core.Pdf.Document.AnnotationFlagSet.Of(f.Original).HiddenOnScreen() ? ff : null)
             .OfType<FormField>();
 
     private static string Short(string s) => s.Length <= 30 ? s.Replace("\n", "⏎") : s[..30].Replace("\n", "⏎") + "…";

@@ -1,7 +1,7 @@
 [Deutsch](README.md) | **English**
 
 <p align="center">
-  <img src="docs/bilder/readme/banner.png" width="100%" alt="PDF-Knead for Linux and Windows">
+  <img src="docs/bilder/readme/banner.en.png" width="100%" alt="PDF-Knead for Linux and Windows">
 </p>
 
 <p align="center">
@@ -60,7 +60,7 @@ As with a sculpture, the result takes shape through continuous refinement, testi
 PDF-Knead is built on open standards, with its own core for reading, rendering and writing PDFs. Adopted methods and their licences are documented.
 
 <p align="center">
-  <img src="docs/bilder/readme/hauptfenster.png" width="860" alt="PDF-Knead main window">
+  <img src="docs/bilder/readme/hauptfenster.en.png" width="860" alt="PDF-Knead main window">
 </p>
 
 ---
@@ -70,7 +70,7 @@ PDF-Knead is built on open standards, with its own core for reading, rendering a
 At home, in procurement, in design and engineering offices, or in public administration. Discover the tools that fit your daily work.
 
 <p align="center">
-  <img src="docs/bilder/readme/karten.png" width="100%" alt="Feature overview">
+  <img src="docs/bilder/readme/karten.en.png" width="100%" alt="Feature overview">
 </p>
 
 ### 15 pages of possibilities.
@@ -86,12 +86,12 @@ The [sample file](docs/beispiel/pdf-knead-beispiel.pdf) contains real form field
 Confidential content should be removed from the file, not hidden behind a black rectangle. PDF-Knead also takes hidden text, image data and other occurrences into account.
 
 <p align="center">
-  <img src="docs/bilder/readme/schwaerzen.png" width="860" alt="Redaction that actually removes content">
+  <img src="docs/bilder/readme/schwaerzen.en.png" width="860" alt="Redaction that actually removes content">
 </p>
 
 <p align="center">
-  <img src="docs/bilder/readme/schwaerzen-optionen.png" width="370" alt="Redaction options">
-  <img src="docs/bilder/readme/schwaerzen-ergebnis.png" width="300" alt="Redacted invoice">
+  <img src="docs/bilder/readme/schwaerzen-optionen.en.png" width="370" alt="Redaction options">
+  <img src="docs/bilder/readme/schwaerzen-ergebnis.en.png" width="300" alt="Redacted invoice">
 </p>
 
 <details>
@@ -106,7 +106,7 @@ Redaction also takes comments, form values, metadata and invisible text layers i
 Documents should remain readable decades from now. PDF-Knead supports all eleven PDF/A variants and indicates which requirements remain unmet during conversion.
 
 <p align="center">
-  <img src="docs/bilder/readme/pdfa.png" width="640" alt="Archiving for the future">
+  <img src="docs/bilder/readme/pdfa.en.png" width="640" alt="Archiving for the future">
 </p>
 
 <details>
@@ -121,8 +121,8 @@ PDF/A-1 through PDF/A-4 under ISO 19005; tagged variants with language informati
 From personal certificates to signature cards, PDF-Knead supports digital signatures and checks existing signatures when opening a document.
 
 <p align="center">
-  <img src="docs/bilder/readme/unterschrift.png" width="470" alt="Digital signatures">
-  <img src="docs/bilder/readme/zertifikat.png" width="390" alt="Certificate management">
+  <img src="docs/bilder/readme/unterschrift.en.png" width="470" alt="Digital signatures">
+  <img src="docs/bilder/readme/zertifikat.en.png" width="390" alt="Certificate management">
 </p>
 
 <details>
@@ -139,7 +139,7 @@ Information on known attacks against PDF signatures: [pdf-insecurity.org](https:
 Payee, IBAN, amounts and due date at a glance. PDF-Knead reads XRechnung and ZUGFeRD and flags potential issues.
 
 <p align="center">
-  <img src="docs/bilder/readme/erechnung.png" width="860" alt="Understanding electronic invoices">
+  <img src="docs/bilder/readme/erechnung.en.png" width="860" alt="Understanding electronic invoices">
 </p>
 
 <details>
@@ -154,19 +154,19 @@ Supported formats include XRechnung 3.0.2, ZUGFeRD 2.5.2 and Factur-X 1.09.2. In
 The included FunktionManager allows IT administrators to centrally enable or disable individual features through `berechtigungen.json`. The file requires no server. Opening, viewing and searching remain available. A damaged permissions file disables restrictable features.
 
 <p align="center">
-  <img src="docs/bilder/readme/berechtigungen-verwalten.png" width="49%" align="top" alt="Manage permissions">
-  <img src="docs/bilder/readme/berechtigungen.png" width="49%" align="top" alt="Permissions">
+  <img src="docs/bilder/readme/berechtigungen-verwalten.en.png" width="49%" align="top" alt="Manage permissions">
+  <img src="docs/bilder/readme/berechtigungen.en.png" width="49%" align="top" alt="Permissions">
 </p>
 
 <details>
 <summary><a name="aufklappen-13"><img src="docs/bilder/readme/aufklappen.png" width="20" height="20" alt="expand"></a>&nbsp; <b>Details: Administrative permissions</b></summary>
 
 <p align="center">
-  <img src="docs/bilder/readme/menueband-start.png" width="100%" alt="Home ribbon">
+  <img src="docs/bilder/readme/menueband-start.en.png" width="100%" alt="Home ribbon">
 </p>
 
 <p align="center">
-  <img src="docs/bilder/readme/menueband-sicher.png" width="100%" alt="Security ribbon">
+  <img src="docs/bilder/readme/menueband-sicher.en.png" width="100%" alt="Security ribbon">
 </p>
 
 </details>
@@ -176,7 +176,7 @@ The included FunktionManager allows IT administrators to centrally enable or dis
 Measure lengths, areas, angles and radii directly on a construction drawing. Use an existing scale or calibrate the drawing yourself.
 
 <p align="center">
-  <img src="docs/bilder/readme/messen.png" width="860" alt="Precision measurement">
+  <img src="docs/bilder/readme/messen.en.png" width="860" alt="Precision measurement">
 </p>
 
 <details>
@@ -191,7 +191,7 @@ Snap points, polylines, circular arcs and standards-compliant dimensioning store
 From paper to searchable documents: scan, straighten, crop and recognise text locally.
 
 <p align="center">
-  <img src="docs/bilder/readme/scannen.png" width="860" alt="Scan and enhance">
+  <img src="docs/bilder/readme/scannen.en.png" width="860" alt="Scan and enhance">
 </p>
 
 <details>
@@ -206,8 +206,8 @@ SANE on Linux, WIA on Windows; scan profiles, book page dewarping and before-and
 Turn a static application form into a fillable one. PDF-Knead suggests fields while you remain in control.
 
 <p align="center">
-  <img src="docs/bilder/readme/felder-erkennen.png" width="660" alt="Fillable forms">
-  <img src="docs/bilder/readme/feld-eigenschaften.png" width="210" alt="Field properties">
+  <img src="docs/bilder/readme/felder-erkennen.en.png" width="660" alt="Fillable forms">
+  <img src="docs/bilder/readme/feld-eigenschaften.en.png" width="210" alt="Field properties">
 </p>
 
 <details>
@@ -222,7 +222,7 @@ Edit field types, tab order and form calculations. Local AI can assist with fiel
 Merge, split, reorder or rotate PDFs. Visual previews help you keep track of every page.
 
 <p align="center">
-  <img src="docs/bilder/readme/zusammenfuehren.png" width="860" alt="Organise your pages">
+  <img src="docs/bilder/readme/zusammenfuehren.en.png" width="860" alt="Organise your pages">
 </p>
 
 <details>
@@ -231,7 +231,7 @@ Merge, split, reorder or rotate PDFs. Visual previews help you keep track of eve
 Rearrange pages by dragging or split documents by bookmarks. Merging leaves source files unchanged; permissions and signatures may no longer be valid in the resulting file.
 
 <p align="center">
-  <img src="docs/bilder/readme/teilen.png" width="860" alt="Split PDF">
+  <img src="docs/bilder/readme/teilen.en.png" width="860" alt="Split PDF">
 </p>
 
 </details>
@@ -241,7 +241,7 @@ Rearrange pages by dragging or split documents by bookmarks. Merging leaves sour
 Compress images and scans according to their content. Preview the changes before saving.
 
 <p align="center">
-  <img src="docs/bilder/readme/komprimieren.png" width="860" alt="Smaller files, clear content">
+  <img src="docs/bilder/readme/komprimieren.en.png" width="860" alt="Smaller files, clear content">
 </p>
 
 <details>
@@ -256,7 +256,7 @@ JPEG, Flate, JBIG2 without pattern matching and MRC for colour scans. File size 
 Protect files with an opening password and specify permitted editing operations.
 
 <p align="center">
-  <img src="docs/bilder/readme/rechte.png" width="460" alt="Passwords and document permissions">
+  <img src="docs/bilder/readme/rechte.en.png" width="460" alt="Passwords and document permissions">
 </p>
 
 <details>
@@ -271,7 +271,7 @@ AES-256 and individual permissions. Without an opening password, PDF permissions
 Read, insert and edit codes directly in PDFs, for example on invoices and bank transfers.
 
 <p align="center">
-  <img src="docs/bilder/readme/qr-code.png" width="640" alt="QR codes and barcodes">
+  <img src="docs/bilder/readme/qr-code.en.png" width="640" alt="QR codes and barcodes">
 </p>
 
 <details>
@@ -286,7 +286,7 @@ QR, Data Matrix, Code 128, EAN, UPC, Code 39 and ITF. Links are opened only afte
 Prepare booklets, posters and multiple pages per sheet. Overprint preview helps you check printing colours.
 
 <p align="center">
-  <img src="docs/bilder/readme/broschuere.png" width="860" alt="Printing and prepress">
+  <img src="docs/bilder/readme/broschuere.en.png" width="860" alt="Printing and prepress">
 </p>
 
 <details>
@@ -295,7 +295,7 @@ Prepare booklets, posters and multiple pages per sheet. Overprint preview helps 
 Book preview, binding options, transparency groups, masks and blend modes.
 
 <p align="center">
-  <img src="docs/bilder/readme/ueberdrucken.png" width="560" alt="Overprint preview">
+  <img src="docs/bilder/readme/ueberdrucken.en.png" width="560" alt="Overprint preview">
 </p>
 
 </details>
@@ -422,6 +422,10 @@ The greatest need for financial support is the ongoing cost of the AI tools I us
 
 A one-time or recurring contribution helps me continue developing PDF-Knead and keep it independent. Businesses can request an invoice.
 
+<p align="center">
+  <a href="https://ko-fi.com/systemswap"><img src="https://img.shields.io/badge/Support_on_Ko--fi-17688c?style=for-the-badge" alt="Support on Ko-fi"></a>
+</p>
+
 The AI in the finished application is separate from these development costs: text recognition and field detection run locally on your computer, without an AI subscription.
 
 ### Sponsor a technical standard
@@ -455,6 +459,19 @@ Access to paid standards also helps verify the implementation against the origin
 <ul>
   <li><a href="https://www.iso.org/standard/63033.html">ISO 18619:2015</a></li>
 </ul>
+<p><strong>Colour measurement</strong></p>
+<ul>
+  <li><a href="https://www.iso.org/standard/74164.html">ISO/CIE 11664-1:2019 – Standard colorimetric observers</a></li>
+  <li><a href="https://www.iso.org/standard/65430.html">ISO 13655:2017 – Spectral measurement</a></li>
+  <li><a href="https://www.iso.org/standard/83759.html">ISO 3664:2025 – Viewing conditions</a></li>
+</ul>
+<p><strong>Character sets, language and country codes</strong></p>
+<ul>
+  <li><a href="https://www.iso.org/standard/4777.html">ISO/IEC 646:1991 – 7-bit character set</a></li>
+  <li><a href="https://www.iso.org/standard/74575.html">ISO 639:2023 – Language codes</a></li>
+  <li><a href="https://www.iso.org/standard/72482.html">ISO 3166-1:2020 – Country codes</a></li>
+  <li><a href="https://www.iso.org/standard/72483.html">ISO 3166-2:2020 – Country subdivision codes</a></li>
+</ul>
 <p><strong>Barcodes</strong></p>
 <ul>
   <li><a href="https://www.iso.org/standard/83389.html">ISO/IEC 18004:2024 – QR code</a></li>
@@ -471,7 +488,7 @@ Access to paid standards also helps verify the implementation against the origin
 
 **Contact for contributions, invoices and standards sponsorship:** [pdf-knead@tuta.io](mailto:pdf-knead@tuta.io)
 
-<sub>A direct contribution option is planned. In the meantime, please feel free to get in touch by email.</sub>
+<sub>Contribute directly: <a href="https://ko-fi.com/systemswap">ko-fi.com/systemswap</a>. For invoices and standards sponsorship, please feel free to get in touch by email.</sub>
 
 ---
 

@@ -16,7 +16,7 @@ public static class QrEncoder
     /// <param name="level">Error correction level.</param>
     /// <param name="minimumVersion">Smallest version to use (1 … 40).</param>
     /// <param name="mask">Data mask 0 … 7, or −1 for the best one.</param>
-    /// <param name="gs1">GS1 data (FNC1 in the first position, 7.4.8.2); group separators (U+001D) end variable-length fields.</param>
+    /// <param name="gs1">GS1 data (FNC1 in the first position, ISO/IEC 18004:2015, 7.4.8.2); group separators (U+001D) end variable-length fields.</param>
     /// <returns>The modules, without quiet zone.</returns>
     /// <exception cref="ArgumentException">The text does not fit into version 40 at this level.</exception>
     public static BitMatrix Encode(string text, QrErrorCorrection level = QrErrorCorrection.M, int minimumVersion = 1, int mask = -1, bool gs1 = false)
@@ -60,7 +60,7 @@ public static class QrEncoder
     private static (List<bool> Bits, QrVersion Version) Data(string text, QrErrorCorrection level, int minimumVersion, bool gs1)
     {
         var mode = text.All(char.IsAsciiDigit) ? Mode.Numeric : text.All(c => Alphanumeric.Contains(c)) && !gs1 ? Mode.Alphanumeric : Mode.Byte;
-        // GS1 in byte mode: group separators stay as 0x1D (7.4.8.2)
+        // GS1 in byte mode: group separators stay as 0x1D (ISO/IEC 18004:2015, 7.4.8.2)
         var bytes = Encoding.UTF8.GetBytes(text);
         var eci = mode == Mode.Byte && bytes.Any(b => b >= 0x80);
         for (var v = Math.Clamp(minimumVersion, 1, 40); v <= 40; v++)
@@ -102,7 +102,7 @@ public static class QrEncoder
             }
             var capacity = version.DataCodewords(level) * 8;
             if (bits.Count > capacity) continue;
-            // terminator, byte boundary, pad codewords 11101100 00010001 (7.4.10)
+            // terminator, byte boundary, pad codewords 11101100 00010001 (ISO/IEC 18004:2015, 7.4.10)
             for (var i = 0; i < 4 && bits.Count < capacity; i++) bits.Add(false);
             while (bits.Count % 8 != 0) bits.Add(false);
             for (var pad = 0; bits.Count < capacity; pad++) Put(pad % 2 == 0 ? 0xEC : 0x11, 8);
@@ -111,7 +111,7 @@ public static class QrEncoder
         throw new ArgumentException(Tr.T("Der Inhalt passt in keinen QR-Code dieser Stufe."));
     }
 
-    /// <summary>Data split into blocks, check codewords per block, both interleaved (7.6).</summary>
+    /// <summary>Data split into blocks, check codewords per block, both interleaved (ISO/IEC 18004:2015, 7.6).</summary>
     private static byte[] Interleave(byte[] data, QrVersion version, QrErrorCorrection level)
     {
         var check = version.CheckPerBlock(level);
@@ -134,7 +134,8 @@ public static class QrEncoder
         return [.. result];
     }
 
-    /// <summary>Penalty of a masked symbol (7.8.3.1): runs of the same colour, 2 × 2 blocks, finder-like patterns, dark proportion.</summary>
+    /// <summary>Penalty of a masked symbol (ISO/IEC 18004:2015, 7.8.3.1): runs of the same colour, 2 × 2 blocks, finder-like patterns,
+    /// dark proportion.</summary>
     private static int Penalty(BitMatrix m)
     {
         var n = m.Width;

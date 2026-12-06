@@ -51,7 +51,7 @@ internal sealed class ImageRows : IRowSource, IDisposable
         var bpp = 1;
         if (predictor > 1)
         {
-            // the values of Table 8 by the same rule as the whole stream (No. 1007): out of range, the whole stream decodes them
+            // the values of ISO 32000-2, Table 8 by the same rule as the whole stream (No. 1007): out of range, the whole stream decodes them
             if (Predictor.Parameters(parms) is not { Valid: true } p) return null;
             var (colors, bits, columns) = (p.Colors, p.Bits, p.Columns);
             // the predictor must match the image row, TIFF only with 8 bits; otherwise decode the whole stream instead
@@ -77,7 +77,7 @@ internal sealed class ImageRows : IRowSource, IDisposable
             var got = Fill(_filtered);
             if (got == 0) return false;
             _filtered.AsSpan(1, _rowBytes).CopyTo(row);
-            if (!Predictor.PngRow(_filtered[0], row, _previous, _bpp)) Truncated = true;   // a tag Table 9 does not know (No. 1009)
+            if (!Predictor.PngRow(_filtered[0], row, _previous, _bpp)) Truncated = true;   // a tag ISO 32000-2, Table 9 does not know (No. 1009, S-A A118)
             row.CopyTo(_previous);
             return true;
         }

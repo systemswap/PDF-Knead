@@ -60,7 +60,7 @@ public static partial class PdfWriter
                 if (item.Page.Resources is not { } top || !_sources.TryGetValue(item.Source, out var source)) continue;
                 _cancel.ThrowIfCancellationRequested();
                 var pending = new Stack<(PdfDictionary Resources, int Depth)>([(top, 0)]);
-                while (pending.TryPop(out var next) && seen.Count < 10_000)
+                while (pending.TryPop(out var next) && seen.Count < PdfLimits.MaxResourceDictionaries)
                 {
                     if (!seen.Add(next.Resources)) continue;
                     void Inner(PdfDictionary? resources)

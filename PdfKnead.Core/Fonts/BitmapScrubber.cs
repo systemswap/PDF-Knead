@@ -32,8 +32,8 @@ internal static class BitmapScrubber
         && (font.HasTable("EBLC") && font.HasTable("EBDT") || font.HasTable("CBLC") && font.HasTable("CBDT") || font.HasTable("sbix"));
 
     /// <summary>
-    /// The glyphs to keep: glyph 0, the glyphs <paramref name="glyphs"/>, and what their images need — components of EBDT composites (13.2.8,
-    /// 13.2.9) and targets of sbix 'dupe' records (34.3) — in any strike.
+    /// The glyphs to keep: glyph 0, the glyphs <paramref name="glyphs"/>, and what their images need — components of EBDT composites
+    /// (OpenType 13.2.8, 13.2.9) and targets of sbix 'dupe' records (34.3) — in any strike.
     /// </summary>
     internal static HashSet<int> Kept(OpenTypeFont font, IEnumerable<int> glyphs)
     {
@@ -132,7 +132,7 @@ internal static class BitmapScrubber
         long work = 0;
         foreach (var strike in strikes)
         {
-            // each kept glyph belongs to the first record whose range holds it, whether that one has an image of it or not (14.2)
+            // each kept glyph belongs to the first record whose range holds it, whether that one has an image of it or not (OpenType 14.2)
             var next = Enumerable.Range(0, sorted.Length + 1).ToArray();   // next unclaimed position at or after an index (path halving)
             int Next(int i)
             {

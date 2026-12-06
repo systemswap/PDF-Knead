@@ -10,7 +10,7 @@ namespace PdfKnead.Tests.Pdf;
 /// script with a character of these types in ArabicShaping.txt 16.0.0: U+A872 SUPERFIXED LETTER RA, L). The OpenType registry (fina, init)
 /// reads L in a left-to-right script as joining the character before it; The Unicode Standard (14.4, „Cursive Joining“, referred to from 9.2)
 /// gives L in Phags-pa as joining the character that follows, and the bundled shaping library forms it that way — PDF-Knead too
-/// (docs/normabgleich/sonderregeln.md, A286).
+/// (docs/normabgleich/sonderregeln.md, S-A A286).
 /// </summary>
 public sealed partial class M7NormTests
 {

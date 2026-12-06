@@ -55,7 +55,8 @@ internal static class PrivateUseText
 
         public bool Exhausted => _operators >= MaxOperators;
 
-        /// <summary>The resources of the page: a form without its own draws with them (7.8.3, sentence 18; docs/FEHLERGEDAECHTNIS.md, No. 791).</summary>
+        /// <summary>The resources of the page: a form without its own draws with them (ISO 32000-2, 7.8.3, sentence 18;
+        /// docs/FEHLERGEDAECHTNIS.md, No. 791).</summary>
         public PdfDictionary? PageResources { get; init; }
 
         public bool Stream(byte[] data, PdfDictionary? resources, PdfDictionary? font, int depth)

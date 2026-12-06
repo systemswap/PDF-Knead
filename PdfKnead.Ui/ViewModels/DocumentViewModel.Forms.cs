@@ -20,7 +20,7 @@ public sealed partial class DocumentViewModel
     /// revision 3 also bit 9 alone — protected forms often permit only that; bit 4 („Ändern“) alone does not. Moving, deleting and changing
     /// fields need <see cref="CanDesignForms"/>.
     /// </summary>
-    public bool CanFillForms => CanAnnotate || Granted(Core.Pdf.Security.PdfPermissions.FillForms);
+    public bool CanFillForms => Allowed.FillForms;
 
     /// <summary>
     /// Whether the element can be filled in (a field, not read-only, not a push button or signature). For foreign fields, changed
@@ -176,7 +176,7 @@ public sealed partial class DocumentViewModel
     /// Re-evaluates simple calculations (like the form-script function <c>AFSimple_Calculate</c>): every field with a calculation receives the sum,
     /// product, average, minimum or maximum of its source fields, or the result of its formula, using the values after
     /// <paramref name="changes"/>; the results go into the same step. Fields with their own script are not calculated (scripts never
-    /// run). One pass in the calculation order (ISO 32000-2, 12.7.3, Table 224; docs/FEHLERGEDAECHTNIS.md, No. 578): the calculations of the
+    /// run). One pass in the calculation order (ISO 32000-2, 12.7.3, Table 224; docs/FEHLERGEDAECHTNIS.md, No. 578; S-B B14): the calculations of the
     /// file in their order in /CO, then those set or changed in PDF-Knead in the order of their dependencies — as they are written to /CO
     /// on saving. A calculation of the file that is not in /CO is not calculated (as in the file); that is said once.
     /// </summary>
@@ -292,18 +292,7 @@ public sealed partial class DocumentViewModel
         return [.. fromFile.OrderBy(f => f.Place).Select(f => f.Entry),
             .. FieldCalculation.DependencyOrder(setHere, e => FieldNameOf(e.Element), e => e.Calc)];
 
-        static string QualifiedName(PdfDictionary field)
-        {
-            var parts = new List<string>();
-            var current = field;
-            for (var depth = 0; depth < 32 && current is not null; depth++)
-            {
-                if (current.Get(PdfName.Get("T")) is PdfString t) parts.Add(t.ToText());
-                current = current.Get(PdfName.Parent) as PdfDictionary;
-            }
-            parts.Reverse();
-            return string.Join('.', parts);
-        }
+        static string QualifiedName(PdfDictionary field) => FormField.FullName(field);
     }
 
     /// <summary>

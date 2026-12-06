@@ -511,7 +511,7 @@ public static partial class InvoiceRules
                 "With a positive amount due (BT-115) both the due date (BT-9) and the payment terms (BT-20) are missing.",
                 c => c.First("BG-22") is { } t && Number(t, "BT-115") > 0 && !c.Root.AllFields().Any(f => f.Id is "BT-9" or "BT-20" && !string.IsNullOrWhiteSpace(f.Text))
                     ? [(t, t.Field("BT-115"))] : [],
-                // in the standard, but not checked by its validation artefacts (1.3.17): a warning, not an error
+                // in the standard, but not checked by its validation artefacts (version 1.3.17): a warning, not an error
                 InvoiceRuleSeverity.Warning),
             R("BR-CO-26", "Für den Verkäufer fehlt jede Kennung: weder Kennung (BT-29), Registernummer (BT-30) noch USt-IdNr. (BT-31).",
                 "The seller has no identifier at all: neither identifier (BT-29), legal registration (BT-30) nor VAT identifier (BT-31).",

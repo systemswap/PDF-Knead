@@ -376,7 +376,7 @@ public sealed partial class ElementAppearance
         if (text is not null) sb.Append("EMC\n");
     }
 
-    /// <summary>A text string as a hexadecimal string in UTF-16BE with its byte order mark (7.9.2.2).</summary>
+    /// <summary>A text string as a hexadecimal string in UTF-16BE with its byte order mark (ISO 32000-2, 7.9.2.2).</summary>
     private static string TextStringHex(string text)
     {
         var hex = new StringBuilder("<FEFF", 6 + text.Length * 4);

@@ -14,6 +14,12 @@ public static partial class PdfACheck
     /// <summary>The rules on the document as a whole: file structure, metadata, output intent, catalogue, signatures.</summary>
     private sealed partial class Run
     {
+        /// <summary>The deepest structure tree that is followed, down through /K or up through /P; elements beyond it are not looked at.</summary>
+        private const int MaxStructureDepthHere = 256;
+
+        /// <summary>The most fields and widgets one walk through the field tree visits; the rest are not looked at.</summary>
+        private const int MaxFieldTreeNodes = 100_000;
+
         // ------------------------------------------------------------ 6.1 File structure
 
         private void FileStructure()
@@ -132,18 +138,18 @@ public static partial class PdfACheck
             return null;
         }
 
-        /// <summary>The document's XMP packet, and what its extension schemas declare (for the packets of objects, 6.6.2.3.1).</summary>
+        /// <summary>The document's XMP packet, and what its extension schemas declare (for the packets of objects, ISO 19005-2, 6.6.2.3.1).</summary>
         private PdfStream? _documentMetadata;
         private PdfAXmp.Declarations? _declarations;
 
-        /// <summary>The packet of an object (6.6.2): the same rules, with what the document's packet declares.</summary>
+        /// <summary>The packet of an object (ISO 19005-2, 6.6.2): the same rules, with what the document's packet declares.</summary>
         private void ObjectMetadata(PdfStream stream)
         {
             if (ReferenceEquals(stream, _documentMetadata)) return;
             foreach (var fault in PdfAXmp.Faults(StreamData(stream), _declarations, out _, _part)) Add(fault.Rule, fault.Text, test: fault.Test);
         }
 
-        // ------------------------------------------------------------ 6.2.3 Output intent
+        // ------------------------------------------------------------ ISO 19005-2, 6.2.3 Output intent
 
         private void OutputIntents(PdfDictionary catalog)
         {
@@ -195,7 +201,7 @@ public static partial class PdfACheck
                         Add(PdfARules.IntentsSameProfile, Tr.T("Mehrere Ausgabebedingungen haben verschiedene Farbprofile."));
                 }
             }
-            // without one, device colours need default colour spaces (checked where they are used, 6.2.4.3)
+            // without one, device colours need default colour spaces (checked where they are used, ISO 19005-2, 6.2.4.3)
             if (pdfaProfile && space is null)
                 Add(PdfARules.IntentProfile, Tr.T("Die Ausgabebedingung hat kein gültiges Drucker- oder Bildschirmprofil."));
         }
@@ -238,12 +244,12 @@ public static partial class PdfACheck
                 var configs = new List<PdfDictionary>();
                 if (layers.GetDictionary(PdfName.Get("D")) is { } standard) configs.Add(standard);
                 if (layers.Get(PdfName.Get("Configs")) is PdfArray more)
-                    for (var i = 0; i < more.Count && i < 1000; i++)
+                    for (var i = 0; i < more.Count && i < PdfLimits.MaxLayerConfigs; i++)
                         if (more.Get(i) is PdfDictionary config) configs.Add(config);
                 var groups = LayerNames(layers.Get(PdfName.Get("OCGs")) as PdfArray);
                 // /OCGs lists layers only: a membership dictionary there counts as a layer without a name that no order names (No. 510)
                 if (layers.Get(PdfName.Get("OCGs")) is PdfArray listed)
-                    for (var i = 0; i < listed.Count && i < 100_000; i++)
+                    for (var i = 0; i < listed.Count && i < PdfLimits.MaxLayerGroups; i++)
                         if (listed.Get(i) is PdfDictionary entry && entry.GetName(PdfName.Type)?.Value is { } type && type != "OCG")
                         {
                             Add(PdfARules.LayerOrder, Tr.T("Die Liste der Ebenen (/OCGs) enthält etwas, das keine Ebene ist."));
@@ -288,7 +294,7 @@ public static partial class PdfACheck
             var budget = 500_000;
             void Walk(PdfObject? k, int depth)
             {
-                if (k is null || depth > 256 || --budget < 0) return;
+                if (k is null || depth > MaxStructureDepthHere || --budget < 0) return;
                 switch (k)
                 {
                     case PdfArray array:
@@ -330,39 +336,39 @@ public static partial class PdfACheck
             }
         }
 
-        /// <summary>A /Lang value: a language tag or empty (level a, 6.7.4).</summary>
+        /// <summary>A /Lang value: a language tag or empty (level a, ISO 19005-2, 6.7.4).</summary>
         private void Language(PdfObject? value)
         {
             if (value is PdfString text && !LanguageTag(text, _part.Part()))
                 Add(PdfARules.LanguageTag, Tr.T("Die Sprachangabe „{0}“ (/Lang) ist kein gültiges Sprachkürzel.", RawText(text).Replace("\0", "\\0")));
         }
 
-        /// <summary>The signatures cover the whole file but their own value (6.4.3).</summary>
+        /// <summary>The signatures cover the whole file but their own value (ISO 19005-2, 6.4.3).</summary>
         private void Signatures(PdfDictionary catalog)
         {
             if (catalog.GetDictionary(PdfName.Get("AcroForm"))?.Get(PdfName.Get("Fields")) is not PdfArray fields) return;
             var docMdp = catalog.GetDictionary(PdfName.Get("Perms"))?.ContainsKey(PdfName.Get("DocMDP")) == true;
             var stack = new Stack<(PdfDictionary Field, int Depth)>();
-            for (var i = 0; i < fields.Count && i < 10_000; i++)
+            for (var i = 0; i < fields.Count && i < PdfLimits.MaxFieldKids; i++)
                 if (fields.Get(i) is PdfDictionary field) stack.Push((field, 0));
             var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
             while (stack.TryPop(out var entry))
             {
-                if (!seen.Add(entry.Field) || seen.Count > 100_000) continue;
-                // a field of the tree (not a widget only: those are checked with the annotations) without triggers (6.4.1)
+                if (!seen.Add(entry.Field) || seen.Count > MaxFieldTreeNodes) continue;
+                // a field of the tree (not a widget only: those are checked with the annotations) without triggers (ISO 19005-2, 6.4.1)
                 if (entry.Field.GetName(PdfName.Subtype)?.Value != "Widget" && TriggersNotAllowed(entry.Field, TriggerOwner.Field))
                     Add(PdfARules.FieldActions, Tr.T("Ein Formularfeld hat Aktionen bei Eingaben (/AA)."));
                 if (entry.Field.Get(PdfName.Get("V")) is PdfDictionary signature)
                 {
                     if (signature.Get(PdfName.Get("ByteRange")) is PdfArray { Count: 4 } range && !Covers(range))
                         Add(PdfARules.SignatureCoversFile, Tr.T("Eine digitale Signatur deckt nicht die ganze Datei ab (/ByteRange)."));
-                    // the CMS block: exactly one signer, whose certificate it carries (6.4.3)
+                    // the CMS block: exactly one signer, whose certificate it carries (ISO 19005-2, 6.4.3)
                     if (signature.GetString(PdfName.Get("Contents")) is { } block && PdfKnead.Core.Pdf.Signatures.CmsSignature.Signers(block.Bytes) is var (signers, certificate))
                     {
                         if (!certificate) Add(PdfARules.SignatureCertificate, Tr.T("Eine digitale Signatur enthält das Zertifikat des Unterzeichners nicht."));
                         if (signers != 1) Add(PdfARules.SignatureOneSigner, Tr.T("Eine digitale Signatur hat nicht genau einen Unterzeichner ({0}).", signers));
                     }
-                    // with DocMDP, the signature references compute no digest of their own (6.1.12)
+                    // with DocMDP, the signature references compute no digest of their own (ISO 19005-2, 6.1.12)
                     if (docMdp && signature.Get(PdfName.Get("Reference")) is PdfArray references)
                         for (var i = 0; i < references.Count && i < 100; i++)
                             if (references.Get(i) is PdfDictionary reference &&
@@ -370,7 +376,7 @@ public static partial class PdfACheck
                                 Add(PdfARules.SignatureReferenceDigest, Tr.T("Ein Signaturverweis nennt eine eigene Prüfsumme (/DigestValue …), obwohl DocMDP gilt."));
                 }
                 if (entry.Depth < 32 && entry.Field.Get(PdfName.Kids) is PdfArray kids)
-                    for (var i = 0; i < kids.Count && i < 10_000; i++)
+                    for (var i = 0; i < kids.Count && i < PdfLimits.MaxFieldKids; i++)
                         if (kids.Get(i) is PdfDictionary kid) stack.Push((kid, entry.Depth + 1));
             }
         }

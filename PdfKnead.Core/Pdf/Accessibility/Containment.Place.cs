@@ -7,6 +7,9 @@ internal readonly record struct Placement(PdfObject Parent, int Index);
 
 public static partial class Containment
 {
+    /// <summary>The deepest level of the structure tree a walk follows; elements nested deeper are not visited.</summary>
+    private const int MaxStructureDepthHere = 8;
+
     /// <summary>
     /// Where a new element of <paramref name="newType"/> goes so that the tree keeps the containment rules (docs/ABLAUFPLAN.md, 6.2 step 3;
     /// ISO 32000-2, Annex L; ISO/TS 32005, 7.2): into the anchor at its end where the anchor may hold it; else, from a list, list item, table,
@@ -28,7 +31,7 @@ public static partial class Containment
         {
             if (Takes(view, anchor, newType)) return new Placement(anchor, view.Items(anchor).Count);
             var down = anchor;
-            for (var depth = 0; depth < 8 && Inward(view, down) is { } inner; depth++)
+            for (var depth = 0; depth < MaxStructureDepthHere && Inward(view, down) is { } inner; depth++)
             {
                 if (Takes(view, inner, newType)) return new Placement(inner, view.Items(inner).Count);
                 down = inner;

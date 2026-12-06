@@ -5,7 +5,7 @@ using PdfKnead.Core.Pdf.Objects;
 namespace PdfKnead.Core.Pdf.Graphics;
 
 /// <summary>
-/// Shading as a fill (8.7.4.5), in shading space; <see cref="ToPage"/> maps it onto the page. The renderer draws linear and
+/// Shading as a fill (ISO 32000-2, 8.7.4.5), in shading space; <see cref="ToPage"/> maps it onto the page. The renderer draws linear and
 /// radial shadings itself (from sampled colours), function-based shadings as a small image (<see cref="ImageFill"/>) and all
 /// others as coloured triangles; tiling patterns (<see cref="TilingFill"/>) are a display list of their own. The colours are
 /// opaque; the opacity is stored in <see cref="Alpha"/> and applies to the shading as a whole when drawn (so overlapping mesh
@@ -73,7 +73,7 @@ public sealed record GradientFill(bool Radial, double[] Coords, uint[] Colors, f
 
     /// <summary>
     /// Whether the shading paints nothing at all, also with /Extend (ISO 32000-2, 8.7.4.5.3 and 8.7.4.5.4): an axis whose ends coincide,
-    /// both radii 0, or the same circle twice (blend circles of no width). Negative radii count as 0, as everywhere here.
+    /// both radii 0, or the same circle twice (blend circles of no width). Negative radii count as 0, as everywhere here (S-A A184).
     /// </summary>
     public bool PaintsNothing
     {
@@ -233,7 +233,7 @@ public sealed record ImageFill(uint[] Pixels, double X0, double X1, double Y0, d
 }
 
 /// <summary>
-/// Tiling pattern (PatternType 1, 8.7.3.3): the cell as a display list of its own in pattern space, clipped to
+/// Tiling pattern (PatternType 1, ISO 32000-2, 8.7.3.3): the cell as a display list of its own in pattern space, clipped to
 /// <paramref name="Box"/>, repeated at intervals of <paramref name="XStep"/> × <paramref name="YStep"/>.
 /// </summary>
 /// <param name="Cell">The content of one cell.</param>
@@ -299,6 +299,8 @@ public static class Shadings
             var space = ColorSpace.Create(dict.Get(PdfName.Get("ColorSpace")) is { } cs and not PdfNull ? cs : PdfName.Get("DeviceGray"), resources, doc)
                 .WithRendering(intent, bpc);
             var function = dict.Get(PdfName.Get("Function")) is { } fn and not PdfNull ? PdfFunction.CreateArray(fn, doc) : null;
+            // S-A A182: an Indexed space is accepted for types 1–3 and for types 4–7 with a function, which the norm excludes — each value
+            // of the function picks one palette entry (Colorizer)
             if (Invalid(dict, space, function)) return null;
             var colors = new Colorizer(space, function);
             ShadingFill? fill = (int)(dict.GetInteger(PdfName.Get("ShadingType")) ?? 0) switch
@@ -323,7 +325,7 @@ public static class Shadings
     }
 
     /// <summary>
-    /// Invalid according to the standard (8.7.4.5): the function does not have exactly one input (type 1: two) or has fewer outputs
+    /// Invalid according to the standard (ISO 32000-2, 8.7.4.5): the function does not have exactly one input (type 1: two) or has fewer outputs
     /// than the colour space has components, or types 1–3 have no function — no reader draws such shadings (not even a fallback
     /// colour). A crafted function with 18 inputs cost 2^18 steps per evaluation.
     /// </summary>
@@ -506,7 +508,7 @@ public static class Shadings
 
     // ------------------------------------------------------------ Meshes from bits (types 4 to 7)
 
-    /// <summary>Reads numbers of any bit count (8.7.4.5.5); /Decode maps them onto their range.</summary>
+    /// <summary>Reads numbers of any bit count (ISO 32000-2, 8.7.4.5.5); /Decode maps them onto their range.</summary>
     private sealed class MeshReader(byte[] data, int bitsPerCoordinate, int bitsPerComponent, int bitsPerFlag, double[] decode, int components)
     {
         private long _bit;
@@ -565,6 +567,7 @@ public static class Shadings
         var coordinate = (int)(d.GetInteger(PdfName.Get("BitsPerCoordinate")) ?? 0);
         var component = (int)(d.GetInteger(PdfName.Get("BitsPerComponent")) ?? 0);
         var flag = flags ? (int)(d.GetInteger(PdfName.Get("BitsPerFlag")) ?? 0) : 0;
+        // S-A A184: bit counts between the allowed ones are read with their count (coordinates 1–32, components 1–16, flags 0–8)
         if (coordinate is < 1 or > 32 || component is < 1 or > 16 || flag is < 0 or > 8) return null;
         var decode = PdfFunction.Numbers(d.GetArray(PdfName.Get("Decode")));
         if (decode is null || decode.Length < 4 + 2 * colors.Inputs || decode.Any(v => !double.IsFinite(v))) return null;
@@ -604,7 +607,7 @@ public static class Shadings
                 (last[0], last[1], last[2]) = (fresh[0], fresh[1], fresh[2]);
             }
             else if (flag == 1) (last[0], last[1], last[2]) = (last[1], last[2], v);   // at edge BC
-            else (last[0], last[1], last[2]) = (last[0], last[2], v);                  // at edge AC
+            else (last[0], last[1], last[2]) = (last[0], last[2], v);                  // at edge AC (S-A A184)
             any = true;
             Triangle(mesh, colors, last[0], last[1], last[2]);
         }
@@ -625,7 +628,7 @@ public static class Shadings
             try
             {
                 row.Add(colors.Vertex(reader.Point(), reader.Components()));
-                reader.Align();   // every vertex at a whole byte, as with types 4, 6 and 7 (8.7.4.5.5; docs/FEHLERGEDAECHTNIS.md, No. 1123)
+                reader.Align();   // every vertex at a whole byte, as with types 4, 6 and 7 (ISO 32000-2, 8.7.4.5.5; docs/FEHLERGEDAECHTNIS.md, No. 1123)
             }
             catch (InvalidDataException)
             {
@@ -705,7 +708,7 @@ public static class Shadings
         }
         else
         {
-            // Coons → Tensor (8.7.4.5.8)
+            // Coons → Tensor (ISO 32000-2, 8.7.4.5.8)
             (double X, double Y) Mix(int a0, int a1, (int, int)[] six, (int, int)[] two, (int, int)[] three, (int, int) one)
             {
                 double x = -4 * p[a0, a1].X, y = -4 * p[a0, a1].Y;
@@ -762,7 +765,7 @@ public static class Shadings
             values[row * (n + 1) + col] = colors.FromComponents(mixed);
         }
         // laid by v of the standard (here the column) and within it by u (the row): later lies on top, and where the patch overlaps itself
-        // the larger v wins, at equal v the larger u (8.7.4.5.7; before by u first — docs/FEHLERGEDAECHTNIS.md, No. 1125)
+        // the larger v wins, at equal v the larger u (ISO 32000-2, 8.7.4.5.7; before by u first — docs/FEHLERGEDAECHTNIS.md, No. 1125)
         for (var col = 0; col < n; col++)
         for (var row = 0; row < n; row++)
         {

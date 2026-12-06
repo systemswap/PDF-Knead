@@ -10,6 +10,11 @@ namespace PdfKnead.Core.Fonts.Layout;
 public sealed partial class TextShaper
 {
     /// <summary>
+    /// The deepest nesting of composite glyphs (a component that is itself composite) that is followed; components nested deeper are not read.
+    /// </summary>
+    private const int MaxCompositeGlyphDepth = 8;
+
+    /// <summary>
     /// Matches a contextual (GSUB 5, GPOS 7) or chained contextual (GSUB 6, GPOS 8) subtable at position <paramref name="i"/>: the three formats
     /// both tables share. On a match: the input positions (the glyphs the lookup skips passed over) and where the SequenceLookupRecords start
     /// and how many there are. Before, only GSUB used these formats and GPOS 7 and 8 were passed over (No. 1161).
@@ -28,7 +33,7 @@ public sealed partial class TextShaper
                 case 1:
                 {
                     var c = t.Coverage(sub + t.U16(sub + 2), glyph);
-                    // a NULL rule set or rule is none (Common Table Formats 2.8.2), a rule of no glyphs never matches (it holds the
+                    // a NULL rule set or rule is none (OpenType, Common Table Formats 2.8.2), a rule of no glyphs never matches (it holds the
                     // first one) — before, a NULL offset read the subtable itself as rules, and a count of 0 matched (No. 1144)
                     if (c < 0 || c >= t.U16(sub + 4) || t.U16(sub + 6 + c * 2) == 0) return false;
                     var set = sub + t.U16(sub + 6 + c * 2);
@@ -290,7 +295,7 @@ public sealed partial class TextShaper
         ref int budget)
     {
         var entries = loca.Length / (longLoca ? 4 : 2);
-        if (depth > 8 || --budget < 0 || glyph < 0 || glyph + 1 >= entries)
+        if (depth > MaxCompositeGlyphDepth || --budget < 0 || glyph < 0 || glyph + 1 >= entries)
         {
             budget = -1;
             return null;

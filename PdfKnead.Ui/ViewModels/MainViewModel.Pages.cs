@@ -183,8 +183,7 @@ public sealed partial class MainViewModel
     /// then fall under the permissions of the target document. „Seiten zusammenstellen“ alone is not enough, otherwise the content of
     /// a file without copy permission could be copied, printed and saved without a password via another document.
     /// </summary>
-    internal static bool MayTakePages(PdfKnead.Core.Pdf.Document.PdfDocument source) =>
-        source.Security is not { } s || s.IsOwner || s.Permissions.HasFlag(Core.Pdf.Security.PdfPermissions.Copy);
+    internal static bool MayTakePages(PdfKnead.Core.Pdf.Document.PdfDocument source) => Core.Pdf.Security.DocumentRights.Of(source).Copy;
 
     /// <summary>
     /// Inserts pages from files (merging): the selection window for each file, then insertion at position
@@ -376,7 +375,7 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Lets the user choose password and permissions (set by the view): takes whether the file is encrypted, the current permissions and the version; returns the change, or null.</summary>
-    public Func<bool, PdfKnead.Core.Pdf.Security.PdfPermissions, string, Task<ProtectionChange?>>? PickProtection { get; set; }
+    public Func<bool, PdfKnead.Core.Pdf.Security.PdfPermissions, PdfKnead.Core.Pdf.PdfVersion, Task<ProtectionChange?>>? PickProtection { get; set; }
 
     /// <summary>„Sicher“ tab → „Passwort und Rechte“: applies from the next save (counts as a modification).</summary>
     [RelayCommand(CanExecute = nameof(HasSelection))]
@@ -407,7 +406,7 @@ public sealed partial class MainViewModel
     /// <summary>
     /// „Sicher“ tab → „Einschränkungen entfernen“: when opened with the owner password no question is asked (an open password stays),
     /// otherwise only with the owner password or explicit confirmation. Takes effect immediately, in the file from the next save.
-    /// See KONZEPT.md, section 5.11.
+    /// See KONZEPT.md, section 5.11 (S-B B48).
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanLiftRestrictions))]
     private async Task LiftRestrictions()
@@ -532,7 +531,7 @@ public sealed partial class MainViewModel
             doc.RasterOnSave = null;
             ShowNotice(Tr.T("Die Seiten bleiben beim Speichern, wie sie sind."));
         }
-        // the pages become images: bit 4 (Table 22; No. 1111)
+        // the pages become images: bit 4 (ISO 32000-2, Table 22; No. 1111)
         else if (CheckRight(doc.CanModifyContent) && PickRaster is not null && await PickRaster() is { } settings)
         {
             doc.RasterOnSave = settings;
@@ -777,7 +776,7 @@ public sealed partial class MainViewModel
             doc.CloseCleanup();
             return;
         }
-        if (!CheckRight(doc.CanModifyContent)) return;   // removing parts of the document: bit 4 (Table 22; No. 1111)
+        if (!CheckRight(doc.CanModifyContent)) return;   // removing parts of the document: bit 4 (ISO 32000-2, Table 22; No. 1111)
         // one area at a time on the right: tools with an area of their own end
         if (Tool is not ViewTool.SelectText and not ViewTool.Pan) Tool = ViewTool.SelectText;
         if (doc.IsNotesOpen) doc.CloseNotes();
@@ -883,7 +882,7 @@ public sealed partial class MainViewModel
     {
         CommitInputs(doc);
         if (doc.RedactionCount == 0) return true;
-        // applying removes content and the marks: bits 4 and 6 (Table 22; No. 1111) — without them nothing goes on unredacted either
+        // applying removes content and the marks: bits 4 and 6 (ISO 32000-2, Table 22; No. 1111) — without them nothing goes on unredacted either
         if (!CheckRight(doc.CanRedact)) return false;
         List<RedactionHit> unredacted;
         List<RedactionElsewhere> elsewhere;
@@ -1103,12 +1102,12 @@ public sealed partial class MainViewModel
     /// <param name="path">Target file.</param>
     /// <param name="version">PDF version to write.</param>
     /// <returns>true if saved.</returns>
-    public Task<bool> SaveDocumentAsync(DocumentViewModel doc, string path, string version) => SaveDocumentAsync(doc, path, version, null);
+    public Task<bool> SaveDocumentAsync(DocumentViewModel doc, string path, PdfKnead.Core.Pdf.PdfVersion version) => SaveDocumentAsync(doc, path, version, null);
 
     /// <param name="compression">Compression (Save As); null = none.</param>
     /// <param name="confirmed">The questions about overwriting (after redaction, signed documents) have already been answered.</param>
     /// <param name="rewrite">Write anew even if the changes look appendable (appending failed before).</param>
-    private async Task<bool> SaveDocumentAsync(DocumentViewModel doc, string path, string version,
+    private async Task<bool> SaveDocumentAsync(DocumentViewModel doc, string path, PdfKnead.Core.Pdf.PdfVersion version,
         PdfKnead.Core.Pdf.Writing.CompressionSettings? compression, bool confirmed = false, bool rewrite = false)
     {
         // every way of saving ends here: also „Speichern“ in the question when closing
@@ -1180,7 +1179,7 @@ public sealed partial class MainViewModel
             return false;
         }
         SigningCertificate? certificate = null;
-        // certificates chosen for single signatures in the signature window (docs/ABLAUFPLAN.md, 9.4.0, step 2; No. 722): each one opened once
+        // certificates chosen for single signatures in the signature window (docs/ABLAUFPLAN.md, 9.4.0, step 2; No. 722; S-B B41): each one opened once
         var chosenFor = new Dictionary<SigningCertificateChoice, SigningCertificate>();
         void ReleaseChosen()
         {

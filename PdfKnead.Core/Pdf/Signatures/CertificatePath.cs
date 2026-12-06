@@ -19,13 +19,13 @@ internal static class CertificatePath
         /// <summary>A path to a given root that keeps every rule at the time checked.</summary>
         Valid,
 
-        /// <summary>No path to any of the given roots (EN 319 102-1: NO_CERTIFICATE_CHAIN_FOUND).</summary>
+        /// <summary>No path to any of the given roots (ETSI EN 319 102-1: NO_CERTIFICATE_CHAIN_FOUND).</summary>
         NoChain,
 
         /// <summary>The path keeps every rule but the time: a certificate of it was not valid at the time checked (OUT_OF_BOUNDS_…).</summary>
         OutOfBounds,
 
-        /// <summary>A path to a root that breaks a rule (CERTIFICATE_CHAIN_GENERAL_FAILURE, EN 319 102-1, 5.2.6.4, step 4 e).</summary>
+        /// <summary>A path to a root that breaks a rule (CERTIFICATE_CHAIN_GENERAL_FAILURE, ETSI EN 319 102-1, 5.2.6.4, step 4 e).</summary>
         Violated,
     }
 
@@ -99,7 +99,7 @@ internal static class CertificatePath
         // engines refuse as well
         if (anchor.Extensions.OfType<X509BasicConstraintsExtension>().FirstOrDefault() is { CertificateAuthority: false })
             return Violated(Tr.T("Das Zertifikat „{0}“ stellt Zertifikate aus, ist laut basicConstraints aber keine Zertifizierungsstelle.", Name(anchor)));
-        // the authorities in between (6.1.4 k, n): marked as authorities, allowed to issue certificates
+        // the authorities in between (RFC 5280, 6.1.4 k, n): marked as authorities, allowed to issue certificates
         for (var i = n - 2; i >= 1; i--)
         {
             var authority = elements[i].Certificate;
@@ -111,8 +111,8 @@ internal static class CertificatePath
             if (authority.Extensions.OfType<X509KeyUsageExtension>().FirstOrDefault() is { } usage && !usage.KeyUsages.HasFlag(X509KeyUsageFlags.KeyCertSign))
                 return Violated(Tr.T("Das Zertifikat „{0}“ darf laut Schlüsselverwendung keine Zertifikate ausstellen.", Name(authority)));
         }
-        // pathLenConstraint (6.1.4 l, m): counted from the root down over the authorities in between that are not self-issued; the root's own
-        // constraint counts as well (as the chain engines do)
+        // pathLenConstraint (RFC 5280, 6.1.4 l, m): counted from the root down over the authorities in between that are not self-issued; the
+        // root's own constraint counts as well (as the chain engines do)
         var (left, setBy) = (int.MaxValue, (X509Certificate2?)null);
         for (var i = n - 1; i >= 1; i--)
         {
@@ -141,7 +141,7 @@ internal static class CertificatePath
             if ((flags & ~OwnRules) is var other and not X509ChainStatusFlags.NoError)
                 return Violated(Tr.T("Die Kette des Zertifikats „{0}“ ist ungültig ({1}).", name, other));
         }
-        // the time (shell model: every certificate of the path valid at the time checked, the root included, as before); out of it is
+        // the time (shell model: every certificate of the path valid at the time checked, the root included, as before; S-B B37); out of it is
         // OUT_OF_BOUNDS, as for the signer's own certificate — the time, not the structure of the path
         for (var i = n - 1; i >= 1; i--)
         {

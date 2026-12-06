@@ -49,7 +49,7 @@ public sealed partial class M6NormTests
     }
 
     /// <summary>
-    /// 8.9.5.1 (Table 87: /BitsPerComponent and /ColorSpace required; read leniently, S-A A179 and A180): an image XObject without
+    /// 8.9.5.1 (Table 87: /BitsPerComponent and /ColorSpace required; read leniently, S-A A179 and S-A A180): an image XObject without
     /// /BitsPerComponent is read with 8 bits (2 × 1 RGB: red, blue), as by one reference reader; one without /ColorSpace (not JPEG 2000, no
     /// mask) as DeviceGray (0, 255: black, white) — the other readers draw nothing.
     /// </summary>

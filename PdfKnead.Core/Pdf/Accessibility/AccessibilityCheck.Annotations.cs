@@ -9,6 +9,11 @@ public static partial class AccessibilityCheck
 {
     private sealed partial class Run
     {
+        /// <summary>
+        /// The most actions, with the renditions and media clips they reach, a walk through actions visits; the rest is not looked at.
+        /// </summary>
+        private const int MaxActions = 1000;
+
         private static readonly PdfName ContentsKey = PdfName.Get("Contents");
 
         /// <summary>
@@ -32,7 +37,7 @@ public static partial class AccessibilityCheck
                     Add(AccessibilityRules.TabOrder, Tr.T("Eine Seite mit Anmerkungen nennt nicht die Reihenfolge der Struktur (/Tabs /S)."), number);
                 if (part == 2 && tabs is not ("A" or "W" or "S"))
                     Add(AccessibilityRules.TabOrder, Tr.T("Eine Seite mit Anmerkungen nennt keine Reihenfolge (/Tabs /A, /W oder /S)."), number);
-                for (var i = 0; i < annots.Count && i < 10_000 && ++visited < MaxElements; i++)
+                for (var i = 0; i < annots.Count && i < PdfLimits.MaxPageAnnotations && ++visited < MaxElements; i++)
                     if (annots.Get(i) is PdfDictionary annot) Annotation(annot, page, number);
             }
             if (part == 2) TextFieldValues();
@@ -47,7 +52,7 @@ public static partial class AccessibilityCheck
             if (part == 1)
             {
                 // hidden or outside the crop box: none of these rules applies (as the rules of part 1 say)
-                if (((annot.GetInteger(PdfName.F) ?? 0) & 2) != 0 || OutsideCropBox(annot, page)) return;
+                if (AnnotationFlagSet.Of(annot).Any(AnnotationFlags.Hidden) || OutsideCropBox(annot, page)) return;
                 if (subtype == "TrapNet") Add(AccessibilityRules.TrapNet, Tr.T("Die Datei enthält eine Anmerkung der Art TrapNet."), number);
                 if (subtype == "Link" && !described) Add(AccessibilityRules.LinkDescription, Tr.T("Ein Link beschreibt nicht, wohin er führt (/Contents)."), number);
                 if (subtype != "Widget" && !described && !AltInStructure(annot))
@@ -91,7 +96,7 @@ public static partial class AccessibilityCheck
                     Add(AccessibilityRules.WidgetActionDescription, Tr.T("Ein Formularfeld mit eigenen Aktionen (/AA) hat keine Beschreibung (/Contents)."), number);
                     break;
             }
-            // a markup annotation with rich text: its plain text the same (8.9.2.3)
+            // a markup annotation with rich text: its plain text the same (ISO 14289-2, 8.9.2.3)
             if (contents is not null && RichText(annot.Get(PdfName.Get("RC"))) is { } rich && Normalised(rich) != Normalised(PdfACheck.RawText(contents)))
                 Add(AccessibilityRules.RichTextContents, Tr.T("Der formatierte Text einer Anmerkung (/RC) sagt etwas anderes als ihr /Contents."), number);
         }
@@ -126,16 +131,7 @@ public static partial class AccessibilityCheck
             StructureOf(annot) is { } element && StandardStructure.Resolve(element, Catalog?.GetDictionary(PdfName.Get("StructTreeRoot")), o => o is PdfReference r ? doc.Resolve(r.Id) : o)?.Name != "Artifact";
 
         /// <summary>A widget of a form field (the field type on itself or up its /Parent chain).</summary>
-        private static bool IsFieldWidget(PdfDictionary widget)
-        {
-            var node = widget;
-            for (var i = 0; i < 32 && node is not null; i++)
-            {
-                if (node.ContainsKey(PdfName.Get("FT"))) return true;
-                node = node.Get(PdfName.Get("Parent")) as PdfDictionary;
-            }
-            return false;
-        }
+        private static bool IsFieldWidget(PdfDictionary widget) => ParentChain.Of(widget).Any(node => node.ContainsKey(PdfName.Get("FT")));
 
         /// <summary>
         /// Media clips reached from an annotation's actions (/A, /AA, renditions and their clips, a few levels deep): each needs a content type
@@ -145,10 +141,10 @@ public static partial class AccessibilityCheck
         {
             var stack = new Stack<(PdfObject? Node, int Depth)>([(annot.Get(PdfName.Get("A")), 0), (annot.Get(PdfName.Get("AA")), 0)]);
             var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
-            while (stack.Count > 0 && seen.Count < 1000)
+            while (stack.Count > 0 && seen.Count < MaxActions)
             {
                 var (node, depth) = stack.Pop();
-                if (depth > 8) continue;
+                if (depth > PdfLimits.MaxActionChain) continue;
                 switch (node)
                 {
                     case PdfArray list:
@@ -203,7 +199,7 @@ public static partial class AccessibilityCheck
             while (stack.Count > 0 && seen.Count < MaxElements)
             {
                 var (node, inherited, depth) = stack.Pop();
-                if (node is not PdfDictionary field || depth > 32 || !seen.Add(field)) continue;
+                if (node is not PdfDictionary field || depth > PdfLimits.MaxFieldTreeDepth || !seen.Add(field)) continue;
                 var type = field.GetName(PdfName.Get("FT"))?.Value ?? inherited;
                 // only a field with a rich value (a missing /RV reads as the null object: before, every text field with a plain value was
                 // reported; docs/FEHLERGEDAECHTNIS.md, No. 1004)
@@ -211,7 +207,7 @@ public static partial class AccessibilityCheck
                     (field.Get(PdfName.Get("V")) is not PdfString value || RichText(rv) is not { } rich || Normalised(rich) != Normalised(PdfACheck.RawText(value))))
                     Add(AccessibilityRules.RichValue, Tr.T("Ein Textfeld hat einen formatierten Wert (/RV), aber keinen gleichen einfachen Wert (/V)."));
                 if (field.Get(PdfName.Kids) is PdfArray kids)
-                    for (var k = 0; k < kids.Count && k < 10_000; k++) stack.Push((kids.Get(k), type, depth + 1));
+                    for (var k = 0; k < kids.Count && k < PdfLimits.MaxFieldKids; k++) stack.Push((kids.Get(k), type, depth + 1));
             }
         }
     }

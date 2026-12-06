@@ -53,7 +53,7 @@ public static partial class AccessibilityCheck
             var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
             var stack = new Stack<PdfDictionary>();
             if (outline is not null) stack.Push(outline);
-            while (stack.Count > 0 && seen.Count < 100_000)
+            while (stack.Count > 0 && seen.Count < PdfLimits.MaxOutlineItems)
             {
                 var item = stack.Pop();
                 if (!seen.Add(item)) continue;
@@ -63,7 +63,7 @@ public static partial class AccessibilityCheck
             }
             foreach (var page in doc.Pages)
                 if (page.Dictionary.Get(Annots) is PdfArray annots)
-                    for (var i = 0; i < annots.Count && i < 10_000; i++)
+                    for (var i = 0; i < annots.Count && i < PdfLimits.MaxPageAnnotations; i++)
                         if (annots.Get(i) is PdfDictionary annot)
                             foreach (var key in (ReadOnlySpan<string>)["Contents", "TU", "T"])
                                 if (Text(annot.Get(PdfName.Get(key))) is { } text && PdfACheck.HasPrivateUse(text)) PrivateUseString(page.Index + 1);

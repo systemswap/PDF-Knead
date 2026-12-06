@@ -14,6 +14,11 @@ public static partial class PdfWriter
     private sealed partial class Session
     {
         /// <summary>
+        /// The deepest nesting followed when objects are compared by their content; what lies deeper compares as one unknown value.
+        /// </summary>
+        private const int MaxFingerprintDepth = 16;
+
+        /// <summary>
         /// An ICC-based colour space as the display reads it (ISO 19005-2, 6.2.4.2): a profile the display cannot read (or whose number of
         /// colours differs) becomes what the display draws instead — the /Alternate, or the device space of as many colours. In PDF/A-4 a CMYK
         /// profile equal to the output intent's becomes DeviceCMYK, which that intent defines (6.2.4.2-3). A profile of version 4 made of tone
@@ -142,7 +147,7 @@ public static partial class PdfWriter
         /// </summary>
         private string Fingerprint(PdfObject? raw, Source? source, int depth)
         {
-            if (raw is null || depth > 16) return "?";
+            if (raw is null || depth > MaxFingerprintDepth) return "?";
             var (obj, from) = Look(raw, source);
             switch (obj)
             {
@@ -178,8 +183,9 @@ public static partial class PdfWriter
         }
 
         /// <summary>
-        /// A Separation or DeviceN space whose alternate is a special space (Pattern, Indexed, Separation, DeviceN — not allowed, 8.6.6.4 and
-        /// 8.6.6.5): the device space of as many components as the tint transform gives (1 grey, 3 RGB, 4 CMYK; the display reads it so).
+        /// A Separation or DeviceN space whose alternate is a special space (Pattern, Indexed, Separation, DeviceN — not allowed, ISO 32000-2,
+        /// 8.6.6.4 and 8.6.6.5): the device space of as many components as the tint transform gives (1 grey, 3 RGB, 4 CMYK; the display reads it
+        /// so).
         /// Before, the copy kept such a space and the check passed it (M6 probe P14; docs/FEHLERGEDAECHTNIS.md, No. 1128). Unchanged where the
         /// tint transform is unreadable or gives another number of components.
         /// </summary>
@@ -200,7 +206,7 @@ public static partial class PdfWriter
         /// <summary>
         /// A colour space array whose base is a device space the output intent does not cover (the alternate of DeviceN and Separation, the base
         /// of Indexed and of an uncoloured pattern): the base becomes the ICC-based space a default colour space would give it — the same colours,
-        /// and valid where no default space applies (a shading pattern has none of the page, 6.2.4.3).
+        /// and valid where no default space applies (a shading pattern has none of the page, ISO 19005-2, 6.2.4.3).
         /// </summary>
         private PdfArray DeviceBase(PdfArray array)
         {
@@ -231,7 +237,7 @@ public static partial class PdfWriter
         private const int ColorantSamples = 33;
 
         /// <summary>
-        /// A DeviceN space whose spot colours lack /Colorants (6.2.4.4): each gets a Separation space — its alternate space, and as tint
+        /// A DeviceN space whose spot colours lack /Colorants (ISO 19005-2, 6.2.4.4): each gets a Separation space — its alternate space, and as tint
         /// transform the DeviceN transform with only this colourant set, sampled (33 points, 16 bit). Painting goes through the DeviceN space as
         /// before; the Separation spaces describe the colourants for output that separates them. Spot colours of a name must be alike in the whole
         /// file: a colourant described elsewhere already keeps that description where it is the same at every sample point (same alternate space,
@@ -381,7 +387,7 @@ public static partial class PdfWriter
         private static readonly HashSet<string> FontKinds = new(["Type0", "Type1", "MMType1", "TrueType", "Type3", "CIDFontType0", "CIDFontType2"], StringComparer.Ordinal);
 
         /// <summary>
-        /// A name of a colourant or a structure type that is no UTF-8 (6.1.8), its bytes read as Latin-1 and written as UTF-8: the same
+        /// A name of a colourant or a structure type that is no UTF-8 (ISO 19005-2, 6.1.8), its bytes read as Latin-1 and written as UTF-8: the same
         /// characters, different names stay different (spot colours must not merge), and every place gets the same new name.
         /// </summary>
         private static PdfName Utf8Transcoded(PdfName name) =>

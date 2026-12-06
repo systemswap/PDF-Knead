@@ -31,7 +31,7 @@ internal static class ParseScratch
     /// <summary>Array with exactly the right size.</summary>
     public static PdfArray ToArray(List<PdfObject> items) => PdfArray.CopyOf(items);
 
-    /// <summary>Dictionary with exactly the right size (for duplicate keys, the last one wins).</summary>
+    /// <summary>Dictionary with exactly the right size (for duplicate keys, the last one wins, as common readers read them: S-A A68).</summary>
     public static PdfDictionary ToDictionary(List<(PdfName, PdfObject)> entries)
     {
         var dict = new PdfDictionary(entries.Count);

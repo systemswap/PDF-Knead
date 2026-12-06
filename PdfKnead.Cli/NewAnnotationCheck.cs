@@ -17,6 +17,9 @@ namespace PdfKnead.Cli;
 /// </summary>
 internal static class NewAnnotationCheck
 {
+    /// <summary>The most structure elements a walk through the structure tree visits; elements beyond it are not visited.</summary>
+    private const int MaxStructureElements = 1_000_000;
+
     public static int Run(List<string> files, Dictionary<string, string> passwords, string? keep)
     {
         int ok = 0, failed = 0, skipped = 0;
@@ -134,7 +137,7 @@ internal static class NewAnnotationCheck
     {
         var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
         var stack = new Stack<PdfObject?>([doc.Catalog?.GetDictionary(PdfName.Get("StructTreeRoot"))?.Get(PdfName.Get("K"))]);
-        while (stack.TryPop(out var k) && seen.Count < 1_000_000)
+        while (stack.TryPop(out var k) && seen.Count < MaxStructureElements)
             switch (k)
             {
                 case PdfArray a:

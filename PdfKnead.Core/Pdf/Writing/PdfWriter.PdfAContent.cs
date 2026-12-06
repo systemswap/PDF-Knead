@@ -13,11 +13,7 @@ public static partial class PdfWriter
 {
     private sealed partial class Session
     {
-        /// <summary>
-        /// A stream for PDF/A, where its data must change: LZW and the filters PDF/A does not know are not allowed (6.1.7.2) — unpacked and packed
-        /// with Flate, an image filter after them (rare) stays; a content stream whose syntax breaks the standard is written anew (<see cref="ContentConformance"/>). A form without
-        /// resources of its own that uses some gets those it is drawn with (6.2.2). Null for streams that stay as they are or cannot be read.
-        /// </summary>
+        /// <summary>Takes the reference to data outside the file from a stream dictionary: PDF/A allows neither /F nor its filters (PDF/A-2, 6.1.7.1).</summary>
         private static void WithoutExternal(PdfDictionary dict)
         {
             dict.Remove(F);
@@ -209,6 +205,11 @@ public static partial class PdfWriter
         /// <summary>An ICC-based sRGB space (the own profile), for images written as the display decodes them.</summary>
         private PdfArray SrgbSpace() => _pdfA!.Rgb ?? (_srgbSpace ??= new PdfArray([IccBased, Fresh(IccStream(CalibratedProfile.Srgb(Pdf20), 3))]));
 
+        /// <summary>
+        /// A stream for PDF/A, where its data must change: LZW and the filters PDF/A does not know are not allowed (6.1.7.2) — unpacked and packed
+        /// with Flate, an image filter after them (rare) stays; a content stream whose syntax breaks the standard is written anew (<see cref="ContentConformance"/>). A form without
+        /// resources of its own that uses some gets those it is drawn with (6.2.2). Null for streams that stay as they are or cannot be read.
+        /// </summary>
         private (PdfDictionary Dict, byte[] Data, bool Compress)? PdfAStream(PdfStream stream, Source source, PdfDictionary dict)
         {
             var typed = false;
@@ -226,7 +227,7 @@ public static partial class PdfWriter
                 dict.Set(PdfName.Subtype, PdfName.Get(EmbeddedData(stream, source).AsSpan().StartsWith("%PDF-"u8) ? "application/pdf" : "application/octet-stream"));
                 typed = true;
             }
-            // a CFF program whose font name is no ASCII (6.1.8)
+            // a CFF program whose font name is no ASCII (ISO 19005-2, 6.1.8)
             if (!lzw && !rewrite && stream.Dictionary.GetName(PdfName.Subtype)?.Value is "Type1C" or "CIDFontType0C")
                 try
                 {
@@ -241,13 +242,13 @@ public static partial class PdfWriter
                 catch (PdfException)
                 {
                 }
-            // resources it is drawn with but does not have itself (6.2.2): none of its own, or the font the display draws text with whose font
-            // the resources lack
+            // resources it is drawn with but does not have itself (ISO 19005-2, 6.2.2): none of its own, or the font the display draws text
+            // with whose font the resources lack
             // (a form never drawn: those of the first page that names it, V10; docs/FEHLERGEDAECHTNIS.md, No. 1131)
             var borrowed = usage.Borrowed.TryGetValue(stream.Dictionary, out var resources) ? resources : _pdfAUndrawn.GetValueOrDefault(stream.Dictionary);
             var missing = usage.Missing.GetValueOrDefault(stream);
             if (missing is not null && WithMissingFonts(borrowed ?? stream.Dictionary.GetDictionary(PdfName.Resources), missing) is { } withFonts) borrowed = withFonts;
-            // data in another file (6.1.7.1): the display does not read it either — the data in this file stay, the reference goes
+            // data in another file (ISO 19005-2, 6.1.7.1): the display does not read it either — the data in this file stay, the reference goes
             var external = dict.ContainsKey(F) || dict.ContainsKey(PdfName.Get("FFilter")) || dict.ContainsKey(PdfName.Get("FDecodeParms"));
             if (!lzw && !rewrite)
             {
@@ -338,7 +339,7 @@ public static partial class PdfWriter
             // bounded together as one stream (docs/FEHLERGEDAECHTNIS.md, No. 1002), counted while joined (No. 1003)
             var all = new ContentJoiner(parts.Count);
             var missing = new HashSet<(string Category, PdfName Name)>();
-            for (var i = 0; i < parts.Count && i < 10_000; i++)
+            for (var i = 0; i < parts.Count && i < PdfLimits.MaxContentParts; i++)
             {
                 if (parts.Get(i) is not PdfStream part) continue;
                 byte[] decoded;

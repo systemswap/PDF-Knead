@@ -1057,7 +1057,7 @@ public static partial class Redactor
     /// Entries that describe content in another form and so outlive its redaction: data of other programs (/PieceInfo, /LastModified),
     /// object metadata (XMP, ISO 32000-2 14.3.2), associated files (14.13: the data of a chart, the source of a formula), alternate images
     /// and references to the original file (/OPI, /Ref). Dropped wherever redacted content is rewritten — page, form, pattern, image,
-    /// property list of marked content, structure element (docs/FEHLERGEDAECHTNIS.md, No. 434 and 444). /MCAF: the files of marked content
+    /// property list of marked content, structure element (docs/FEHLERGEDAECHTNIS.md, No. 434 and 444; S-B B20). /MCAF: the files of marked content
     /// in the form of the corrigenda of ISO 32000-2, 14.13.5, a dictionary with /MCAF as the property list (before, only the older form, an
     /// array, left the copy — No. 1254).
     /// </summary>
@@ -1095,7 +1095,7 @@ public static partial class Redactor
         /// <summary>The resources without descriptions in what <paramref name="used"/> names; null if nothing changes.</summary>
         public PdfDictionary? Resources(PdfDictionary? resources, int depth, Used used)
         {
-            if (resources is null || depth > 8) return null;
+            if (resources is null || depth > PdfLimits.MaxFormNesting) return null;
             PdfDictionary? copy = null;
             PdfDictionary Copy() => copy ??= CopyOf(resources);
             // named property lists (inside a pattern or form: those its content names; on the page the rewriter has done them)
@@ -1191,6 +1191,8 @@ public static partial class Redactor
             if (stream.Dictionary.GetDictionary(PdfName.Resources) is { } resources)
                 ownResources = Resources(resources, depth + 1, Used.Of(doc, data, resources));
             if (ReferenceEquals(written, data) && ownResources is null) return null;
+            // S-B B21: the stream's own XMP (/Metadata) stays — it describes the object itself, not the redacted content, and the question before
+            // saving searches every XMP
             var dict = CopyOf(stream.Dictionary);
             foreach (var key in (ReadOnlySpan<string>)["Filter", "DecodeParms", "Length", "DL"]) dict.Remove(PdfName.Get(key));
             if (ownResources is not null) dict.Set(PdfName.Resources, ownResources);
@@ -3978,7 +3980,7 @@ public static partial class Redactor
                     dict.Set(PdfName.Get("BBox"), new PdfArray([new PdfReal(held.Left), new PdfReal(held.Top), new PdfReal(held.Right), new PdfReal(held.Bottom)]));
             }
             // the form it stands for (one of the file, or the one a copy stood for): the writer points the structure at the first copy (6.6 a);
-            // whether characters left it — then the replacement texts of its elements go (fewer bytes shown than before; the rewriter adds no text)
+            // whether characters left it — then the replacement texts of its elements go (fewer bytes shown than before; the rewriter adds no text; S-B B29)
             return new PdfStream(dict, body) { CopyOf = form.Id?.Number ?? form.CopyOf, LostText = form.LostText || ShownBytes(body) < ShownBytes(content) };
         }
 

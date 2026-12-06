@@ -105,7 +105,7 @@ public sealed partial class DocumentView
     /// 12.5.3, 12.5.6.4; docs/FEHLERGEDAECHTNIS.md, No. 577). Annotations drawn into the tiles get it from the renderer (No. 576).
     /// </summary>
     internal static bool KeepsSize(PageElement element) =>
-        element is NoteElement || element is ForeignAnnotation f && (f.Kind == "Text" || ((f.Original.GetInteger(Core.Pdf.Objects.PdfName.Get("F")) ?? 0) & 8) != 0);
+        element is NoteElement || element is ForeignAnnotation f && (f.Kind == "Text" || Core.Pdf.Document.AnnotationFlagSet.Of(f.Original).Any(Core.Pdf.Document.AnnotationFlags.NoZoom));
 
     /// <summary>1 / zoom above 100 %, else 1 — as the tiles of this zoom draw annotations with NoZoom (their level; No. 589).</summary>
     private double NoZoomScale
@@ -192,7 +192,7 @@ public sealed partial class DocumentView
 
     /// <summary>Whether the size can be changed. Foreign annotations can only be moved (their appearance and their points match their size).</summary>
     private bool Resizable(PageElement element) =>
-        // shown smaller (NoZoom above 100 %): moved only, the handles would not match the rectangle they change (No. 577)
+        // shown smaller (NoZoom above 100 %): moved only, the handles would not match the rectangle they change (No. 577; S-B B13)
         // a dimension: its points are its measurement — moved only (Ablaufplan 7.6 f)
         element is not DimensionElement && !(KeepsSize(element) && NoZoomScale < 1) && (element is not ForeignAnnotation && !FieldLocked(element) ||
         _doc is { FieldsMovable: true } && DocumentViewModel.IsFormField(element));   // fields: the appearance is redrawn
@@ -339,7 +339,7 @@ public sealed partial class DocumentView
         if (doc.Tool is ViewTool.InsertText or ViewTool.InsertField or ViewTool.InsertSignature or ViewTool.InsertImage or ViewTool.InsertShape or ViewTool.InsertCode or ViewTool.InsertNote or ViewTool.InsertSignatureField or ViewTool.InsertFormField)
         {
             if (PageAt(position) is not { } page) return true;
-            if (!doc.CanPlace(doc.Tool))   // what the tool places decides the right (Table 22)
+            if (!doc.CanPlace(doc.Tool))   // what the tool places decides the right (ISO 32000-2, Table 22)
             {
                 doc.Notify(Tr.T("Dieses Dokument erlaubt keine Änderungen (Rechte der Datei) — aufheben mit Sicher → Einschränkungen entfernen."));
                 return true;
@@ -786,8 +786,8 @@ public sealed partial class DocumentView
                     Rect = field.Rect, Rotation = rotation,
                     Digital = template.Digital is { } digital ? digital with { FieldName = field.FieldName } : null,
                 };
-                // what it writes decides the right (Table 22): filling a field of the file, a new signature field, or a signature fixed in
-                // the page — replacing an own field, that field goes as well
+                // what it writes decides the right (ISO 32000-2, Table 22): filling a field of the file, a new signature field, or a signature
+                // fixed in the page — replacing an own field, that field goes as well
                 var allowed = field.Own is { FieldName.Length: > 0 } saved && signed.Digital is { } digitalSigning
                     ? doc.CanChange(signed with { Digital = digitalSigning with { FieldName = saved.FieldName } })
                     : doc.CanChange(signed) && (field.Own is not { } replacedField || doc.CanChange(replacedField));

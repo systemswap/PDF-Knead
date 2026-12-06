@@ -1,7 +1,7 @@
 namespace PdfKnead.Core.Pdf.Filters.Jpx;
 
 /// <summary>
-/// Inverse discrete wavelet transform (ISO/IEC 15444-1, Annex F): 5/3 in integers, 9/7 with lifting; first every row, then every
+/// Inverse discrete wavelet transform (ITU-T T.800, Annex F): 5/3 in integers, 9/7 with lifting; first every row, then every
 /// column (2D_SR), with symmetric extension at the edges. Also the component transforms RCT and ICT (Annex G).
 /// </summary>
 internal static class JpxWavelet
@@ -209,7 +209,7 @@ internal static class JpxWavelet
     {
         if (n == 1)
         {
-            // A single high-pass value (ISO/IEC 15444-1, F.3.7)
+            // A single high-pass value (ITU-T T.800, F.3.7)
             if (odd == 1) x[Pad] = reversible ? MathF.Truncate(x[Pad] / 2) : x[Pad] / 2;
             return;
         }
@@ -250,13 +250,13 @@ internal static class JpxWavelet
 
     /// <summary>
     /// <see cref="Lift"/> for the reversible filter in double precision (the exact store): F-5 and F-6 exact for every integer up to 2^53, so
-    /// for the samples of all depths of Table A.11 and their coefficients.
+    /// for the samples of all depths of ITU-T T.800, Table A.11 and their coefficients.
     /// </summary>
     internal static void Lift53(double[] x, int n, int odd)
     {
         if (n == 1)
         {
-            // A single high-pass value (ISO/IEC 15444-1, F.3.7)
+            // A single high-pass value (ITU-T T.800, F.3.7)
             if (odd == 1) x[Pad] = Math.Truncate(x[Pad] / 2);
             return;
         }

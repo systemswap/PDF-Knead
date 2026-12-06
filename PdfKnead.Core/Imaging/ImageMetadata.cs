@@ -63,7 +63,7 @@ public sealed record ImageMetadata
     public int? JpxColor { get; init; }
 
     /// <summary>JPEG 2000: what the Reader Requirements box asks for to understand the file completely and PDF-Knead lacks (codes of
-    /// ISO/IEC 15444-2, Table M.14, see <c>JpxRequirements.NotUnderstood</c>); null without such a box or when nothing is missing.</summary>
+    /// ITU-T T.801, Table M.14, see <c>JpxRequirements.NotUnderstood</c>); null without such a box or when nothing is missing.</summary>
     public int[]? JpxNotUnderstood { get; init; }
 
     private const int MaxText = 120;
@@ -453,7 +453,7 @@ public sealed record ImageMetadata
                 header = 16;
             }
             else if (length == 0) length = data.Length - at;
-            // compared without adding: an XLBox near 2^63 made at + length run over, the position jumped back and Slice threw (M2, T.800 I.4, 23.11.2026)
+            // compared without adding: an XLBox near 2^63 made at + length run over, the position jumped back and Slice threw (M2, ITU-T T.800 I.4, 23.11.2026)
             if (length < header || length > data.Length - at) return;
             var body = data.Slice(at + header, (int)length - header);
             switch (type)
@@ -461,7 +461,7 @@ public sealed record ImageMetadata
                 case "jp2h" or "res ":
                     Boxes(body, depth + 1, ref result);
                     break;
-                // the Reader Requirements box at the top level (ISO/IEC 15444-2, M.11.1): the comparison with the Fully Understand Aspects mask
+                // the Reader Requirements box at the top level (ITU-T T.801, M.11.1): the comparison with the Fully Understand Aspects mask
                 // (M.6.3; decided on 23.11.2026)
                 case "rreq" when depth == 0 && result.JpxNotUnderstood is null:
                     var copy = body.ToArray();

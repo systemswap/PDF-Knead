@@ -3,7 +3,7 @@ using System.Text;
 
 namespace PdfKnead.Core.Platform.Pkcs11;
 
-/// <summary>A PKCS#11 call failed; <see cref="Code"/> is the return value (CKR_…).</summary>
+/// <summary>A PKCS #11 call failed; <see cref="Code"/> is the return value (CKR_…).</summary>
 /// <param name="message">What to tell the user (translated).</param>
 /// <param name="code">The return value of the module.</param>
 public sealed class Pkcs11Exception(string message, ulong code = 0) : Exception(message)
@@ -19,7 +19,7 @@ public sealed class Pkcs11Exception(string message, ulong code = 0) : Exception(
 }
 
 /// <summary>
-/// A PKCS#11 module (OASIS PKCS #11 Cryptographic Token Interface Base Specification v2.40): the driver library of a smart card or token,
+/// A PKCS #11 module (OASIS PKCS #11 Cryptographic Token Interface Base Specification v2.40): the driver library of a smart card or token,
 /// loaded into the program and called through its function list. Only what signing needs: slots and tokens, certificates and private keys,
 /// login, sign. Unix only — there CK_ULONG is <c>unsigned long</c> (pointer-sized) and the structures have natural alignment; under Windows,
 /// cards are reached through the certificate store.
@@ -83,7 +83,7 @@ internal sealed unsafe class Pkcs11Module
     /// <summary>Loads and initialises a module once per session.</summary>
     /// <param name="path">The library file.</param>
     /// <returns>The module.</returns>
-    /// <exception cref="Pkcs11Exception">It cannot be loaded or is no PKCS#11 module.</exception>
+    /// <exception cref="Pkcs11Exception">It cannot be loaded or is no PKCS #11 module.</exception>
     public static Pkcs11Module Open(string path)
     {
         if (OperatingSystem.IsWindows()) throw new Pkcs11Exception(Tr.T("Signaturkarten werden unter Windows über den Zertifikatsspeicher angesprochen."));

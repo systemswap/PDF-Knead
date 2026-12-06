@@ -89,7 +89,7 @@ public static class InvoiceSources
     private const string PdfaSchemaNamespace = "http://www.aiim.org/pdfa/ns/schema#", PdfaPropertyNamespace = "http://www.aiim.org/pdfa/ns/property#";
 
     private static readonly PdfName Af = PdfName.Get("AF"), Names = PdfName.Get("Names"), EmbeddedFiles = PdfName.Get("EmbeddedFiles"),
-        Kids = PdfName.Get("Kids"), Ef = PdfName.Get("EF"), F = PdfName.Get("F"), Uf = PdfName.Get("UF"), AfRelationship = PdfName.Get("AFRelationship"),
+        Ef = PdfName.Get("EF"), F = PdfName.Get("F"), Uf = PdfName.Get("UF"), AfRelationship = PdfName.Get("AFRelationship"),
         Subtype = PdfName.Get("Subtype"), Annots = PdfName.Get("Annots"), Fs = PdfName.Get("FS"), FileAttachment = PdfName.Get("FileAttachment"),
         Metadata = PdfName.Get("Metadata"), Length = PdfName.Get("Length"), Params = PdfName.Get("Params"), ModDate = PdfName.Get("ModDate");
 
@@ -155,30 +155,26 @@ public static class InvoiceSources
         Guard(Tr.T("Namensbaum /EmbeddedFiles"), () =>
         {
             if (catalog?.GetDictionary(Names)?.GetDictionary(EmbeddedFiles) is not { } tree) return;
-            // the name tree with an own stack: no recursion over the input, loops and depth bounded
-            var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
-            var pending = new Stack<(PdfDictionary Node, int Depth)>();
-            pending.Push((tree, 0));
-            int entries = 0, visits = 0;
-            while (pending.Count > 0 && entries < MaxEntries)
+            // the one walk of name trees: each node once, depth and number of nodes bounded; what it leaves out is noted
+            void Left(TreeLimit limit) => Note(limit switch
+            {
+                TreeLimit.Loop => Tr.T("Namensbaum /EmbeddedFiles: Schleife übergangen"),
+                TreeLimit.Depth => Tr.T("Namensbaum /EmbeddedFiles: tiefer als erlaubt, Rest übergangen"),
+                TreeLimit.Kids => Tr.T("Namensbaum /EmbeddedFiles: mehr als {0} Knoten, Rest übergangen", MaxEntries),
+                _ => Tr.T("Namensbaum /EmbeddedFiles: mehr als {0} Knoten besucht, Rest übergangen", 4 * MaxEntries),
+            });
+            var entries = 0;
+            foreach (var (pairs, i) in NameTree.Slots(tree, value => value is null ? null : Resolve(doc, value), 4 * MaxEntries, left: Left))
             {
                 cancel.ThrowIfCancellationRequested();
-                // the visits are bounded as a whole: shared /Kids arrays let a small file name the same nodes a hundred million times
-                if (++visits > 4 * MaxEntries) { Note(Tr.T("Namensbaum /EmbeddedFiles: mehr als {0} Knoten besucht, Rest übergangen", 4 * MaxEntries)); break; }
-                var (node, depth) = pending.Pop();
-                if (!seen.Add(node)) { Note(Tr.T("Namensbaum /EmbeddedFiles: Schleife übergangen")); continue; }
-                if (depth > MaxTreeDepth) { Note(Tr.T("Namensbaum /EmbeddedFiles: tiefer als erlaubt, Rest übergangen")); continue; }
-                if (node.GetArray(Names) is { } pairs)
-                    for (var i = 1; i < pairs.Count && entries < MaxEntries; i += 2, entries++) Take(pairs[i], InvoiceFilePlace.EmbeddedFiles, 0);
-                if (node.GetArray(Kids) is { } kids)
+                if (entries >= MaxEntries)
                 {
-                    // the nodes waiting are bounded too: a /Kids array of millions of entries is not taken whole
-                    if (kids.Count + pending.Count > MaxEntries) Note(Tr.T("Namensbaum /EmbeddedFiles: mehr als {0} Knoten, Rest übergangen", MaxEntries));
-                    for (var i = Math.Min(kids.Count, MaxEntries - pending.Count) - 1; i >= 0; i--)
-                        if (Resolve(doc, kids[i]) is PdfDictionary kid) pending.Push((kid, depth + 1));
+                    Note(Tr.T("Namensbaum /EmbeddedFiles: mehr als {0} Einträge, Rest übergangen", MaxEntries));
+                    break;
                 }
+                entries++;
+                Take(pairs[i + 1], InvoiceFilePlace.EmbeddedFiles, 0);
             }
-            if (entries >= MaxEntries) Note(Tr.T("Namensbaum /EmbeddedFiles: mehr als {0} Einträge, Rest übergangen", MaxEntries));
         });
 
         Guard(Tr.T("Seitenbaum"), () =>

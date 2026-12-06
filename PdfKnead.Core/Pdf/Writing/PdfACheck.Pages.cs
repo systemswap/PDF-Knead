@@ -14,17 +14,20 @@ public static partial class PdfACheck
     /// <summary>The rules on pages and their annotations.</summary>
     private sealed partial class Run
     {
+        /// <summary>The most entries of /Annots of one page that are read.</summary>
+        private const int MaxPageAnnotationsHere = 100_000;
+
         // ------------------------------------------------------------ Pages
 
         public void Page(PdfPage page)
         {
             var dict = page.Dictionary;
-            _pageResources = page.Resources;   // what has no resources of its own draws with these (7.8.3, sentence 18; No. 791)
+            _pageResources = page.Resources;   // what has no resources of its own draws with these (ISO 32000-2, 7.8.3, sentence 18; No. 791)
             if (TriggersNotAllowed(dict, TriggerOwner.Page)) Add(PdfARules.PageTriggers, Tr.T("Eine Seite hat Aktionen beim Öffnen oder Schließen (/AA)."));
             // PDF/A-4 (6.2.4.3): device colours may also rest on an output intent of the page or the colour space of its transparency group
             _pageIntent = Four && dict.GetArray(PdfName.Get("OutputIntents")) is { } pageIntents ? IntentSpace(pageIntents) : null;
             _pageIntentProfile = Four && dict.GetArray(PdfName.Get("OutputIntents")) is { } withProfile ? IntentProfileOf(withProfile) : null;
-            // a page's output intents under the rules of the document's (6.2.3; docs/FEHLERGEDAECHTNIS.md, No. 520)
+            // a page's output intents under the rules of the document's (ISO 19005-4, 6.2.3; docs/FEHLERGEDAECHTNIS.md, No. 520)
             if (Four && dict.GetArray(PdfName.Get("OutputIntents")) is { } ownIntents) IntentList(ownIntents, document: false);
             _pageBlend = Four && dict.GetDictionary(PdfName.Get("Group")) is { } pageGroup && pageGroup.GetName(PdfName.Get("S"))?.Value == "Transparency"
                 ? BlendSpace(pageGroup.Get(PdfName.Get("CS")))
@@ -66,7 +69,7 @@ public static partial class PdfACheck
             // the annotations count as well: their appearances (walked by Annotation) and an opacity or blend mode of their own
             // (docs/FEHLERGEDAECHTNIS.md, No. 496)
             if (dict.Get(PdfName.Get("Annots")) is PdfArray annots)
-                for (var i = 0; i < annots.Count && i < 100_000; i++)
+                for (var i = 0; i < annots.Count && i < MaxPageAnnotationsHere; i++)
                     if (annots.Get(i) is PdfDictionary annot)
                     {
                         Annotation(annot);
@@ -90,13 +93,9 @@ public static partial class PdfACheck
         private static PdfObject? BoxOf(PdfDictionary page, string key)
         {
             var name = PdfName.Get(key);
-            var node = page;
-            for (var depth = 0; node is not null && depth <= 32; depth++)
-            {
+            if (key is not ("MediaBox" or "CropBox")) return page.ContainsKey(name) ? page.Get(name) : null;
+            foreach (var node in ParentChain.Of(page))
                 if (node.ContainsKey(name)) return node.Get(name);
-                if (key is not ("MediaBox" or "CropBox")) return null;
-                node = node.GetDictionary(PdfName.Parent);
-            }
             return null;
         }
 
@@ -174,7 +173,7 @@ public static partial class PdfACheck
                         // bounded together as one stream (No. 1002), counted while joined (No. 1003)
                         {
                             var all = new PdfKnead.Core.Pdf.Content.ContentJoiner(parts.Count);
-                            for (var i = 0; i < parts.Count && i < 10_000; i++)
+                            for (var i = 0; i < parts.Count && i < PdfLimits.MaxContentParts; i++)
                                 if (parts.Get(i) is PdfStream part) all.Add(doc.GetStreamData(part));
                             return all.ToArray();
                         }
@@ -204,17 +203,17 @@ public static partial class PdfACheck
             // test files for part 4e have it (CalRGB artwork without an output intent: valid)
             if (subtype == "3D" && Four && ThreeDData(annot) is { } artwork && artwork.Dictionary.Get(PdfName.Get("ColorSpace")) is { } artworkSpace and not PdfNull)
                 ColorSpace(artworkSpace, null, 0);
-            var flags = annot.GetInteger(PdfName.Get("F"));
-            // the extent of /Rect from its four numbers: a rectangle of width 0 and height 550 has an area in the sense of 6.3.3 (the page
-            // rectangle reader takes it for empty; docs/FEHLERGEDAECHTNIS.md, No. 499)
+            var flags = AnnotationFlagSet.Given(annot);
+            // the extent of /Rect from its four numbers: a rectangle of width 0 and height 550 has an area in the sense of ISO 19005-2, 6.3.3
+            // (the page rectangle reader takes it for empty; docs/FEHLERGEDAECHTNIS.md, No. 499)
             var extent = Extent(annot.Get(PdfName.Get("Rect")));
             var point = extent is (0, 0);
             // PDF/A-1 (6.5.3) asks every annotation for its flags, pop-ups too, and knows no ToggleNoView (PDF 1.5)
             var one = _part.Part() == 1;
             if (flags is null && one) Add(PdfARules.AnnotationPrinted, Tr.T("Bei einer Anmerkung fehlen die Merkmale (/F)."));
-            // (part 4: neither for an annotation whose rectangle is a point, 6.3.2)
+            // (part 4: neither for an annotation whose rectangle is a point, ISO 19005-4, 6.3.2)
             else if (flags is null && subtype != "Popup" && !(Four && point)) Add(PdfARules.AnnotationFlags, Tr.T("Bei einer Anmerkung fehlen die Merkmale (/F)."));
-            if (flags is { } f && ((f & 4) == 0 || (f & (one ? 1 | 2 | 32 : 1 | 2 | 32 | 256)) != 0))
+            if (flags is { } f && (!f.Any(AnnotationFlags.Print) || f.Any(one ? PdfAParts.FlagsNotAllowed & ~AnnotationFlags.ToggleNoView : PdfAParts.FlagsNotAllowed)))
                 Add(PdfARules.AnnotationPrinted, Tr.T("Eine Anmerkung wird nicht gedruckt oder ist verborgen."));
             if (annot.GetNumber(PdfName.Get("CA")) is { } opacity && opacity != 1)
                 Add(PdfARules.AnnotationOpacity, Tr.T("Eine Anmerkung ist durchscheinend (/CA nicht 1)."));
@@ -225,12 +224,12 @@ public static partial class PdfACheck
             }
             else if (TriggersNotAllowed(annot, TriggerOwner.Annotation))
                 Add(PdfARules.AnnotationTriggers, Tr.T("Eine Anmerkung hat Aktionen, die PDF/A-4 nicht zulässt (/AA)."));
-            // a widget that is its field as well (6.4.1: the field has no /AA either)
+            // a widget that is its field as well (ISO 19005-2, 6.4.1: the field has no /AA either)
             if (annot.ContainsKey(PdfName.Get("FT")) && TriggersNotAllowed(annot, TriggerOwner.Field))
                 Add(PdfARules.FieldActions, Tr.T("Ein Formularfeld hat Aktionen bei Eingaben (/AA)."));
             if (_intentSpace is not IccProfile.RgbSpace && (annot.ContainsKey(PdfName.Get("C")) || annot.ContainsKey(PdfName.Get("IC"))))
                 Add(PdfARules.AnnotationColours, Tr.T("Eine Anmerkung hat Farben (/C, /IC), die Ausgabebedingung ist aber nicht RGB."));
-            // an appearance for every annotation but pop-ups, links (and projections) whose /Rect is more than a point (6.3.3)
+            // an appearance for every annotation but pop-ups, links (and projections) whose /Rect is more than a point (ISO 19005-2, 6.3.3)
             // PDF/A-1 (6.9) asks only form fields for an appearance
             // (PDF/A-1, 6.9: a widget needs one even without an area)
             var hasArea = one ? subtype == "Widget" : extent is not null && !point;
@@ -239,7 +238,7 @@ public static partial class PdfACheck
                 if (subtype is not ("Popup" or "Link" or "Projection") && hasArea) Add(PdfARules.AnnotationAppearance, Tr.T("Eine Anmerkung hat kein Erscheinungsbild."));
                 return;
             }
-            // only the normal appearance, and that one (an empty /AP is none of the forms 6.3.3 allows)
+            // only the normal appearance, and that one (an empty /AP is none of the forms ISO 19005-2, 6.3.3 allows)
             if (ap.Entries.Any(e => e.Key.Value != "N")) Add(PdfARules.AppearanceOnlyNormal, Tr.T("Das Erscheinungsbild einer Anmerkung hat mehr als das normale Aussehen."));
             else if (ap.Count == 0) Add(PdfARules.AppearanceOnlyNormal, Tr.T("Das Erscheinungsbild einer Anmerkung ist leer (/AP ohne /N)."));
             var isButton = subtype == "Widget" && FieldType(annot) == "Btn";
@@ -260,7 +259,7 @@ public static partial class PdfACheck
                         }
                     if (looks == 0) Add(PdfARules.ButtonAppearanceStates, Tr.T("Das Erscheinungsbild eines Schaltfelds hat keinen Zustand mit einem Bild."));
                     break;
-                // a normal appearance that refers to nothing (a broken reference) is none of the forms 6.3.3 allows — also for a link
+                // a normal appearance that refers to nothing (a broken reference) is none of the forms ISO 19005-2, 6.3.3 allows — also for a link
                 case not null when ap.ContainsKey(PdfName.Get("N")) && ap.Get(PdfName.Get("N")) is PdfNull:
                 case null when ap.ContainsKey(PdfName.Get("N")):
                     Add(isButton ? PdfARules.ButtonAppearanceStates : PdfARules.AppearanceStream, Tr.T("Das Erscheinungsbild einer Anmerkung verweist auf nichts (/N)."));
@@ -273,11 +272,8 @@ public static partial class PdfACheck
 
         private static string? FieldType(PdfDictionary field)
         {
-            for (var depth = 0; depth < 32 && field is not null; depth++)
-            {
-                if (field.GetName(PdfName.Get("FT"))?.Value is { } type) return type;
-                field = field.GetDictionary(PdfName.Parent)!;
-            }
+            foreach (var node in ParentChain.Of(field))
+                if (node.GetName(PdfName.Get("FT"))?.Value is { } type) return type;
             return null;
         }
     }

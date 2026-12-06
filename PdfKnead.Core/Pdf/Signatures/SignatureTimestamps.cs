@@ -33,7 +33,7 @@ public sealed record SignatureTimestamp(DateTimeOffset Time, string Authority, b
 {
     /// <summary>
     /// Trusted only through a later document time stamp: the service's path no longer holds today, but did at the time that stamp proves the
-    /// token existed (EN 319 102-1, 5.6.2.3; docs/FEHLERGEDAECHTNIS.md, No. 712).
+    /// token existed (ETSI EN 319 102-1, 5.6.2.3; docs/FEHLERGEDAECHTNIS.md, No. 712).
     /// </summary>
     public bool ThroughProof { get; init; }
 
@@ -95,7 +95,7 @@ public static class SignatureTimestamps
 
     /// <summary>
     /// What makes a token unfit to be built into a new signature, or null: signed with SHA-1 or MD5, without the service's certificate, the
-    /// certificate not valid at the time it confirms or not meant for time stamps (RFC 3161, 2.3; EN 319 142-1, 6.2.1 and the draft V1.3.0,
+    /// certificate not valid at the time it confirms or not meant for time stamps (RFC 3161, 2.3; ETSI EN 319 142-1, 6.2.1 and the draft V1.3.0,
     /// 6.2.1; docs/FEHLERGEDAECHTNIS.md, No. 528). The status, nonce, imprint and the service's signature are checked when the answer is
     /// processed; trust in the service stays a hint (a service of one's own may be entered).
     /// </summary>

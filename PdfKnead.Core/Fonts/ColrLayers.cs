@@ -51,15 +51,15 @@ public sealed class ColrLayers
     {
         if (font.Table("COLR") is not { Length: >= 14 } colr || font.Table("CPAL") is not { Length: >= 14 } cpal) return null;
         var t = new TableData(font.FileData);
-        // versions 0 and 1 (10.3.2); a reader does not use a version it does not know (1.3; docs/FEHLERGEDAECHTNIS.md, No. 1149)
+        // versions 0 and 1 (OpenType 10.3.2); a reader does not use a version it does not know (1.3; docs/FEHLERGEDAECHTNIS.md, No. 1149)
         if (t.U16(colr.Offset) > 1) return null;
         int baseCount = t.U16(colr.Offset + 2), baseAt = t.U32(colr.Offset + 4), layerAt = t.U32(colr.Offset + 8), layerCount = t.U16(colr.Offset + 12);
         // the records only as far as they lie inside the table (an Offset32 of 2³¹ or more reads as negative)
         baseCount = Fit(baseAt, baseCount, 6, colr.Length);
         layerCount = Fit(layerAt, layerCount, 4, colr.Length);
         if (baseCount == 0 || layerCount == 0) return null;   // a version 1 table without version 0 records
-        // CPAL: without a usable table COLR is ignored (10.1 sentence 23); version 0 or 1 (11.1), at least one palette with one entry (11
-        // sentences 14–15), and the colour records of the default palette inside the array and the table (11 sentence 19, 11.2 sentence 3)
+        // CPAL: without a usable table COLR is ignored (OpenType 10.1 sentence 23); version 0 or 1 (OpenType 11.1), at least one palette with one
+        // entry (11 sentences 14–15), and the colour records of the default palette inside the array and the table (11 sentence 19, 11.2 sentence 3)
         if (t.U16(cpal.Offset) > 1) return null;
         int entries = t.U16(cpal.Offset + 2), palettes = t.U16(cpal.Offset + 4), records = t.U16(cpal.Offset + 6), recordsAt = t.U32(cpal.Offset + 8);
         if (entries == 0 || palettes == 0 || 12 + 2 * palettes > cpal.Length) return null;
@@ -77,12 +77,12 @@ public sealed class ColrLayers
     /// <param name="glyph">The base glyph.</param>
     /// <returns>
     /// The layers; null if the glyph is no base glyph of a version 0 record, has no layers or more than <see cref="MaxLayers"/>, or names a layer glyph
-    /// or palette entry the font lacks (10.3.3 sentences 10, 21, 24) — such a glyph is drawn with its own outline.
+    /// or palette entry the font lacks (OpenType 10.3.3 sentences 10, 21, 24) — such a glyph is drawn with its own outline.
     /// </returns>
     public IReadOnlyList<ColrLayer>? Layers(int glyph)
     {
         if (glyph < 0 || glyph >= _glyphCount) return null;
-        // the records are sorted by glyph (10.3.3 sentences 11–12): a binary search
+        // the records are sorted by glyph (OpenType 10.3.3 sentences 11–12): a binary search
         int lo = 0, hi = _baseCount - 1;
         while (lo <= hi)
         {
@@ -96,7 +96,8 @@ public sealed class ColrLayers
         return null;
     }
 
-    /// <summary>The layers <paramref name="first"/> to <paramref name="first"/> + <paramref name="count"/> − 1 of the layer records (10.3.3 sentences 13–15).</summary>
+    /// <summary>The layers <paramref name="first"/> to <paramref name="first"/> + <paramref name="count"/> − 1 of the layer records
+    /// (OpenType 10.3.3 sentences 13–15).</summary>
     private ColrLayer[]? Slice(int first, int count)
     {
         if (count == 0 || count > MaxLayers || first + count > _layerCount) return null;
@@ -108,12 +109,12 @@ public sealed class ColrLayers
             if (layer >= _glyphCount) return null;
             if (entry == 0xFFFF)
             {
-                // the text colour of the application (10.3.3 sentence 25, 11.6.1)
+                // the text colour of the application (OpenType 10.3.3 sentence 25, 11.6.1)
                 result[i] = new ColrLayer(layer, null, 255);
                 continue;
             }
             if (entry >= _entries) return null;
-            var colour = _colours + entry * 4;   // blue, green, red, alpha (11.2)
+            var colour = _colours + entry * 4;   // blue, green, red, alpha (OpenType 11.2)
             result[i] = new ColrLayer(layer, (_data.Bytes[colour + 2] << 16) | (_data.Bytes[colour + 1] << 8) | _data.Bytes[colour], _data.Bytes[colour + 3]);
         }
         return result;

@@ -192,7 +192,7 @@ public static class ValidationReport
         return sections;
     }
 
-    /// <summary>The process of EN 319 102-1 the result rests on: with a proof from a document time stamp LTA (5.6), with a trusted time stamp the validation with time (5.5), else the basic one (5.3).</summary>
+    /// <summary>The process of ETSI EN 319 102-1 the result rests on: with a proof from a document time stamp LTA (5.6), with a trusted time stamp the validation with time (5.5), else the basic one (5.3).</summary>
     private static string Process(SignatureCheck check) =>
         check.ProvenAt is not null ? Tr.T("Langzeitprüfung mit Archiv-Zeitstempel (EN 319 102-1, 5.6)")
         : check.Timestamp is { Valid: true, Trusted: true } ? Tr.T("Prüfung mit Zeitnachweis (EN 319 102-1, 5.5)")

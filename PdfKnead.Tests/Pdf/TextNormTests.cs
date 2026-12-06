@@ -73,7 +73,7 @@ public sealed class TextNormTests
     /// <summary>
     /// A code without a glyph name in a non-embedded font (0x9B is empty in StandardEncoding): /ToUnicode decides — here „º“, the glyph of
     /// 0xEB (ordmasculine); without /ToUnicode nothing (the code as Latin-1 is a control character). Before, the raw code went through the
-    /// MacRoman cmap of the substitute program and drew „õ“ (special rule A85; docs/FEHLERGEDAECHTNIS.md, No. 769).
+    /// MacRoman cmap of the substitute program and drew „õ“ (S-A A85; docs/FEHLERGEDAECHTNIS.md, No. 769).
     /// </summary>
     [Fact]
     public void NotEmbedded_CodeWithoutName_GoesByToUnicode()

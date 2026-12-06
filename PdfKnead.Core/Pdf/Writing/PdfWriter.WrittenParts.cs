@@ -55,7 +55,7 @@ public static partial class PdfWriter
                 (d.ContainsKey(PdfName.Get("FontName")) || d.ContainsKey(PdfName.Get("Flags")));
         }
 
-        /// <summary>The entries of a file specification dictionary (Table 43).</summary>
+        /// <summary>The entries of a file specification dictionary (ISO 32000-2, Table 43).</summary>
         private static readonly HashSet<string> FileSpecKeys =
             ["Type", "FS", "F", "UF", "DOS", "Mac", "Unix", "ID", "V", "EF", "RF", "Desc", "CI", "Thumb", "EP", "AFRelationship"];
 
@@ -66,7 +66,7 @@ public static partial class PdfWriter
         private static readonly HashSet<string> NotFileSpecHolders = ["Win", "Mac", "Unix", "Movie"];
 
         /// <summary>
-        /// Keys under which the norm puts a file specification given directly: a file attachment's /FS (Table 187), the /F of an action that
+        /// Keys under which the norm puts a file specification given directly: a file attachment's /FS (ISO 32000-2, Table 187), the /F of an action that
         /// opens or names a file (GoToR, GoToE, Launch, ImportData, SubmitForm; 12.6.4), a media clip's /D (13.2.4.2), the items of /AF (14.13)
         /// and the values of a name tree (/Names; /EmbeddedFiles, 7.7.4). Elsewhere a dictionary without /Type is no file specification, even
         /// with only keys of Table 43 — a private dictionary of a program (under /PieceInfo, a key of its own) got /Type /Filespec and /UF added
@@ -81,7 +81,7 @@ public static partial class PdfWriter
         private readonly Queue<(int Number, PdfDictionary Dict, Source? Source)> _liftedQueue = new();
 
         /// <summary>
-        /// Whether a dictionary is a file specification: /Type /Filespec, or — without /Type — no entry outside Table 43 and a file named (/F,
+        /// Whether a dictionary is a file specification: /Type /Filespec, or — without /Type — no entry outside ISO 32000-2, Table 43 and a file named (/F,
         /// /UF, /DOS, /Mac, /Unix a string) or carried (/EF, /RF, /EP a dictionary). A thread names its first bead with /F, a dictionary: not a
         /// file specification.
         /// </summary>
@@ -104,7 +104,7 @@ public static partial class PdfWriter
         }
 
         /// <summary>
-        /// A file specification as Table 43 asks of writers; null if nothing changes. /Type /Filespec (required with /EF, /RF or /EP,
+        /// A file specification as ISO 32000-2, Table 43 asks of writers; null if nothing changes. /Type /Filespec (required with /EF, /RF or /EP,
         /// recommended always); /F where no platform name (/DOS, /Mac, /Unix) stands — taken from /UF —; /UF beside /F (PDF 1.7) where the bytes
         /// of /F read as text without doubt: 7-bit ASCII, or a text string with its byte order mark. Other bytes are a platform's file name in
         /// an unknown encoding (7.11.2.1: passed on without conversion); a /UF made from them could name another file — and readers take /UF
@@ -121,14 +121,14 @@ public static partial class PdfWriter
             var uf = dict.Get(UfKey) as PdfString;
             if (Absent(F) && Absent(DosKey) && Absent(MacKey) && Absent(UnixKey) && uf is not null)
                 Copy().Set(F, new PdfString(PdfTextEncoding.Encode(uf.ToText())));
-            // no file named at all: /F is required where /DOS, /Mac and /Unix are absent (Table 43) — a neutral name, /UF follows from it below
-            // (before, the specification went out without one; docs/FEHLERGEDAECHTNIS.md, No. 897)
+            // no file named at all: /F is required where /DOS, /Mac and /Unix are absent (ISO 32000-2, Table 43) — a neutral name, /UF follows
+            // from it below (before, the specification went out without one; docs/FEHLERGEDAECHTNIS.md, No. 897)
             if (Absent(F) && Absent(DosKey) && Absent(MacKey) && Absent(UnixKey) && uf is null)
             {
                 f = new PdfString("Anhang"u8.ToArray());
                 Copy().Set(F, f);
             }
-            if (Absent(UfKey) && f is not null && CompareVersions(_version, "1.7") >= 0 && UnambiguousText(f) is { } text)
+            if (Absent(UfKey) && f is not null && _version >= PdfVersion.V17 && UnambiguousText(f) is { } text)
                 Copy().Set(UfKey, new PdfString(PdfTextEncoding.Encode(text)));
             return copy;
         }
@@ -145,7 +145,7 @@ public static partial class PdfWriter
         }
 
         /// <summary>
-        /// An object with its file specifications as Table 43 asks (<see cref="FileSpecFixed"/>) and its Type 3 functions as Table 41 asks
+        /// An object with its file specifications as ISO 32000-2, Table 43 asks (<see cref="FileSpecFixed"/>) and its Type 3 functions as Table 41 asks
         /// (<see cref="StitchingFixed"/>), in its direct parts as well; a file specification with /EF or /RF and a collection item (/CI) given
         /// directly go into objects of their own (Table 43: indirectly referenced), written with the object's source. The object itself when
         /// nothing changes.
@@ -178,7 +178,7 @@ public static partial class PdfWriter
         /// </summary>
         internal const string OwnPrefix = "PDFK";
 
-        /// <summary>Whether a written dictionary holds a key of PDF-Knead's own (Annex E.2), seen by <see cref="NoteOwnKey"/>.</summary>
+        /// <summary>Whether a written dictionary holds a key of PDF-Knead's own (ISO 32000-2, Annex E.2), seen by <see cref="NoteOwnKey"/>.</summary>
         private bool _ownKeysWritten;
 
         private void NoteOwnKey(PdfName key)
@@ -204,8 +204,8 @@ public static partial class PdfWriter
         /// </summary>
         private void DeclareOwnExtension(PdfDictionary catalog)
         {
-            var own = OwnPrefixRegistered && (_ownKeysWritten || catalog.ContainsKey(Editing.ElementStore.CatalogKey)) && CompareVersions(_version, "1.7") >= 0;
-            var current = catalog.GetRaw(ExtensionDeclarations.Key) as PdfDictionary;   // written directly (7.12.1)
+            var own = OwnPrefixRegistered && (_ownKeysWritten || catalog.ContainsKey(Editing.ElementStore.CatalogKey)) && _version >= PdfVersion.V17;
+            var current = catalog.GetRaw(ExtensionDeclarations.Key) as PdfDictionary;   // written directly (ISO 32000-2, 7.12.1)
             if (!own && current?.ContainsKey(PdfName.Get(OwnPrefix)) != true) return;
             var extensions = new PdfDictionary();
             if (current is not null)
@@ -236,7 +236,7 @@ public static partial class PdfWriter
                 // a byte string, or an array of them, is no text (No. 796)
                 case PdfString or PdfArray when holder is not null && ByteStringKeys.Contains(holder):
                     return value;
-                // below 2.0 a text string in UTF-8 (new in 2.0, 7.9.2.2) as the lower versions have it (No. 784)
+                // below 2.0 a text string in UTF-8 (new in 2.0, ISO 32000-2, 7.9.2.2) as the lower versions have it (No. 784)
                 case PdfString text when !Pdf20 && Utf8TextAsBefore(text) is { } before:
                     return before;
                 case PdfArray array:
@@ -245,7 +245,7 @@ public static partial class PdfWriter
                     // the keys of a name tree's leaf (every other item of /Names) and the lookup string of [/Indexed base hival lookup] are bytes
                     var treeKeys = holder == "Names";
                     var indexed = array.Count == 4 && array.Get(0) is PdfName { Value: "Indexed" };
-                    for (var i = 0; i < array.Count && i < 100_000; i++)
+                    for (var i = 0; i < array.Count && i < PdfLimits.MaxArrayItems; i++)
                     {
                         var item = array[i];
                         if (item is PdfString ? Pdf20 || treeKeys && i % 2 == 0 || indexed : item is not (PdfDictionary or PdfArray)) continue;
@@ -270,8 +270,8 @@ public static partial class PdfWriter
                     var spec = (holder is null ? IsFileSpecification(dict)
                         : !NotFileSpecHolders.Contains(holder) && IsFileSpecification(dict) &&
                           (FileSpecHolders.Contains(holder) || dict.Get(PdfName.Type) is PdfName { Value: "Filespec" }));
-                    // integer entries as read — a function's (No. 905), a key into the parent tree (No. 906); a stitching function then as Table 41
-                    // asks
+                    // integer entries as read — a function's (No. 905), a key into the parent tree (No. 906); a stitching function then as
+                    // ISO 32000-2, Table 41 asks
                     PdfDictionary? integers = null;
                     if (!spec && IntegersAsRead(dict) is { } asRead)
                     {
@@ -289,7 +289,7 @@ public static partial class PdfWriter
                         NoteOwnKey(key);
                         if (item is PdfString ? Pdf20 : item is not (PdfDictionary or PdfArray)) continue;
                         var walked = PartsWalk(item, source, depth + 1, top: false, holder: key.Value);
-                        // a collection item of a file specification is indirectly referenced (Table 43)
+                        // a collection item of a file specification is indirectly referenced (ISO 32000-2, Table 43)
                         if (spec && key == CiKey && walked is PdfDictionary item2) walked = Lifted(item2, source);
                         if (!ReferenceEquals(walked, item)) (changed ??= []).Add((key, walked));
                     }
@@ -306,7 +306,7 @@ public static partial class PdfWriter
                         if (ReferenceEquals(result, dict)) result = CloneWithResolver(dict);
                         result.Remove(BeadsKey);
                     }
-                    // with an embedded file or related files the specification is indirectly referenced (Table 43)
+                    // with an embedded file or related files the specification is indirectly referenced (ISO 32000-2, Table 43)
                     return !top && spec && (Present(result, EfKey) || Present(result, RfKey)) ? Lifted(result, source) : result;
                 }
                 default:
@@ -362,7 +362,7 @@ public static partial class PdfWriter
         }
 
         /// <summary>
-        /// A Type 3 function as Table 41 asks, written as this program reads it (<see cref="Graphics.StitchingFunction"/>); null if nothing
+        /// A Type 3 function as ISO 32000-2, Table 41 asks, written as this program reads it (<see cref="Graphics.StitchingFunction"/>); null if nothing
         /// changes. /Bounds with k − 1 numbers: the one too many some generators write — the last at the end of the domain — left out
         /// (S-A A19); /Encode with 2 × k numbers: missing or short, [0 1] for each function, longer, its first 2 × k (S-A A89); an entry of
         /// either that is not a number as read, 0. A function this program cannot read (no functions, /Bounds of another length) stays as it is.
@@ -393,7 +393,7 @@ public static partial class PdfWriter
             if (!AsWritten(dict.Get(EncodeKey), encode)) (copy ??= CloneWithResolver(dict)).Set(EncodeKey, NumberArray(encode));
             return copy;
 
-            // 7.10.4, Table 41: the bounds lie within the domain — from 2.0 a first bound may equal Domain0 and a last one Domain1 (that function
+            // ISO 32000-2, 7.10.4, Table 41: the bounds lie within the domain — from 2.0 a first bound may equal Domain0 and a last one Domain1 (that function
             // only at that point, x' its first Encode value), 1.x asks Domain0 < Bounds0 and the last bound < Domain1. The function as this
             // program reads it (StitchingFunction) is kept: the bound moves to the edge (2.0) or a hair inside it (1.x: 1/100 000 of the domain,
             // the decision of 12.11.2026 to keep the version asked for — before, the file was raised to 2.0 and its other objects

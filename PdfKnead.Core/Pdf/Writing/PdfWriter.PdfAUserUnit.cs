@@ -41,7 +41,7 @@ public static partial class PdfWriter
                 if (Math.Min(Math.Abs(page.MediaBox.Width), Math.Abs(page.MediaBox.Height)) / factor < 3) continue;
                 _pageUnits[page.Dictionary] = factor;
                 if (page.Dictionary.GetRaw(Annots) is { } raw && Look(raw, _sources[item.Source]) is (PdfArray annots, var from) && from is not null)
-                    for (var i = 0; i < annots.Count && i < 100_000; i++)
+                    for (var i = 0; i < annots.Count && i < MaxPageAnnotationsHere; i++)
                         if (annots[i] is PdfReference r) _annotationUnits[(from, r.Id.Number)] = factor;
             }
         }
@@ -62,8 +62,8 @@ public static partial class PdfWriter
                 if (dict.GetRaw(PdfName.Get(key)) is { } raw && PdfAResolve(raw, source) is PdfArray { Count: 4 } box &&
                     Enumerable.Range(0, 4).Select(i => PdfAResolve(box[i], source)?.AsNumber()).ToArray() is var numbers && numbers.All(n => n is { } v && double.IsFinite(v)))
                     dict.Set(PdfName.Get(key), Box([.. numbers.Select(n => n!.Value)], factor));
-            // viewports (12.9): their boxes and the origins of their measures lie in default user space, the measures convert from it — with
-            // a larger unit, one new unit is factor old ones (docs/FEHLERGEDAECHTNIS.md, No. 579)
+            // viewports (ISO 32000-2, 12.9): their boxes and the origins of their measures lie in default user space, the measures convert
+            // from it — with a larger unit, one new unit is factor old ones (docs/FEHLERGEDAECHTNIS.md, No. 579)
             if (dict.GetRaw(PdfName.Get("VP")) is { } vpRaw && Look(vpRaw, source) is (PdfArray viewports, var vpFrom))
             {
                 var shrunk = new PdfArray();

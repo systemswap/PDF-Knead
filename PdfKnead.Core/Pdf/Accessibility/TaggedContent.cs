@@ -384,7 +384,7 @@ internal static class TaggedContent
                     return;
                 }
                 var own = NumberTree.KeyOf(form.Dictionary.Get(StructParents));
-                // without resources of its own: those of the page (7.8.3, sentence 18; docs/FEHLERGEDAECHTNIS.md, No. 791)
+                // without resources of its own: those of the page (ISO 32000-2, 7.8.3, sentence 18; docs/FEHLERGEDAECHTNIS.md, No. 791)
                 var resources = form.Dictionary.GetDictionary(PdfName.Resources) ?? _pageResources ?? outerResources;
                 if (Stream(data, resources, own ?? key, own is not null ? [] : mcids, around, depth + 1, open)) _formsWithMcids.Add(form);
             }

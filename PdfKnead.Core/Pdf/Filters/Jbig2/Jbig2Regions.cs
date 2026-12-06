@@ -58,11 +58,11 @@ internal sealed class Jbig2TextParams
 /// <summary>The decoding procedures of ITU-T T.88, clause 6.</summary>
 internal static class Jbig2Regions
 {
-    // Context for SLTP with TPGDON (6.2.5.7), in the bit order of 6.2.5.3
+    // Context for SLTP with TPGDON (ITU-T T.88, 6.2.5.7), in the bit order of 6.2.5.3
     private static readonly int[] TpgdonContexts = [0x9B25, 0x0795, 0x00E5, 0x0195];
 
     /// <summary>
-    /// Context for SLTP with the extended template (T.88 Amd. 2, GBTEMPLATE 0 and EXTTEMPLATE 1): Figure 8 gives the pixel values of the
+    /// Context for SLTP with the extended template (ITU-T T.88 Amd. 2, GBTEMPLATE 0 and EXTTEMPLATE 1): Figure 8 gives the pixel values of the
     /// template of GBTEMPLATE 0 — rows −2, −1, 0 with 5, 7 and 4 pixels, „10011“, „0110010“, „0101“ from left to right —; Figure 3(b) has the
     /// same shape, so each value goes to the pixel of Figure 3(b) at the same place, the AT pixels at their nominal places (6.2.5.7, NOTE: the
     /// same values wherever the AT pixels are). In the bit order of <see cref="ExtendedRow"/>: 0x5749. No conformance data covers it; the
@@ -87,7 +87,7 @@ internal static class Jbig2Regions
         return context;
     }
 
-    /// <summary>Context for SLTP with TPGRON (6.3.5.6) per template, in the bit order of <see cref="Refine"/>.</summary>
+    /// <summary>Context for SLTP with TPGRON (ITU-T T.88, 6.3.5.6) per template, in the bit order of <see cref="Refine"/>.</summary>
     internal static readonly int[] TpgronContexts = [0x0100, 0x0080];
 
     private static int P(byte[] data, int row, int x, int width) =>
@@ -96,7 +96,7 @@ internal static class Jbig2Regions
     // ------------------------------------------------------------ 6.2 Generic region
 
     /// <summary>
-    /// Generic region, arithmetic (6.2.5). The context is formed per row from three
+    /// Generic region, arithmetic (ITU-T T.88, 6.2.5). The context is formed per row from three
     /// shift registers (rows −2, −1, 0) and the AT pixels, in the bit order of
     /// Figures 3–6 of the standard; otherwise the fixed SLTP contexts would not match.
     /// With <paramref name="extended"/> (template 0 only, Amd. 2): the template of Figure 3(b), see <see cref="ExtendedRow"/>.
@@ -226,7 +226,7 @@ internal static class Jbig2Regions
     }
 
     /// <summary>
-    /// One row with the extended template (T.88 Amd. 2; 6.2.5.3, Figure 3(b); 6.2.5.4): four fixed pixels — the current row at x − 1 and the row
+    /// One row with the extended template (ITU-T T.88 Amd. 2; 6.2.5.3, Figure 3(b); 6.2.5.4): four fixed pixels — the current row at x − 1 and the row
     /// above at x + 1, x, x − 1, in bits 0 to 3 — and the twelve AT pixels A1 … A12 in bits 4 to 15. The order of the bits is free (6.2.5.3:
     /// consistent, independent of the AT positions); the SLTP context <see cref="ExtendedTpgdonContext"/> is formed in the same order. The
     /// positions are checked with the conformance stream TT7 of Annex K (docs/FEHLERGEDAECHTNIS.md, No. 966).
@@ -293,7 +293,7 @@ internal static class Jbig2Regions
     private static int Window(byte[] data, int row, int i, int stride) => row < 0 ? 0
         : data[row + i] << 16 | (i + 1 < stride ? data[row + i + 1] << 8 : 0) | (i + 2 < stride ? data[row + i + 2] : 0);
 
-    /// <summary>Generic region with MMR (6.2.6), using Group 4 from the CCITT filter.</summary>
+    /// <summary>Generic region with MMR (ITU-T T.88, 6.2.6), using Group 4 from the CCITT filter.</summary>
     public static Jbig2Bitmap Mmr(byte[] data, int start, int end, int width, int height, out int endByte, Jbig2Budget budget)
     {
         budget.Allocate(width, height);
@@ -306,7 +306,7 @@ internal static class Jbig2Regions
     // ------------------------------------------------------------ 6.3 Refinement
 
     /// <summary>
-    /// Refinement (6.3.5): a new bitmap from a reference bitmap (shifted by dx, dy) and the
+    /// Refinement (ITU-T T.88, 6.3.5): a new bitmap from a reference bitmap (shifted by dx, dy) and the
     /// neighbours already decoded. Template 0: 13 context bits with two AT pixels; template 1: 10.
     /// </summary>
     public static Jbig2Bitmap Refine(MqDecoder dec, byte[] cx, int width, int height, int template, Jbig2Bitmap reference,
@@ -363,7 +363,7 @@ internal static class Jbig2Regions
 
     // ------------------------------------------------------------ 6.5 Symbol dictionary
 
-    /// <summary>Decodes a symbol dictionary segment (6.5, 7.4.2).</summary>
+    /// <summary>Decodes a symbol dictionary segment (ITU-T T.88, 6.5, 7.4.2).</summary>
     public static Jbig2SymbolDictionary SymbolDictionary(byte[] d, int p, int end, List<Jbig2Bitmap> input, Queue<Jbig2Huffman> custom,
         Jbig2SymbolDictionary? previous, Jbig2Budget budget)
     {
@@ -394,7 +394,7 @@ internal static class Jbig2Regions
         var cx = new Jbig2Contexts();
         if ((flags & 0x100) != 0 && previous is { Gb: { } gb, Gr: { } gr })
         {
-            // Reuse the contexts of the previous dictionary (7.4.2.2)
+            // Reuse the contexts of the previous dictionary (ITU-T T.88, 7.4.2.2)
             cx.Gb = (byte[])gb.Clone();
             cx.Gr = (byte[])gr.Clone();
         }
@@ -403,7 +403,7 @@ internal static class Jbig2Regions
 
         var all = new List<Jbig2Bitmap>(input.Count + numNew);
         all.AddRange(input);
-        // SBSYMCODELEN of an aggregation (6.5.8.2.3): with Huffman at least 1
+        // SBSYMCODELEN of an aggregation (ITU-T T.88, 6.5.8.2.3): with Huffman at least 1
         var symbolCodeLength = Jbig2Read.CeilLog2((long)input.Count + numNew);
         if (huff) symbolCodeLength = Math.Max(1, symbolCodeLength);
         var newCount = 0;
@@ -441,7 +441,7 @@ internal static class Jbig2Regions
                     if (instances <= 0 || instances > 1 << 20) throw Bad();
                     if (instances > 1)
                     {
-                        // Aggregate: a small text region made of symbols already known (6.5.8.2.1)
+                        // Aggregate: a small text region made of symbols already known (ITU-T T.88, 6.5.8.2.1)
                         var text = new Jbig2TextParams
                         {
                             Huffman = huff, Refine = true, Width = symbolWidth, Height = heightClassHeight, Instances = instances,
@@ -455,7 +455,7 @@ internal static class Jbig2Regions
                     }
                     else if (huff)
                     {
-                        // One refined symbol, refinement coded arithmetically in BMSIZE bytes (6.5.8.2.2)
+                        // One refined symbol, refinement coded arithmetically in BMSIZE bytes (ITU-T T.88, 6.5.8.2.2)
                         var id = (int)hr!.ReadBits(symbolCodeLength);
                         var rdx = Jbig2Huffman.Standard(15).Value(hr);
                         var rdy = Jbig2Huffman.Standard(15).Value(hr);
@@ -479,7 +479,7 @@ internal static class Jbig2Regions
 
             if (huff && !refagg)
             {
-                // Collective bitmap of the height class: uncompressed or MMR, then split into symbols (6.5.9)
+                // Collective bitmap of the height class: uncompressed or MMR, then split into symbols (ITU-T T.88, 6.5.9)
                 var size = tableBmSize!.Value(hr!);
                 hr!.Align();
                 var start = hr.BytePosition;
@@ -508,7 +508,7 @@ internal static class Jbig2Regions
             }
         }
 
-        // Exported symbols: alternating runs of "not exported" / "exported" (6.5.10)
+        // Exported symbols: alternating runs of "not exported" / "exported" (ITU-T T.88, 6.5.10)
         var exported = new List<Jbig2Bitmap>(Math.Min(numExported, all.Count));
         var exportFlag = false;
         var zeroRuns = 0;
@@ -537,7 +537,7 @@ internal static class Jbig2Regions
     // ------------------------------------------------------------ 6.4 Text region
 
     /// <summary>
-    /// Text region (6.4.5): places symbols side by side in strips, optionally refined.
+    /// Text region (ITU-T T.88, 6.4.5): places symbols side by side in strips, optionally refined.
     /// Arithmetic via <paramref name="dec"/> or Huffman via <paramref name="hr"/>.
     /// </summary>
     public static Jbig2Bitmap Text(Jbig2TextParams p, MqDecoder? dec, Jbig2Contexts cx, Jbig2BitReader? hr, byte[] data, int dataEnd, Jbig2Budget budget)
@@ -621,7 +621,7 @@ internal static class Jbig2Regions
         return bm;
     }
 
-    /// <summary>Reads the run-length coded Huffman table of the symbol IDs of a text region (7.4.3.1.7).</summary>
+    /// <summary>Reads the run-length coded Huffman table of the symbol IDs of a text region (ITU-T T.88, 7.4.3.1.7).</summary>
     public static Jbig2Huffman SymbolIdTable(Jbig2BitReader hr, int symbols)
     {
         var runLengths = new int[35];
@@ -662,7 +662,7 @@ internal static class Jbig2Regions
 
     // ------------------------------------------------------------ 6.7 Patterns, 6.6 Halftone
 
-    /// <summary>Decodes a pattern dictionary (6.7): the collective bitmap split into GRAYMAX + 1 patterns.</summary>
+    /// <summary>Decodes a pattern dictionary (ITU-T T.88, 6.7): the collective bitmap split into GRAYMAX + 1 patterns.</summary>
     public static List<Jbig2Bitmap> PatternDictionary(byte[] d, int p, int end, Jbig2Budget budget)
     {
         var flags = Jbig2Read.U8(d, p, end);
@@ -682,7 +682,7 @@ internal static class Jbig2Regions
         return patterns;
     }
 
-    /// <summary>Decodes a halftone region (6.6).</summary>
+    /// <summary>Decodes a halftone region (ITU-T T.88, 6.6).</summary>
     public static Jbig2Bitmap Halftone(byte[] d, int p, int end, int width, int height,
         List<Jbig2Bitmap> patterns, Jbig2Budget budget)
     {
@@ -707,7 +707,7 @@ internal static class Jbig2Regions
         Jbig2Bitmap? skip = null;
         if (enableSkip)
         {
-            // Do not decode grid points whose pattern would lie completely outside (6.6.5.1)
+            // Do not decode grid points whose pattern would lie completely outside (ITU-T T.88, 6.6.5.1)
             skip = new Jbig2Bitmap(gw, gh);
             for (var mg = 0; mg < gh; mg++)
             for (var ng = 0; ng < gw; ng++)
@@ -717,7 +717,7 @@ internal static class Jbig2Regions
             }
         }
 
-        // Greyscale image (C.5): bit planes from the most significant bit down, Gray code
+        // Greyscale image (ITU-T T.88, C.5): bit planes from the most significant bit down, Gray code
         var bpp = Jbig2Read.CeilLog2(patterns.Count);
         var planes = new Jbig2Bitmap[bpp];
         var dec = mmr ? null : new MqDecoder(d, p, end);

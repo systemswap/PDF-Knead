@@ -167,7 +167,7 @@ public static class SkiaRenderer
         var items = list.Items.Span;
         var baseLevel = canvas.Save();
         canvas.ClipRect(deviceArea);
-        // The page is an isolated group on a transparent backdrop, the paper comes only afterwards (11.4.7): with blend modes on a
+        // The page is an isolated group on a transparent backdrop, the paper comes only afterwards (ISO 32000-2, 11.4.7): with blend modes on a
         // layer of its own, otherwise they would blend with the white of the paper (/Color on an empty backdrop became white,
         // issue18032). RestoreToCount(baseLevel) composites it onto the paper at the end
         if (pageGroup && list.UsesBlendModes) canvas.SaveLayer(deviceArea, null);
@@ -197,7 +197,7 @@ public static class SkiaRenderer
         var skipUntil = 0;   // group with opacity 0: skip its entries up to here
         var boundary = groups.Length > 0 ? groups[0].Start : int.MaxValue;   // from this entry on something changes
 
-        // NoZoom (12.5.3; docs/FEHLERGEDAECHTNIS.md, No. 576): inside such a range page space is scaled about its anchor before it goes to
+        // NoZoom (ISO 32000-2, 12.5.3; docs/FEHLERGEDAECHTNIS.md, No. 576): inside such a range page space is scaled about its anchor before it goes to
         // the device; the range in which the current matrix holds ends at zoomEnd, the next one starts at zoomNext
         var noZoom = noZoomScale is > 0 and < 1 ? list.NoZoom : [];
         var basePageToDevice = pageToDevice;
@@ -280,7 +280,7 @@ public static class SkiaRenderer
             // layer. Exact would be replacing by the shape of the group; Skia does not know it, its coverage is a good approximation.
             using var layerPaint = new SKPaint { Color = new SKColor(0, 0, 0, node.Alpha), BlendMode = Blend(node.BlendMode) };
             canvas.ResetMatrix();
-            // A non-isolated group with blending inside starts with the backdrop (11.4.4): its elements mix with what lies beneath. Put back
+            // A non-isolated group with blending inside starts with the backdrop (ISO 32000-2, 11.4.4): its elements mix with what lies beneath. Put back
             // with its opacity (and mask) the backdrop's share comes out again — B + αg·m·(L − B) (docs/FEHLERGEDAECHTNIS.md, No. 567). Only then, so that nothing else changes (tempo, V-13). The record's Bounds
             // reach Skia wrongly in SkiaSharp 3.119 (nothing would be drawn), so the area is set as clip before; CloseLayer restores it.
             // Without a mask the layer goes back with exactly that, αg·L + (1 − αg)·B (an arithmetic blender): drawn over B as usual it would
@@ -430,7 +430,7 @@ public static class SkiaRenderer
                 AppendPath(list, item.Path, path);
                 path.FillType = item.EvenOdd ? SKPathFillType.EvenOdd : SKPathFillType.Winding;
 
-                // Fill and stroke in one operator (B) act like a knockout group (11.7.4.4): the stroke blends with the backdrop, not
+                // Fill and stroke in one operator (B) act like a knockout group (ISO 32000-2, 11.7.4.4): the stroke blends with the backdrop, not
                 // with its own fill — with blend mode or opacity a layer of its own, in which the stroke replaces the fill (otherwise
                 // yellow with Difference over the yellow fill turns black, issue17215)
                 var pair = item.Kind == DisplayItemKind.FillStroke && !knockout && !overprintPreview
@@ -463,7 +463,7 @@ public static class SkiaRenderer
                         canvas.DrawPath(path, fill);
                         // Area without width or height (grid made of "x y w 0 re f", issue4260): Skia paints nothing, common PDF readers
                         // paint the pixel underneath — as the finest line. Only truly degenerate areas: narrow but real ones (small glyphs,
-                        // fine hatching) became visibly bolder with an outline (measured: 13 pages worse)
+                        // fine hatching) became visibly bolder with an outline (measured: 13 pages worse; S-A A45)
                         if (!item.Glyph && Math.Min(Math.Abs(item.Right - item.Left), Math.Abs(item.Bottom - item.Top)) < 1e-6)
                         {
                             fill.Style = SKPaintStyle.Stroke;
@@ -715,7 +715,7 @@ public static class SkiaRenderer
         if (Math.Max(tiling.XStep, tiling.YStep) * s <= MaxCellPixels) return false;
         var box = tiling.Box;
         // Only without overlap (cell not larger than the spacing): otherwise neighbouring copies would appear twice
-        // (with rounding tolerance: issue6737 has BBox 695.256 with spacing 695.255)
+        // (with rounding tolerance: issue6737 has BBox 695.256 with spacing 695.255; S-A A47)
         if (box.Width > tiling.XStep * 1.0001 || box.Bottom - box.Top > tiling.YStep * 1.0001) return false;
         // types 1 and 3: the tiles a whole number of pixels apart (the visible area taken back into the rounded pattern space)
         var steps = WholePixelSteps(tiling, toDevice);
@@ -895,7 +895,7 @@ public static class SkiaRenderer
 
     private static SKShader BuildGradient(GradientFill g)
     {
-        // 8.7.4.5.3, 8.7.4.5.4: a coincident axis, both radii 0 or the same circle twice paint nothing — Skia would fill the whole area
+        // ISO 32000-2, 8.7.4.5.3, 8.7.4.5.4: a coincident axis, both radii 0 or the same circle twice paint nothing — Skia would fill the whole area
         // with the end colour where /Extend is set (docs/FEHLERGEDAECHTNIS.md, No. 760)
         if (g.PaintsNothing) return SKShader.CreateEmpty();
         var c = g.Coords;
@@ -921,7 +921,7 @@ public static class SkiaRenderer
         SKPoint p0 = new((float)c[0], (float)c[1]), p1 = new((float)c[3], (float)c[4]);
         float r0 = (float)Math.Max(0, c[2]), r1 = (float)Math.Max(0, c[5]);
         var shader = Gradient(true, p0, r0, p1, r1, colors, g.Positions, g.ExtendStart, g.ExtendEnd);
-        // Without /Extend at the end, where the largest value would lie beyond 1, the smaller one within the range applies (8.7.4.5.4:
+        // Without /Extend at the end, where the largest value would lie beyond 1, the smaller one within the range applies (ISO 32000-2, 8.7.4.5.4:
         // the largest value in the range). Skia always takes the largest and otherwise leaves the place empty — for circles that do
         // not lie inside each other, almost the whole end circle would be missing (radial_gradients). Underneath, the same shading
         // reversed: its largest value is our smallest; where the upper one applies, it covers it.
@@ -986,7 +986,7 @@ public static class SkiaRenderer
     {
         stroke.Color = new SKColor(paint.Stroke);
         stroke.BlendMode = Blend(paint.BlendMode);
-        // Thinner than one pixel: as a hairline (1 pixel, like common readers with "enhance thin lines")
+        // Thinner than one pixel: as a hairline (1 pixel, like common readers with "enhance thin lines"; S-B B44)
         var deviceWidth = paint.LineWidth * matrix.MeanScale;
         // Without enhancement: real width (thin lines get paler); width 0 is always the thinnest line according to PDF
         stroke.StrokeWidth = deviceWidth < 1 && enhanceThinLines ? 0 : paint.LineWidth;
@@ -1251,7 +1251,7 @@ public static class SkiaRenderer
         {
             var node = list.Clips[clip];
             // A rectangle stays a rectangle only under an axis-aligned mapping (also rotated by 90°) — masks lie in their own, possibly
-            // rotated space (issue16742: mask rotated by 10°, its /BBox would otherwise become the enclosing rectangle)
+            // rotated space (issue16742: mask rotated by 10°, its /BBox would otherwise become the enclosing rectangle; S-A A63)
             if (node.IsRectangle && (pageToDevice is { B: 0, C: 0 } || pageToDevice is { A: 0, D: 0 }))
             {
                 // Rectangle: only its sides that lie inside the clip around it cut. Its bounds are cut by that clip already; applying a side
@@ -1421,7 +1421,7 @@ public static class SkiaRenderer
 
     /// <summary>
     /// Alpha mask with a /TR that does not map 0 to 0: outside the BBox of its group the mask stays 0 (/TR applies only inside) — the
-    /// layer is cleared there (smask_alpha_oob_transfer), as other PDF readers do.
+    /// layer is cleared there (smask_alpha_oob_transfer), as other PDF readers do (S-A A46).
     /// </summary>
     private static void ClearOutsideMask(SKCanvas canvas, SoftMask mask, Matrix pageToDevice)
     {
@@ -1459,7 +1459,7 @@ public static class SkiaRenderer
         return surface.Snapshot();
     }
 
-    // Luminance as in PDF (11.6.5.3 refers to the conversion to grey): 0.30 R + 0.59 G + 0.11 B becomes opacity
+    // Luminance as in PDF (ISO 32000-2, 11.6.5.3 refers to the conversion to grey): 0.30 R + 0.59 G + 0.11 B becomes opacity
     private static readonly float[] Luminance = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.30f, 0.59f, 0.11f, 0, 0];
     private static readonly byte[] IdentityTable = [.. Enumerable.Range(0, 256).Select(i => (byte)i)];
 

@@ -16,6 +16,15 @@ namespace PdfKnead.Core.Pdf.Writing;
 /// </summary>
 internal sealed class FontUsage(PdfDocument doc, IReadOnlyDictionary<int, PdfObject>? replaced = null)
 {
+    /// <summary>The most fields of the field tree that are visited; fields beyond it are not looked at.</summary>
+    private const int MaxFieldTreeNodes = 100_000;
+
+    /// <summary>
+    /// The deepest nesting of forms, and of tiling patterns, soft-mask groups and Type 3 glyphs with resources of their own, that is followed; what
+    /// lies deeper is not looked at.
+    /// </summary>
+    private const int MaxFormNestingHere = 32;
+
     private static readonly PdfName Font = PdfName.Get("Font"), XObject = PdfName.Get("XObject"), ExtGState = PdfName.Get("ExtGState"),
         DescendantFonts = PdfName.Get("DescendantFonts"), FontDescriptor = PdfName.Get("FontDescriptor"), FontFile2 = PdfName.Get("FontFile2"),
         FontName = PdfName.Get("FontName"), Form = PdfName.Get("Form"), Annots = PdfName.Get("Annots"), AP = PdfName.Get("AP"),
@@ -69,7 +78,7 @@ internal sealed class FontUsage(PdfDocument doc, IReadOnlyDictionary<int, PdfObj
                 if (page.Dictionary.GetRaw(PdfName.Contents) is not { } contents || _pages.Add((contents is PdfReference r ? r.Id : contents, page.Resources)))
                     Scan(PageContent(page.Dictionary), page.Resources, 0);
                 if (page.Dictionary.Get(Annots) is PdfArray annots)
-                    for (var i = 0; i < annots.Count && i < 10_000; i++)
+                    for (var i = 0; i < annots.Count && i < PdfLimits.MaxPageAnnotations; i++)
                         if (annots.Get(i) is PdfDictionary annot && annot.GetDictionary(AP) is { } ap)
                             foreach (var (_, look) in ap.Entries)
                                 switch (look)
@@ -112,12 +121,18 @@ internal sealed class FontUsage(PdfDocument doc, IReadOnlyDictionary<int, PdfObj
                 codes.Add((code, length));
     }
 
+    /// <summary>The deepest nesting of lists in the value or the options of a field that is read; lists nested deeper are not read.</summary>
+    private const int MaxValueNesting = 8;
+
     /// <summary>The text of the values of all fields (/V, /DV, the options /Opt), as one string — the characters a form font must keep.</summary>
     private string FieldValues(PdfDictionary acroForm)
     {
         var text = new System.Text.StringBuilder();
         var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
-        void Add(PdfObject? value)
+        // each list once and to a fixed depth: a list naming itself through a reference was followed without an end, until the stack
+        // overflowed (docs/FEHLERGEDAECHTNIS.md, No. 1330) — a list of values holds strings, a list of options pairs of them
+        var lists = new HashSet<PdfArray>(ReferenceEqualityComparer.Instance);
+        void Add(PdfObject? value, int depth = 0)
         {
             switch (Deref(value))
             {
@@ -127,14 +142,14 @@ internal sealed class FontUsage(PdfDocument doc, IReadOnlyDictionary<int, PdfObj
                 case PdfName n:
                     text.Append(n.Value);
                     break;
-                case PdfArray a:
-                    for (var i = 0; i < a.Count && i < 10_000; i++) Add(a[i]);
+                case PdfArray a when depth < MaxValueNesting && lists.Add(a):
+                    for (var i = 0; i < a.Count && i < PdfLimits.MaxFieldOptions; i++) Add(a[i], depth + 1);
                     break;
             }
         }
         void Field(PdfObject? node, int depth)
         {
-            if (depth > 32 || seen.Count > 100_000 || Deref(node) is not PdfDictionary field || !seen.Add(field)) return;
+            if (depth > PdfLimits.MaxFieldTreeDepth || seen.Count > MaxFieldTreeNodes || Deref(node) is not PdfDictionary field || !seen.Add(field)) return;
             Add(field.Get(PdfName.Get("V")));
             Add(field.Get(PdfName.Get("DV")));
             Add(field.Get(PdfName.Get("Opt")));
@@ -179,7 +194,7 @@ internal sealed class FontUsage(PdfDocument doc, IReadOnlyDictionary<int, PdfObj
     private void ScanForm(PdfStream form, PdfDictionary? inherited, int depth, (PdfFont Font, int File, PdfDictionary Dict)? font = null)
     {
         var resources = form.Dictionary.GetDictionary(PdfName.Resources) ?? (inherited is null ? null : _pageResources ?? inherited);
-        if (depth > 32 || !_forms.Add((form, resources, font?.Dict))) return;
+        if (depth > MaxFormNestingHere || !_forms.Add((form, resources, font?.Dict))) return;
         Scan(doc.GetStreamData(form), resources, depth, font);
     }
 
@@ -191,7 +206,7 @@ internal sealed class FontUsage(PdfDocument doc, IReadOnlyDictionary<int, PdfObj
     /// </summary>
     private void ScanExtras(PdfDictionary? resources, int depth)
     {
-        if (resources is null || depth > 32 || !_resources.Add(resources)) return;
+        if (resources is null || depth > MaxFormNestingHere || !_resources.Add(resources)) return;
         if (resources.GetDictionary(PdfName.Get("Pattern")) is { } patterns)
             foreach (var (_, value) in patterns.Entries)
                 if (Deref(value) is PdfStream pattern) ScanForm(pattern, resources, depth + 1);

@@ -96,16 +96,11 @@ public static partial class PdfSigner
         // an encrypted file opened without full access (ISO 32000-2, Table 22; Table 24 for recipients): filling an existing signature field
         // needs bit 9 (from revision 3; revision 2 does not know it) or bit 6; a signature field of its own is created — bits 4 and 6 together.
         // Before, bit 6 or 9 sufficed in every case (second M4 probe, D; docs/FEHLERGEDAECHTNIS.md, No. 543, 1111, 1119)
-        if (doc.Security is { IsOwner: false } rights)
-        {
-            var p = rights.Permissions;
-            var fill = p.HasFlag(Security.PdfPermissions.Annotate) || rights.Revision >= 3 && p.HasFlag(Security.PdfPermissions.FillForms);
-            var create = p.HasFlag(Security.PdfPermissions.Annotate) && p.HasFlag(Security.PdfPermissions.Modify);
-            if (target is null ? !create : !fill)
-                throw new PdfException(Tr.T("Die Rechte dieser Datei erlauben kein Unterschreiben."));
-        }
-        // the seed values of the prepared field (Table 237): a requirement PDF Knead cannot meet refuses signing into it — before anything is
-        // written (docs/ABLAUFPLAN.md, 2.3, phase 1: refuse, adapt nothing)
+        var rights = Security.DocumentRights.Of(doc);
+        if (target is null ? !rights.DesignForms : !rights.FillForms)
+            throw new PdfException(Tr.T("Die Rechte dieser Datei erlauben kein Unterschreiben."));
+        // the seed values of the prepared field (ISO 32000-2, Table 237): a requirement PDF Knead cannot meet refuses signing into it — before
+        // anything is written (docs/ABLAUFPLAN.md, 2.3, phase 1: refuse, adapt nothing)
         if (target is { } prepared && SeedValues.Of(prepared.Field) is { } seed
             && seed.Check(SigningPlan.Of(timestamps is not null, signature.Digital?.Certify, DigitalSignatures.Find(doc).Count == 0, certificate.Certificate))
                 is { Refusals.Count: > 0 } verdict)
@@ -116,7 +111,7 @@ public static partial class PdfSigner
         {
             // with a time stamp, room for its token from the start: another attempt would need a new one from the service; a key that signs
             // only once (a card, later a remote service: IRemoteKey) gets its room sized beforehand and no second attempt (docs/ABLAUFPLAN.md,
-            // 9.4.2; docs/FEHLERGEDAECHTNIS.md, No. 718)
+            // 9.4.2; docs/FEHLERGEDAECHTNIS.md, No. 718; S-B B40)
             IReadOnlyList<System.Security.Cryptography.X509Certificates.X509Certificate2> links =
                 extraChain is { Count: > 0 } ? [.. certificate.Chain, .. extraChain] : certificate.Chain;
             var once = certificate.Key is Platform.IRemoteKey;
@@ -133,7 +128,8 @@ public static partial class PdfSigner
                         links, certificate.Key)
                     ?? CmsSignature.Create(Content(doc, bytes, gap), certificate.Certificate, links, certificate.Key);
                 if (timestamps is not null) cms = SignatureTimestamps.AddTo(cms, timestamps);
-                // the MAC of the signed revision, attached to the signature last (6.5.2, 6.6.3): over the same bytes the signature covers
+                // the MAC of the signed revision, attached to the signature last (ISO/TS 32004, 6.5.2, 6.6.3): over the same bytes the
+                // signature covers
                 if (attach) cms = Security.PdfMac.AttachTo(cms, Security.PdfMac.KekOf(doc), Digest(doc, bytes, gap));
                 if (2 * cms.Length > gap.End - gap.Start - 2)
                 {
@@ -185,15 +181,15 @@ public static partial class PdfSigner
         sig.Set(PdfName.Get("SubFilter"), PdfName.Get("ETSI.CAdES.detached"));
         sig.Set(ByteRange, new PdfArray { PdfInteger.Of(0), PdfInteger.Of(9_999_999_999), PdfInteger.Of(9_999_999_999), PdfInteger.Of(9_999_999_999) });
         sig.Set(PdfName.Contents, new PdfString(new byte[reserve], isHex: true));
-        sig.Set(PdfName.Get("M"), new PdfString(Encoding.ASCII.GetBytes(Document.PdfDate.Format(when, PdfWriter.CompareVersions(doc.Version, "2.0") >= 0))));
+        sig.Set(PdfName.Get("M"), new PdfString(Encoding.ASCII.GetBytes(Document.PdfDate.Format(when, doc.Version >= PdfVersion.V20))));
         // /Name only where the name cannot be read from the signature itself: a certificate without a readable name, then the name the
-        // signer gave (ISO 32000-2, Table 255; EN 319 142-1 V1.3.0, 5.3; docs/FEHLERGEDAECHTNIS.md, No. 538)
+        // signer gave (ISO 32000-2, Table 255; ETSI EN 319 142-1 V1.3.0, 5.3; docs/FEHLERGEDAECHTNIS.md, No. 538)
         if (certificate.Name.Trim().Length == 0 && signature.Digital?.Signer?.Trim() is { Length: > 0 } given)
             sig.Set(PdfName.Name, new PdfString(PdfTextEncoding.Encode(given)));
-        // PDF 2.0: the program that signed, by name and version — recommended by the PAdES draft for ISO 32000-2 signatures (EN 319 142-1
+        // PDF 2.0: the program that signed, by name and version — recommended by the PAdES draft for ISO 32000-2 signatures (ETSI EN 319 142-1
         // V1.3.0, 5.3; ISO 32000-2, Table 255), direct, nothing about the computer (the program's name is allowed, design decision;
-        // docs/FEHLERGEDAECHTNIS.md, No. 532)
-        if (PdfWriter.CompareVersions(doc.Version, "2.0") >= 0) sig.Set(PdfName.Get("Prop_Build"), PropBuild());
+        // docs/FEHLERGEDAECHTNIS.md, No. 532; S-B B35)
+        if (doc.Version >= PdfVersion.V20) sig.Set(PdfName.Get("Prop_Build"), PropBuild());
         var rootRef = (PdfReference)doc.Trailer.GetRaw(PdfName.Root)!;
         // Certifying (DocMDP) only as the first signature of the document; locking fields (FieldMDP) with any (ISO 32000-2:2020, 12.8.2)
         var certify = signature.Digital?.Certify is { } level && DigitalSignatures.Find(doc).Count == 0 ? level : (CertificationLevel?)null;
@@ -201,9 +197,10 @@ public static partial class PdfSigner
         var references = new PdfArray();
         if (certify is { } p)
             references.Add(SignatureReference("DocMDP", ("P", PdfInteger.Of((int)p))));
-        // The lock the form's author put into the prepared field (/Lock, Table 236): its /Action and /Fields go into the signature word for
-        // word, also /All (12.8.2.4; the names are full field names, erratum EC3 #33); it takes precedence over „lock fields“, and the field
-        // keeps it. Without one, „lock fields“ locks every field there is, as an /Include list (docs/FEHLERGEDAECHTNIS.md, No. 330)
+        // The lock the form's author put into the prepared field (/Lock, ISO 32000-2, Table 236): its /Action and /Fields go into the
+        // signature word for word, also /All (12.8.2.4; the names are full field names, erratum EC3 #33); it takes precedence over „lock
+        // fields“, and the field keeps it. Without one, „lock fields“ locks every field there is, as an /Include list
+        // (docs/FEHLERGEDAECHTNIS.md, No. 330)
         var authorLock = target?.Field.Get(LockKey) as PdfDictionary;
         var locked = authorLock is null && lockFields ? FieldsToLock(doc, target?.Name) : null;
         if (authorLock is not null)
@@ -237,7 +234,7 @@ public static partial class PdfSigner
             // An empty field of the file: the field receives the signature, its widget the appearance; both stay where they are
             var field = IncrementalParts.Copy(empty.Field);
             field.Set(Value, sigRef);
-            // an own lock only where the author set none (never overwritten), as an indirect object (Table 235)
+            // an own lock only where the author set none (never overwritten), as an indirect object (ISO 32000-2, Table 235)
             if (locked is not null) field.Set(LockKey, update.Add(FieldsLock(locked)));
             if (empty.WidgetId == empty.FieldId)
             {
@@ -260,7 +257,7 @@ public static partial class PdfSigner
             field.Set(Title, new PdfString(PdfTextEncoding.Encode(UniqueName(doc, signature.Digital?.FieldName))));
             field.Set(Value, sigRef);
             field.Set(Rect, new PdfArray { new PdfReal(signature.Rect.Left), new PdfReal(signature.Rect.Bottom), new PdfReal(signature.Rect.Right), new PdfReal(signature.Rect.Top) });
-            field.Set(Flags, PdfInteger.Of(4 | 128));   // print, locked
+            field.Set(Flags, (AnnotationFlags.Print | AnnotationFlags.Locked).ToPdf());
             field.Set(PageRef, new PdfReference(pageId));
             field.Set(Appearance, appearanceDict);
             if (locked is not null) field.Set(LockKey, update.Add(FieldsLock(locked)));
@@ -294,7 +291,7 @@ public static partial class PdfSigner
         }
         if (certify is not null)
         {
-            // The catalog names the certification signature (12.8.4)
+            // The catalog names the certification signature (ISO 32000-2, 12.8.4)
             var perms = catalog.GetDictionary(PdfName.Get("Perms")) is { } existingPerms ? IncrementalParts.Copy(existingPerms) : new PdfDictionary();
             perms.Set(PdfName.Get("DocMDP"), sigRef);
             catalog.Set(PdfName.Get("Perms"), perms);
@@ -337,7 +334,7 @@ public static partial class PdfSigner
         return content;
     }
 
-    /// <summary>A signature reference dictionary (Table 256) with its transform parameters (Table 257, 258).</summary>
+    /// <summary>A signature reference dictionary (ISO 32000-2, Table 256) with its transform parameters (Table 257, 258).</summary>
     private static PdfDictionary SignatureReference(string method, params (string Key, PdfObject Value)[] parameters)
     {
         var transform = new PdfDictionary();
@@ -375,7 +372,7 @@ public static partial class PdfSigner
         return names;
     }
 
-    /// <summary>The lock of a signature field (Table 236) for the same fields as the signature's FieldMDP transform.</summary>
+    /// <summary>The lock of a signature field (ISO 32000-2, Table 236) for the same fields as the signature's FieldMDP transform.</summary>
     private static PdfDictionary FieldsLock(PdfArray names)
     {
         var lockDict = new PdfDictionary();

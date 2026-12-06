@@ -422,6 +422,10 @@ Der größte Unterstützungsbedarf liegt bei den laufenden Kosten der KI-Werkzeu
 
 Wer einmalig oder regelmäßig zur Entwicklung beiträgt, hilft mir, PDF-Knead weiterzuentwickeln und unabhängig zu halten. Für Unternehmen ist auf Wunsch eine Rechnung möglich.
 
+<p align="center">
+  <a href="https://ko-fi.com/systemswap"><img src="https://img.shields.io/badge/Auf_Ko--fi_unterst%C3%BCtzen-17688c?style=for-the-badge" alt="Auf Ko-fi unterstützen"></a>
+</p>
+
 Die KI im fertigen Programm ist davon unabhängig: Texterkennung und Felderkennung laufen lokal auf Ihrem Rechner, ohne KI-Abonnement.
 
 ### Eine Normpatenschaft übernehmen
@@ -455,6 +459,19 @@ Auch der Zugang zu kostenpflichtigen Normtexten hilft, die Implementierung anhan
 <ul>
   <li><a href="https://www.iso.org/standard/63033.html">ISO 18619:2015</a></li>
 </ul>
+<p><strong>Farbmessung</strong></p>
+<ul>
+  <li><a href="https://www.iso.org/standard/74164.html">ISO/CIE 11664-1:2019 – Normalbeobachter</a></li>
+  <li><a href="https://www.iso.org/standard/65430.html">ISO 13655:2017 – Spektrale Messung</a></li>
+  <li><a href="https://www.iso.org/standard/83759.html">ISO 3664:2025 – Betrachtungsbedingungen</a></li>
+</ul>
+<p><strong>Zeichensätze, Sprach- und Ländercodes</strong></p>
+<ul>
+  <li><a href="https://www.iso.org/standard/4777.html">ISO/IEC 646:1991 – 7-Bit-Zeichensatz</a></li>
+  <li><a href="https://www.iso.org/standard/74575.html">ISO 639:2023 – Sprachcodes</a></li>
+  <li><a href="https://www.iso.org/standard/72482.html">ISO 3166-1:2020 – Ländercodes</a></li>
+  <li><a href="https://www.iso.org/standard/72483.html">ISO 3166-2:2020 – Codes der Landesteile</a></li>
+</ul>
 <p><strong>Strichcodes</strong></p>
 <ul>
   <li><a href="https://www.iso.org/standard/83389.html">ISO/IEC 18004:2024 – QR-Code</a></li>
@@ -471,7 +488,7 @@ Auch der Zugang zu kostenpflichtigen Normtexten hilft, die Implementierung anhan
 
 **Kontakt für Unterstützung, Rechnungen und Normpatenschaften:** [pdf-knead@tuta.io](mailto:pdf-knead@tuta.io)
 
-<sub>Eine direkte Unterstützungsmöglichkeit folgt. Bis dahin gerne per E-Mail Kontakt aufnehmen.</sub>
+<sub>Direkt unterstützen: <a href="https://ko-fi.com/systemswap">ko-fi.com/systemswap</a>. Für Rechnungen und Normpatenschaften gerne per E-Mail Kontakt aufnehmen.</sub>
 
 ---
 

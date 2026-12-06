@@ -4,7 +4,7 @@ using PdfKnead.Core.Pdf.Objects;
 namespace PdfKnead.Core.Pdf.Editing;
 
 /// <summary>
-/// Appearances of form fields built from their properties (12.7.4.3): new fields (<see cref="FieldElement"/>) and fields of
+/// Appearances of form fields built from their properties (ISO 32000-2, 12.7.4.3): new fields (<see cref="FieldElement"/>) and fields of
 /// other programs whose properties have changed. Drawn the way common PDF editors draw them — border in the chosen style, round radio
 /// buttons, check marks as paths (no font; other programs redraw them from /MK /CA with ZapfDingbats), and text with an
 /// embedded subset as when filling in.
@@ -195,7 +195,7 @@ public sealed partial class ElementAppearance
         $"{ElementFace.Number(((rgb >> 16) & 0xFF) / 255.0)} {ElementFace.Number(((rgb >> 8) & 0xFF) / 255.0)} {ElementFace.Number((rgb & 0xFF) / 255.0)}";
 
     /// <summary>
-    /// Draws background and border in the given style (12.5.4): solid, dashed, bevelled (light at top left, dark at bottom right),
+    /// Draws background and border in the given style (ISO 32000-2, 12.5.4): solid, dashed, bevelled (light at top left, dark at bottom right),
     /// inset (reversed) or underline only; radio buttons round.
     /// </summary>
     private static void AppendFrame(StringBuilder sb, double w, double h, string? background, string? border, double width, FieldBorderStyle style, bool round)

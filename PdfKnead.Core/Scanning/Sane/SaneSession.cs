@@ -69,7 +69,7 @@ internal sealed class SaneSession : IScanSession
     {
         var pages = Channel.CreateUnbounded<ScannedImage>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
         var handle = _handle;
-        // sane_cancel may come from any thread: a read that waits for the scanner then returns CANCELLED (4.3.11)
+        // sane_cancel may come from any thread: a read that waits for the scanner then returns CANCELLED (SANE Standard 1.06, 4.3.11)
         await using var stop = cancel.Register(() => { if (handle != 0) _sane.Cancel(handle); });
         var job = _worker.Run(() =>
         {
@@ -110,7 +110,7 @@ internal sealed class SaneSession : IScanSession
         public double Number(int word) => Type == SaneLibrary.TypeFixed ? word / 65536.0 : word;
     }
 
-    /// <summary>Reads all option descriptors (again after a change that reloads options, 4.3.7).</summary>
+    /// <summary>Reads all option descriptors (again after a change that reloads options, SANE Standard 1.06, 4.3.7).</summary>
     private unsafe void ReadOptions()
     {
         var count = 0;
@@ -274,7 +274,7 @@ internal sealed class SaneSession : IScanSession
             info = i;
         }
         _ = info;
-        // read again after every change, not only when the back end sets SANE_INFO_RELOAD_OPTIONS (4.3.7): reading the descriptors is cheap,
+        // read again after every change, not only when the back end sets SANE_INFO_RELOAD_OPTIONS (SANE Standard 1.06, 4.3.7): reading the descriptors is cheap,
         // and the lists then never depend on a back end setting the flag correctly
         ReadOptions();
     }
@@ -351,7 +351,7 @@ internal sealed class SaneSession : IScanSession
         }
         finally
         {
-            // always after a job, also after the last frame (4.3.11)
+            // always after a job, also after the last frame (SANE Standard 1.06, 4.3.11)
             _sane.Cancel(_handle);
         }
     }
@@ -463,7 +463,7 @@ internal sealed class SaneSession : IScanSession
         return plane;
     }
 
-    /// <summary>A grey or RGB frame as 8-bit samples (16 bits in host byte order, 4.2.10; 1 bit: set bit is black).</summary>
+    /// <summary>A grey or RGB frame as 8-bit samples (16 bits in host byte order, SANE Standard 1.06, 4.2.10; 1 bit: set bit is black).</summary>
     private static ScannedImage Convert(Frame f, int dpi)
     {
         var channels = f.Format == SaneLibrary.FrameRgb ? 3 : 1;

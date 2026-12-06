@@ -27,7 +27,7 @@ internal static class GlyphTexts
     {
         var reverse = new Dictionary<int, string>();
         if (!(ot.HasCmap(3, 1) || ot.HasCmap(0, 3) || ot.HasCmap(3, 10))) return reverse;
-        // the whole cmap, from the codes its Unicode subtables map (before only U+0020–U+2FFF were tried, so kana, Hangul, Han, Bopomofo, Yi
+        // the whole cmap (S-A A239), from the codes its Unicode subtables map (before only U+0020–U+2FFF were tried, so kana, Hangul, Han, Bopomofo, Yi
         // and the halfwidth forms of an embedded TrueType font without ToUnicode read as nothing; docs/FEHLERGEDAECHTNIS.md, No. 1187): the
         // codes below U+3000 first, then the forms of the Arabic shaping, then the rest — so a glyph keeps the text it had before
         // (only glyphs the font has: a crafted cmap may name any number, and the table would grow with it)

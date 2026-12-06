@@ -19,8 +19,8 @@ namespace PdfKnead.Cli;
 internal static class MergeCheck
 {
     private static readonly PdfName Names = PdfName.Get("Names"), EmbeddedFiles = PdfName.Get("EmbeddedFiles"), PageLabels = PdfName.Get("PageLabels"),
-        AcroForm = PdfName.Get("AcroForm"), Xfa = PdfName.Get("XFA"), Kids = PdfName.Get("Kids"), First = PdfName.Get("First"), Next = PdfName.Get("Next"),
-        Annots = PdfName.Get("Annots"), Metadata = PdfName.Get("Metadata"), Parent = PdfName.Get("Parent"), T = PdfName.Get("T");
+        AcroForm = PdfName.Get("AcroForm"), Xfa = PdfName.Get("XFA"), First = PdfName.Get("First"), Next = PdfName.Get("Next"),
+        Annots = PdfName.Get("Annots"), Metadata = PdfName.Get("Metadata"), T = PdfName.Get("T");
 
     public static int Run(List<string> files, Dictionary<string, string> passwords, int maxPages, string? keep)
     {
@@ -180,11 +180,10 @@ internal static class MergeCheck
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var page in doc.Pages)
             if (page.Dictionary.Get(Annots) is PdfArray annots)
-                for (var i = 0; i < annots.Count && i < 10_000; i++)
+                for (var i = 0; i < annots.Count && i < Core.Pdf.PdfLimits.MaxPageAnnotations; i++)
                     if (annots.Get(i) is PdfDictionary annot && FormField.Of(annot) is { } field)
                     {
-                        var top = field.Field;
-                        for (var depth = 0; depth < 32 && top.GetDictionary(Parent) is { } parent; depth++) top = parent;
+                        var top = ParentChain.Of(field.Field).Last();
                         if (top.GetString(T)?.ToText() is { Length: > 0 } name) names.Add(name);
                     }
         return names;
@@ -195,7 +194,7 @@ internal static class MergeCheck
     {
         var values = new List<string>();
         if (page.Dictionary.Get(Annots) is not PdfArray annots) return values;
-        for (var i = 0; i < annots.Count && i < 10_000; i++)
+        for (var i = 0; i < annots.Count && i < Core.Pdf.PdfLimits.MaxPageAnnotations; i++)
             if (annots.Get(i) is PdfDictionary annot && FormField.Of(annot) is { } field)
                 values.Add(field.Kind is FormFieldKind.CheckBox or FormFieldKind.Radio ? field.State : field.StoredValue);
         return values;
@@ -209,7 +208,7 @@ internal static class MergeCheck
         var stack = new Stack<PdfDictionary>();
         var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
         if (root.GetDictionary(First) is { } first) stack.Push(first);
-        while (stack.Count > 0 && count < 100_000)
+        while (stack.Count > 0 && count < Core.Pdf.PdfLimits.MaxOutlineItems)
         {
             var item = stack.Pop();
             if (!seen.Add(item)) continue;
@@ -223,18 +222,6 @@ internal static class MergeCheck
     /// <summary>Number of document attachments (name tree /EmbeddedFiles).</summary>
     private static int Attachments(PdfDocument doc)
     {
-        if (doc.Catalog?.GetDictionary(Names)?.GetDictionary(EmbeddedFiles) is not { } tree) return 0;
-        var count = 0;
-        var stack = new Stack<(PdfDictionary Node, int Depth)>();
-        stack.Push((tree, 0));
-        while (stack.Count > 0 && count < 100_000)
-        {
-            var (node, depth) = stack.Pop();
-            if (node.Get(Names) is PdfArray pairs) count += pairs.Count / 2;
-            if (depth < 32 && node.Get(Kids) is PdfArray kids)
-                for (var i = 0; i < kids.Count && i < 10_000; i++)
-                    if (kids.Get(i) is PdfDictionary kid) stack.Push((kid, depth + 1));
-        }
-        return count;
+        return doc.Catalog?.GetDictionary(Names)?.GetDictionary(EmbeddedFiles) is { } tree ? NameTree.Slots(tree).Take(100_000).Count() : 0;
     }
 }

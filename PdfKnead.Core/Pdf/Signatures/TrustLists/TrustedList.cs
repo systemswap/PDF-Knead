@@ -183,7 +183,7 @@ public sealed class TrustedList
         };
     }
 
-    /// <summary>The X.509 certificates of a digital identity (subject names and key identifiers alone are not used).</summary>
+    /// <summary>The ITU-T X.509 certificates of a digital identity (subject names and key identifiers alone are not used).</summary>
     private static IEnumerable<X509Certificate2> Certificates(XmlElement? identity)
     {
         foreach (var id in Elements(identity, "DigitalId").Take(MaxIdentities))

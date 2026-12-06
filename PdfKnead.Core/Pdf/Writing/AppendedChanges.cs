@@ -19,6 +19,9 @@ namespace PdfKnead.Core.Pdf.Writing;
 /// </remarks>
 public static class AppendedChanges
 {
+    /// <summary>The deepest nesting of dictionaries and arrays that a general walk through objects follows.</summary>
+    private const int MaxObjectDepth = 16;
+
     private static readonly PdfName AcroForm = PdfName.Get("AcroForm"), Fields = PdfName.Get("Fields"), Value = PdfName.Get("V"),
         AppearanceState = PdfName.Get("AS"), Appearance = PdfName.Get("AP"), FieldType = PdfName.Get("FT"), Widget = PdfName.Get("Widget"),
         Annots = PdfName.Get("Annots"), Rect = PdfName.Get("Rect"), PageRef = PdfName.Get("P"), NeedAppearances = PdfName.Get("NeedAppearances");
@@ -143,7 +146,7 @@ public static class AppendedChanges
         var catalogChanged = false;
         var catalog = IncrementalParts.Copy(main.Catalog!);
         // the rewritten file settled the appearances of a form with /NeedAppearances (code fields, Fehlergedächtnis 219) and dropped the
-        // entry: so does the update, otherwise other readers draw the code fields anew as text (No. 288)
+        // entry: so does the update, otherwise other readers draw the code fields anew as text (No. 288; S-B B16)
         var dropNeedAppearances = main.Catalog!.GetDictionary(AcroForm)?.GetBoolean(NeedAppearances) == true &&
                                   rewritten.Catalog?.GetDictionary(AcroForm)?.GetBoolean(NeedAppearances) != true;
         catalogChanged |= UpdateForm(main, update, catalog, newFields, dropNeedAppearances);
@@ -204,7 +207,7 @@ public static class AppendedChanges
                 var valueChanged = !SameValue(field.Get(Value), newField.Get(Value));
                 var stateChanged = !SameName(oldWidget.Get(AppearanceState), newWidget.Get(AppearanceState));
                 var lookChanged = newWidget.ContainsKey(Appearance) && !SameLook(main, oldWidget, rewritten, newWidget);
-                // a widget below its field may carry a value of its own (against the standard, but read): it follows the rewritten one
+                // a widget below its field may carry a value of its own (against the standard, but read; S-A A55): it follows the rewritten one
                 var ownValueChanged = fieldId != oldId && !SameValue(oldWidget.Get(Value), newWidget.Get(Value));
                 if (valueChanged || stateChanged || lookChanged || ownValueChanged)
                 {
@@ -265,7 +268,7 @@ public static class AppendedChanges
     private static (PdfObjectId Id, PdfDictionary Dict) ValueNode(PdfDocument doc, PdfObjectId id, PdfDictionary widget)
     {
         var (nodeId, node) = (id, widget);
-        for (var depth = 0; depth < 32 && !node.ContainsKey(PdfName.Get("T")); depth++)
+        for (var depth = 0; depth < PdfLimits.MaxFieldTreeDepth && !node.ContainsKey(PdfName.Get("T")); depth++)
         {
             if (node.GetRaw(PdfName.Parent) is not PdfReference parent || doc.Resolve(parent.Id) is not PdfDictionary up) break;
             (nodeId, node) = (parent.Id, up);
@@ -346,7 +349,7 @@ public static class AppendedChanges
     /// <summary>Compares written values, any two references counting as equal (the rewritten file numbers its objects anew).</summary>
     private static bool Similar(PdfObject? a, PdfObject? b, int depth)
     {
-        if (depth > 16) return true;
+        if (depth > MaxObjectDepth) return true;
         switch (a)
         {
             case null: return b is null;

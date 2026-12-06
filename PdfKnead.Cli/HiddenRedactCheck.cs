@@ -18,6 +18,14 @@ namespace PdfKnead.Cli;
 /// </summary>
 internal static class HiddenRedactCheck
 {
+    /// <summary>
+    /// The deepest nesting of dictionaries and arrays a general walk through objects follows; values nested deeper are not looked at.
+    /// </summary>
+    private const int MaxObjectDepth = 8;
+
+    /// <summary>The most entries of any one array a general walk through objects looks at; entries beyond it are not looked at.</summary>
+    private const int MaxArrayItemsHere = 10_000;
+
     public static int Run(List<string> files, Dictionary<string, string> passwords, int maxPages, string? keep = null)
     {
         int ok = 0, skipped = 0, failed = 0, clean = 0, incomplete = 0, changedPages = 0, worstChange = 0, moved = 0;
@@ -291,15 +299,15 @@ internal static class HiddenRedactCheck
                 case Core.Pdf.Objects.PdfName name:
                     names.Add(name.Value);
                     break;
-                case Core.Pdf.Objects.PdfDictionary d when depth < 8:
+                case Core.Pdf.Objects.PdfDictionary d when depth < MaxObjectDepth:
                     foreach (var (key, v) in d.Entries)
                     {
                         names.Add(key.Value);
                         if (v is not Core.Pdf.Objects.PdfReference) Collect(v, depth + 1);
                     }
                     break;
-                case Core.Pdf.Objects.PdfArray a when depth < 8:
-                    for (var i = 0; i < a.Count && i < 10_000; i++)
+                case Core.Pdf.Objects.PdfArray a when depth < MaxObjectDepth:
+                    for (var i = 0; i < a.Count && i < MaxArrayItemsHere; i++)
                         if (a[i] is not Core.Pdf.Objects.PdfReference) Collect(a[i], depth + 1);
                     break;
             }

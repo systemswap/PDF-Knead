@@ -6,7 +6,7 @@ namespace PdfKnead.Core.Pdf.Graphics;
 
 /// <summary>
 /// Colour management: ICC profiles, CalGray/CalRGB/Lab through XYZ, DeviceCMYK through the output profile of the document or the
-/// bundled FOGRA39 profile, /DefaultGray, /DefaultRGB, /DefaultCMYK of the resources (8.6.5.6). The target is always sRGB.
+/// bundled FOGRA39 profile, /DefaultGray, /DefaultRGB, /DefaultCMYK of the resources (ISO 32000-2, 8.6.5.6). The target is always sRGB.
 /// </summary>
 public abstract partial class ColorSpace
 {
@@ -266,7 +266,7 @@ public abstract partial class ColorSpace
             if (IccProfile.Parse(data) is { } profile && profile.Channels == n && doc.ReserveIccTables(profile.TableEntries))
             {
                 // /Range other than 0…1: the values are clamped to it and, for a Lab or XYZ data colour space, encoded as the profile's tables
-                // expect (8.6.5.5, ICC.1 6.3.4, 10.10/10.11; before, clamped to 0…1 — L* 50 drew white; docs/FEHLERGEDAECHTNIS.md, No. 1126)
+                // expect (ISO 32000-2, 8.6.5.5, ICC.1 6.3.4, 10.10/10.11; before, clamped to 0…1 — L* 50 drew white; docs/FEHLERGEDAECHTNIS.md, No. 1126)
                 var range = PdfFunction.Numbers(dict?.GetArray(PdfName.Get("Range")));
                 if (range is not null && range.Length >= 2 * n && range.Take(2 * n).All(double.IsFinite)
                     && Enumerable.Range(0, n).All(i => range[2 * i] < range[2 * i + 1])
@@ -316,7 +316,7 @@ public abstract partial class ColorSpace
                 ? new IccSpace(other.transform, deviceCmyk, source) { Range = range }
                 : RenderedIcc(source, deviceCmyk, intent, compensate);
 
-        // the /Range of the ICCBased dictionary where it is not 0…1: the values are clamped to it (8.6.5.5)
+        // the /Range of the ICCBased dictionary where it is not 0…1: the values are clamped to it (ISO 32000-2, 8.6.5.5)
         internal double[]? Range { get; init; }
 
         // the 8-bit rows go through the tables as bytes / 255: right without /Range, and for Lab with its usual range (bytes 0…255 decode to
@@ -346,7 +346,7 @@ public abstract partial class ColorSpace
 
         public override bool IsDeviceCmyk => deviceCmyk;
 
-        // with /Range: each component 0 or the nearest value of its range (8.6.8; before, 0 even outside it — No. 1126)
+        // with /Range: each component 0 or the nearest value of its range (ISO 32000-2, 8.6.8; before, 0 even outside it — No. 1126)
         public override double[] InitialColor => deviceCmyk ? [0, 0, 0, 1]
             : Range is { } r ? [.. Enumerable.Range(0, transform.Channels).Select(i => Math.Clamp(0, r[2 * i], r[2 * i + 1]))] : base.InitialColor;
 
@@ -365,7 +365,8 @@ public abstract partial class ColorSpace
 
     // ------------------------------------------------------------ CIE-based
 
-    /// <summary>CalGray (8.6.5.2): Y = A^Gamma under its own white point; /BlackPoint and the rendering intent as <see cref="CieMapping"/> says.</summary>
+    /// <summary>CalGray (ISO 32000-2, 8.6.5.2): Y = A^Gamma under its own white point; /BlackPoint and the rendering intent as
+    /// <see cref="CieMapping"/> says.</summary>
     private sealed class CalGraySpace : ColorSpace
     {
         private readonly PdfDictionary? _dict;
@@ -396,7 +397,7 @@ public abstract partial class ColorSpace
         }
     }
 
-    /// <summary>CalRGB (8.6.5.3): XYZ = Matrix · (A^Gr, B^Gg, C^Gb) under its own white point; 8-bit images through tables.</summary>
+    /// <summary>CalRGB (ISO 32000-2, 8.6.5.3): XYZ = Matrix · (A^Gr, B^Gg, C^Gb) under its own white point; 8-bit images through tables.</summary>
     private sealed class CalRgbSpace : ColorSpace
     {
         private readonly PdfDictionary? _dict;
@@ -447,8 +448,8 @@ public abstract partial class ColorSpace
             : [IccProfile.WhiteX, IccProfile.WhiteY, IccProfile.WhiteZ];
 
     /// <summary>
-    /// /BlackPoint of CalGray, CalRGB, Lab (8.6.5.2–8.6.5.4): three numbers, none negative; anything else is passed over as before (the default
-    /// [0 0 0]). Null for the default.
+    /// /BlackPoint of CalGray, CalRGB, Lab (ISO 32000-2, 8.6.5.2–8.6.5.4): three numbers, none negative; anything else is passed over as before
+    /// (the default [0 0 0]). Null for the default.
     /// </summary>
     private static float[]? BlackPoint(PdfDictionary? dict)
     {
@@ -476,10 +477,10 @@ public abstract partial class ColorSpace
     /// white) for a rendering intent (docs/FEHLERGEDAECHTNIS.md, No. 1129):
     /// <list type="bullet">
     /// <item>relative colorimetric, perceptual, saturation (no tables, all three alike): the white point adapted to D50 by Bradford, so that it
-    /// is the display's white (8.6.5.3 sentences 22–28); with black point compensation (Default, ON) the /BlackPoint, adapted the same way,
+    /// is the display's white (ISO 32000-2, 8.6.5.3 sentences 22–28); with black point compensation (Default, ON) the /BlackPoint, adapted the same way,
     /// is then moved onto the display's black by a linear scaling in XYZ that keeps the white — per component X′ = (X − Xk) · Xw / (Xw − Xk),
     /// as ISO 18619 scales; a black point not darker than the white in every component is passed over;</item>
-    /// <item>absolute colorimetric: the XYZ as they are, with no correction for the white point (8.6.5.8, Table 69) and without black point
+    /// <item>absolute colorimetric: the XYZ as they are, with no correction for the white point (ISO 32000-2, 8.6.5.8, Table 69) and without black point
     /// (8.6.5.9 sentence 6) — a white point other than D50 shows as a tint (D65 bluish); a Y of the white point other than 1.0 (8.6.5.2: shall
     /// be 1.0) is divided out.</item>
     /// </list>

@@ -180,6 +180,39 @@ public sealed class FieldLinksTests
     }
 
     /// <summary>
+    /// A damaged form: a field with a value names itself as its parent, and an unrelated field carries the same bare name without a value.
+    /// The field in the circle reads as one within another field (its name has a point) and is not linked: saved, it keeps its value and
+    /// stays a field of its own. Named by its bare name it was made one field with the other and lost its value to that one's — the
+    /// first widget of a linked group gives the value.
+    /// </summary>
+    [Fact(Timeout = 20_000)]
+    public async Task FieldNamingItselfAsItsParent_IsNotLinkedByItsBareName_TheValueStays()
+    {
+        await Task.Run(() =>
+        {
+            var pdf = Simple(1, title: null);
+            var empty = pdf.Add(Dict(("Type", N("Annot")), ("Subtype", N("Widget")), ("Rect", Box(72, 700, 272, 720)), ("F", PdfInteger.Of(4)),
+                ("FT", N("Tx")), ("T", new PdfString("Ort"u8.ToArray())), ("DA", new PdfString("/Helv 12 Tf 0 g"u8.ToArray())), ("P", Ref(5))));
+            var circle = pdf.Add(Dict(("Type", N("Annot")), ("Subtype", N("Widget")), ("Rect", Box(72, 600, 272, 620)), ("F", PdfInteger.Of(4)),
+                ("FT", N("Tx")), ("T", new PdfString("Ort"u8.ToArray())), ("V", new PdfString("Wert"u8.ToArray())),
+                ("DA", new PdfString("/Helv 12 Tf 0 g"u8.ToArray())), ("P", Ref(5))));
+            ((PdfDictionary)pdf.Get(circle)).Set(PdfName.Get("Parent"), Ref(circle));
+            ((PdfDictionary)pdf.Get(5)).Set(PdfName.Get("Annots"), new PdfArray([Ref(empty), Ref(circle)]));
+            ((PdfDictionary)pdf.Get(pdf.RootNumber)).Set(PdfName.Get("AcroForm"), Dict(("Fields", new PdfArray([Ref(empty), Ref(circle)]))));
+            using var doc = PdfDocument.Open(pdf.Build());
+            var item = PageItem.From(doc)[0];
+            var read = Fields(doc).OrderByDescending(f => f.Widget.GetArray(PdfName.Get("Rect"))!.GetNumber(1)).ToList();
+            Assert.Equal(["Ort", "Ort.Ort"], read.Select(f => f.Name));
+            using var saved = Save(doc, [item]);
+            var fields = Fields(saved).OrderByDescending(f => f.Widget.GetArray(PdfName.Get("Rect"))!.GetNumber(1)).ToList();
+            Assert.Equal(2, fields.Count);
+            Assert.NotSame(fields[0].Field, fields[1].Field);
+            Assert.Equal("", fields[0].StoredValue);
+            Assert.Equal("Wert", fields[1].StoredValue);
+        });
+    }
+
+    /// <summary>
     /// A text field needs its text style (/DA) as the field, inherited or from the form (ISO 32000-2, 12.7.4.3): the new field of a linked
     /// group takes it from its first widget — before, only the widgets had it (docs/FEHLERGEDAECHTNIS.md, No. 365).
     /// </summary>

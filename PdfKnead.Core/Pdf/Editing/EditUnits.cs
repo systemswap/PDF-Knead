@@ -43,7 +43,7 @@ public static class EditUnits
 
     /// <summary>
     /// Whether <paramref name="at"/> is a boundary of the extended grapheme clusters (UAX #29) of <paramref name="text"/>: the clusters as the
-    /// runtime gives them, counted from the start of the text (<see cref="BoundariesOf"/>).
+    /// runtime gives them, counted from the start of the text (<see cref="BoundariesOf"/>; S-A A253).
     /// </summary>
     private static bool IsGraphemeBoundary(string text, int at) => at <= 0 || at >= text.Length || IsSet(BoundariesOf(text), at);
 
@@ -209,7 +209,7 @@ public static class EditUnits
 
     /// <summary>
     /// Inserted text with its directional formatting characters paired on their own: a closing one without its opening one is dropped, an
-    /// opening one without its closing one gets it at the end (in the reverse order of opening) — the text around keeps its pairs (23.2.5).
+    /// opening one without its closing one gets it at the end (in the reverse order of opening) — the text around keeps its pairs (Unicode 23.2.5).
     /// </summary>
     public static string Balanced(string inserted)
     {

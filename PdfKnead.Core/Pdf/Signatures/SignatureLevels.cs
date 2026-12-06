@@ -21,7 +21,7 @@ public enum SignatureLevel
 
 /// <summary>
 /// The level a certificate gives a signature, from its own statements: the „qualified certificate statements“ (RFC 3739, extension
-/// 1.3.6.1.5.5.7.1.3) with the ETSI identifiers of EN 319 412-5 (4.2.1 QcCompliance 0.4.0.1862.1.1, 4.2.2 QcSSCD 0.4.0.1862.1.4). Read without
+/// 1.3.6.1.5.5.7.1.3) with the ETSI identifiers of ETSI EN 319 412-5 (4.2.1 QcCompliance 0.4.0.1862.1.1, 4.2.2 QcSSCD 0.4.0.1862.1.4). Read without
 /// any connection; the EU trusted lists, which confirm the issuer, are a separate step (docs/OFFENE-PUNKTE.md, „QES-Tauglichkeit“).
 /// </summary>
 public static class SignatureLevels
@@ -31,8 +31,8 @@ public static class SignatureLevels
     /// <summary>The level of a certificate.</summary>
     /// <param name="certificate">The signer's certificate.</param>
     /// <returns>
-    /// Simple if self-issued; qualified if it declares both statements under EU law (no QcCClegislation, EN 319 412-5, 4.2.1), is meant for
-    /// declarations (content commitment, EN 319 412-2, 4.3.2) and is no website certificate; advanced otherwise (docs/ABLAUFPLAN.md, 2.6).
+    /// Simple if self-issued; qualified if it declares both statements under EU law (no QcCClegislation, ETSI EN 319 412-5, 4.2.1), is meant for
+    /// declarations (content commitment, ETSI EN 319 412-2, 4.3.2) and is no website certificate; advanced otherwise (docs/ABLAUFPLAN.md, 2.6).
     /// </returns>
     public static SignatureLevel Of(X509Certificate2 certificate)
     {

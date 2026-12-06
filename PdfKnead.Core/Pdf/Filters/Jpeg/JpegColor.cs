@@ -18,9 +18,9 @@ namespace PdfKnead.Core.Pdf.Filters.Jpeg;
 /// </remarks>
 internal static class JpegColor
 {
-    // YCbCr → RGB (TN 5116, 13.2; T.871, 7): 16 fractional bits, rounded. One set of constants for the tables and the vector path — they
+    // YCbCr → RGB (TN 5116, 13.2; ITU-T T.871, 7): 16 fractional bits, rounded. One set of constants for the tables and the vector path — they
     // had drifted apart (FG 1010: 22 553 here, 22 554 there for the Cb part of G); these are the values of libjpeg-turbo (FIX(1.40200),
-    // FIX(1.77200), FIX(0.34414), FIX(0.71414)) and lie within one step of the exact relations of T.871, clause 7, for every input
+    // FIX(1.77200), FIX(0.34414), FIX(0.71414)) and lie within one step of the exact relations of ITU-T T.871, clause 7, for every input
     // (JpegDecoderTests.YccToRgb_TheRelationsOfT871Clause7).
     private const int KR = 91881, KB = 116130, KGb = 22554, KGr = 46802;
     private static readonly int[] CrR = new int[256], CbB = new int[256], CrG = new int[256], CbG = new int[256];
@@ -315,7 +315,7 @@ internal static class JpegColor
         int Last(int r) => Math.Clamp(r, 0, p.Height - 1);
         if (!integral)
         {
-            // ratios like 4 : 3 (allowed by T.81, A.1.1): the nearest sample, the samples centred as T.871, clause 9 places them — sample k
+            // ratios like 4 : 3 (allowed by ITU-T T.81, A.1.1): the nearest sample, the samples centred as ITU-T T.871, clause 9 places them — sample k
             // of a component with factor H lies at (k + 0.5) × Hmax / H − 0.5 of the full grid, the nearest to x is ⌊(2x + 1) × H / (2 Hmax)⌋
             // (FG 1012: before ⌊x × H / Hmax⌋, the sample to the left). A pixel halfway between two samples (3 : 2) as Adobe TN 5116, table 2:
             // vertically the upper sample, horizontally the mean of both — so 3 : 2 and 4 : 3 give exactly that table (decided by the user on

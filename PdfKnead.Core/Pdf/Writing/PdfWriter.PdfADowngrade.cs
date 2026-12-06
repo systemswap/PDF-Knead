@@ -8,6 +8,18 @@ public static partial class PdfWriter
 {
     private sealed partial class Session
     {
+        /// <summary>
+        /// The most steps of the search below a structure element for marked content of a form; when they are used up the element counts as holding
+        /// none.
+        /// </summary>
+        private const int MaxFormContentSteps = 50_000;
+
+        /// <summary>
+        /// The most steps of the walk that collects the object numbers of the elements below a structure element; elements beyond it are not
+        /// collected.
+        /// </summary>
+        private const int MaxSubtreeSteps = 200_000;
+
         private static readonly PdfName IdKeyA = PdfName.Get("ID"), NsKey = PdfName.Get("NS"), PKey = PdfName.Get("P");
 
         /// <summary>
@@ -140,7 +152,7 @@ public static partial class PdfWriter
                     main.Overrides[note.Id.Number] = copy;
                     pairs.Add((id, note));
                 }
-                // beyond one leaf the kids as indirect references (7.9.6, Table 36) — before they were written directly (No. 779)
+                // beyond one leaf the kids as indirect references (ISO 32000-2, 7.9.6, Table 36) — before they were written directly (No. 779)
                 rootCopy.Set(PdfName.Get("IDTree"), NameTree.Build(pairs, node =>
                 {
                     var number = NewNumber();
@@ -156,7 +168,7 @@ public static partial class PdfWriter
         {
             var stack = new Stack<PdfObject?>([element.GetRaw(StructKids)]);
             var steps = 0;
-            while (stack.TryPop(out var next) && ++steps < 50_000)
+            while (stack.TryPop(out var next) && ++steps < MaxFormContentSteps)
                 switch (resolve(next))
                 {
                     case PdfArray list:
@@ -177,7 +189,7 @@ public static partial class PdfWriter
         {
             var stack = new Stack<PdfObject?>([element]);
             var steps = 0;
-            while (stack.TryPop(out var next) && ++steps < 200_000)
+            while (stack.TryPop(out var next) && ++steps < MaxSubtreeSteps)
                 switch (next)
                 {
                     case PdfArray list:

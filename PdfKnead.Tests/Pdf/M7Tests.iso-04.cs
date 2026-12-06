@@ -98,7 +98,7 @@ public sealed partial class M7NormTests
     }
 
     /// <summary>
-    /// 9.7.6.3 sentences 3–7 (reader, special rule A198): the norm draws a CID without a glyph with the glyph of CID 0 — an embedded CID-keyed
+    /// 9.7.6.3 sentences 3–7 (reader, S-A A198): the norm draws a CID without a glyph with the glyph of CID 0 — an embedded CID-keyed
     /// CFF without CID 7 (a subset of Noto CJK with the CIDs 0 and 100), text with CID 7. Two of three reference readers draw nothing there
     /// (probes K7/K8, 25.11.2026), and so does PDF-Knead.
     /// </summary>

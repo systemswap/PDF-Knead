@@ -15,31 +15,32 @@ internal enum ContentFaults
     /// <summary>Nothing.</summary>
     None = 0,
 
-    /// <summary>An operator ISO 32000-1 does not define, also between BX and EX (6.2.2) — or a comment right after an operator, which strict
-    /// readers take as part of it ("re%…").</summary>
+    /// <summary>An operator ISO 32000-1 does not define, also between BX and EX (ISO 19005-2, 6.2.2) — or a comment right after an operator, which
+    /// strict readers take as part of it ("re%…").</summary>
     UnknownOperator = 1,
 
-    /// <summary>A hexadecimal string with an odd number of digits (6.1.6).</summary>
+    /// <summary>A hexadecimal string with an odd number of digits (ISO 19005-2, 6.1.6).</summary>
     OddHexString = 2,
 
-    /// <summary>An integer beyond ±2³¹ (6.1.13) — or a sign without digits ("-" alone: the display reads 0, strict readers an integer out of
-    /// range), or another integer the parser reads though 7.3.3 does not allow it ("--5"; <see cref="ContentConformance.Canonical"/>).</summary>
+    /// <summary>An integer beyond ±2³¹ (ISO 19005-2, 6.1.13) — or a sign without digits ("-" alone: the display reads 0, strict readers an
+    /// integer out of range), or another integer the parser reads though ISO 32000-2, 7.3.3 does not allow it ("--5";
+    /// <see cref="ContentConformance.Canonical"/>).</summary>
     IntegerOutOfRange = 4,
 
-    /// <summary>An inline image to be smoothed when enlarged (/I true, 6.2.8).</summary>
+    /// <summary>An inline image to be smoothed when enlarged (/I true, ISO 19005-2, 6.2.8).</summary>
     InlineInterpolate = 8,
 
-    /// <summary>A real number beyond ±3.403·10³⁸ (6.1.13) — or a point without digits (strict readers: a real out of range), or another real
-    /// the parser reads though 7.3.3 does not allow it ("1.2.3", "1.5e3").</summary>
+    /// <summary>A real number beyond ±3.403·10³⁸ (ISO 19005-2, 6.1.13) — or a point without digits (strict readers: a real out of range), or
+    /// another real the parser reads though ISO 32000-2, 7.3.3 does not allow it ("1.2.3", "1.5e3").</summary>
     RealOutOfRange = 16,
 
-    /// <summary>A real number other than 0 closer to zero than ±1.175·10⁻³⁸ (6.1.13).</summary>
+    /// <summary>A real number other than 0 closer to zero than ±1.175·10⁻³⁸ (ISO 19005-2, 6.1.13).</summary>
     RealNearZero = 32,
 
-    /// <summary>A hexadecimal string with characters other than digits and white-space (6.1.6).</summary>
+    /// <summary>A hexadecimal string with characters other than digits and white-space (ISO 19005-2, 6.1.6).</summary>
     NonHexDigit = 128,
 
-    /// <summary>A string longer than the part allows (6.1.13; ISO 19005-1, 6.1.12).</summary>
+    /// <summary>A string longer than the part allows (ISO 19005-2, 6.1.13; ISO 19005-1, 6.1.12).</summary>
     StringTooLong = 256,
 
     /// <summary>An array longer than the part allows (ISO 19005-1, 6.1.12: 8 191 entries, also as an operand).</summary>
@@ -110,7 +111,7 @@ internal static class ContentConformance
     /// beyond the limits, a sign or point without digits — "-" alone reads as 0 here, strict readers fail on it), hexadecimal strings with an
     /// odd number of digits or other characters.
     /// </summary>
-    /// <param name="canonical">Where given: each number not written as 7.3.3 allows, with the form it is written in instead
+    /// <param name="canonical">Where given: each number not written as ISO 32000-2, 7.3.3 allows, with the form it is written in instead
     /// (<see cref="Canonical"/>).</param>
     private static ContentFaults Raw(byte[] data, int from, int to, double realLimit, List<(int Start, int End, byte[] Text)>? canonical = null)
     {
@@ -163,7 +164,8 @@ internal static class ContentConformance
     /// </summary>
     internal static ContentFaults Number(ReadOnlySpan<byte> token, double realLimit = 3.403e38)
     {
-        // read as a number, but not written as 7.3.3 allows ("--5", "1.2.3", "1.5e3"): strict readers fail on it, as on "-" alone (S-A A01)
+        // read as a number, but not written as ISO 32000-2, 7.3.3 allows ("--5", "1.2.3", "1.5e3"): strict readers fail on it, as on "-" alone
+        // (S-A A01)
         if (!WellFormed(token) && Canonical(token) is not null)
             return token.IndexOf((byte)'.') >= 0 ? ContentFaults.RealOutOfRange : ContentFaults.IntegerOutOfRange;
         var digits = 0;
@@ -199,7 +201,7 @@ internal static class ContentConformance
     }
 
     /// <summary>
-    /// A token the parser reads as a number though 7.3.3 does not allow its form — "--5", "1.2.3", "-" alone, "1.5e3" (S-A A01;
+    /// A token the parser reads as a number though ISO 32000-2, 7.3.3 does not allow its form — "--5", "1.2.3", "-" alone, "1.5e3" (S-A A01;
     /// <see cref="PdfLexer"/>): the number as the display reads it, in the form of 7.3.3. Null for a well-formed number and for a token that
     /// is no number („12abc“ is an unknown operator).
     /// </summary>
@@ -579,8 +581,8 @@ internal static class ContentConformance
                 var shownImage = options.Colours is { } inlineColours && Recoloured(inline, inlineColours) is { } converted ? converted : inline;
                 // what cannot be unpacked the display cannot draw either: left out
                 if (Conformed(shownImage) is not var (inlineDict, inlineData)) continue;
-                // data of more than 4 096 bytes as written (8.9.7): an image XObject where the copy places one — the image as read, which then
-                // goes the way of every image of the copy (docs/FEHLERGEDAECHTNIS.md, No. 1131)
+                // data of more than 4 096 bytes as written (ISO 32000-2, 8.9.7): an image XObject where the copy places one — the image as
+                // read, which then goes the way of every image of the copy (docs/FEHLERGEDAECHTNIS.md, No. 1131)
                 if (options.PlaceImage is { } place && inlineData.Length > InlineImageConformance.MaxInlineData && place(inline, ordinal) is { } placedName)
                 {
                     PdfSerializer.Write(placedName, output);
@@ -623,7 +625,7 @@ internal static class ContentConformance
                 output.Write("[] 0 d\n"u8);
                 continue;
             }
-            // a rendering intent ISO 32000 does not know: the display draws as with the default (6.2.6)
+            // a rendering intent ISO 32000 does not know: the display draws as with the default (ISO 19005-2, 6.2.6)
             if (op == "ri" && operands.Count == 1 && operands[0].Name is { } intent && !PdfACheck.RenderingIntent(intent.Value))
             {
                 output.Write("/RelativeColorimetric ri\n"u8);
@@ -661,7 +663,7 @@ internal static class ContentConformance
                 WriteOperand(output, operand, realLimit);
                 output.WriteByte((byte)' ');
             }
-            // the obsolete „F“ as „f“, which means the same (8.5.3.1; No. 1131)
+            // the obsolete „F“ as „f“, which means the same (ISO 32000-2, 8.5.3.1; No. 1131)
             output.Write(Encoding.ASCII.GetBytes(op == "F" ? "f" : op));
             output.WriteByte((byte)'\n');
         }
@@ -918,7 +920,7 @@ internal static class ContentConformance
     private static readonly HashSet<string> InlineFilters = new(["ASCIIHexDecode", "ASCII85Decode", "FlateDecode", "RunLengthDecode", "CCITTFaxDecode",
         "DCTDecode", "AHx", "A85", "Fl", "RL", "CCF", "DCT"], StringComparer.Ordinal);
 
-    /// <summary>An inline image's filters break 6.1.10 (LZW, Crypt, filters not listed for inline images).</summary>
+    /// <summary>An inline image's filters break ISO 19005-2, 6.1.10 (LZW, Crypt, filters not listed for inline images).</summary>
     internal static bool InlineFilterFault(PdfDictionary dict) =>
         (dict.Get(PdfName.Get("F")) is PdfNull ? dict.Get(PdfName.Filter) : dict.Get(PdfName.Get("F"))) switch
         {
@@ -986,13 +988,13 @@ internal static class ContentConformance
                 output.WriteByte((byte)'\n');
                 continue;
             }
-            // smoothing is not allowed (6.2.8): left out, as for image objects; the full names the parser adds are not written twice
+            // smoothing is not allowed (ISO 19005-2, 6.2.8): left out, as for image objects; the full names the parser adds are not written twice
             if (key.Value is "I" or "Interpolate" || InlineImage.ExpandedKey(dict, key)) continue;
             // the length is written below, as the data now are (repacked, as hexadecimal digits)
             // and a length the data written no longer have is never kept (repacked, recoloured, as hexadecimal digits: a reader of 2.0 that
             // uses it would cut the data; docs/FEHLERGEDAECHTNIS.md, No. 1123)
             if (key.Value is "L" or "Length" && (withLength || value is not PdfInteger declared || declared.Value != data.Length)) continue;
-            // a rendering intent none of the four (6.2.6): left out — the display does not use it (No. 500)
+            // a rendering intent none of the four (ISO 19005-2, 6.2.6): left out — the display does not use it (No. 500)
             if (key.Value == "Intent" && value is PdfName intent && !PdfACheck.RenderingIntent(intent.Value)) continue;
             PdfSerializer.Write(key, output);
             output.WriteByte((byte)' ');

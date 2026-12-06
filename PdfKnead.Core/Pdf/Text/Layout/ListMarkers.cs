@@ -79,7 +79,7 @@ public static partial class TextBlocks
         if (marker.Length > 8) return false;
         // (a) (iv) (12) [3] [0012]
         if (marker.Length >= 3 && (marker[0], marker[^1]) is ('(', ')') or ('[', ']')) return Counter(marker[1..^1]);
-        // 1. 1.2.3 a) IV.
+        // "1." "1.2.3" "a)" "IV."
         return marker.Length >= 2 && marker[^1] is '.' or ')' && Counter(marker[..^1]);
     }
 

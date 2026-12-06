@@ -146,7 +146,7 @@ public sealed class JpegDecoderTests
         Assert.True(watch.ElapsedMilliseconds < 3000, $"{watch.ElapsedMilliseconds} ms");
     }
 
-    // ------------------------------------------------------------ reading tolerances (S-A A93–A101): read as common decoders read them
+    // ------------------------------------------------------------ reading tolerances (S-A A93 to S-A A101): read as common decoders read them
 
     /// <summary>S-A A93: no EOI at the end (T.81, B.2.1) — the image is complete, nothing reported.</summary>
     [Fact]

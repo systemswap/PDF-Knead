@@ -21,6 +21,11 @@ namespace PdfKnead.Core.Pdf.Writing;
 /// </summary>
 internal static class ObjectMetadata
 {
+    /// <summary>
+    /// The deepest nesting of dictionaries and arrays that a general walk through an object follows; anything deeper is not looked at.
+    /// </summary>
+    private const int MaxObjectDepth = 32;
+
     /// <summary>What kinds of object metadata a document carries, counted for the window.</summary>
     /// <param name="Jpeg">JPEG images with metadata segments.</param>
     /// <param name="Jpx">JPEG 2000 images with metadata boxes.</param>
@@ -152,7 +157,7 @@ internal static class ObjectMetadata
 
         static void Walk(PdfObject? obj, HashSet<int> found, int depth)
         {
-            if (depth > 32) return;
+            if (depth > MaxObjectDepth) return;
             switch (obj)
             {
                 case PdfArray array:
@@ -240,7 +245,7 @@ internal static class ObjectMetadata
                 _ => false,
             };
             if (metadata) drop.Add((at, at + 2 + length, []));
-            // JFIF stays, but not the preview it may carry itself (Xthumbnail × Ythumbnail RGB after the 14 bytes of its fields, T.871, 6.3):
+            // JFIF stays, but not the preview it may carry itself (Xthumbnail × Ythumbnail RGB after the 14 bytes of its fields, ITU-T T.871, 6.3):
             // a cropped photo can show whole in it — the segment keeps its fields with a preview of 0 × 0 (docs/FEHLERGEDAECHTNIS.md, No. 960)
             else if (marker == 0xE0 && body.Length > 14)
                 drop.Add((at, at + 2 + length, [0xFF, 0xE0, 0x00, 0x10, .. body[..12], 0x00, 0x00]));
@@ -269,7 +274,7 @@ internal static class ObjectMetadata
     private const int ProfileChunk = 65535 - 2 - 14;
 
     /// <summary>
-    /// The colour profile of a JPEG cleaned (<see cref="Icc"/>): the segments put together in the order of their numbers (ICC.1, B.4; T.872,
+    /// The colour profile of a JPEG cleaned (<see cref="Icc"/>): the segments put together in the order of their numbers (ICC.1, B.4; ITU-T T.872,
     /// 6.5.1), cleaned, and written in place of the first one as numbered segments again, the others dropped — before, the segments stayed as
     /// they were (No. 1133). Segments whose numbers do not make one profile (a number twice or missing, counts that differ), or whose bytes
     /// together are no profile, give no reader a profile — PDF-Knead's decoder does not read them, the image is drawn in the colour space of the
@@ -328,9 +333,9 @@ internal static class ObjectMetadata
         else if (data.Length < 12 || BinaryPrimitives.ReadUInt32BigEndian(data) != 12 || !data.Slice(4, 4).SequenceEqual("jP  "u8)
                  || !MetadataParts(data, 0, data.Length, 0, drop, replace, fields)) return null;
         if (drop.Count + replace.Count == 0) return null;
-        // the fragments of a Fragment Table or Cross-Reference box lie at offsets from the start of the file (ISO/IEC 15444-2, M.11.3, M.11.4):
+        // the fragments of a Fragment Table or Cross-Reference box lie at offsets from the start of the file (ITU-T T.801, M.11.3, M.11.4):
         // a part a fragment points into stays, and every offset behind a removed part moves back by its length — before the boxes were cut out
-        // and the fragments pointed at the wrong bytes, the image was destroyed (M2, T.800 I.7, 23.11.2026)
+        // and the fragments pointed at the wrong bytes, the image was destroyed (M2, ITU-T T.800 I.7, 23.11.2026)
         var lists = new List<int>();
         if (!bare) FragmentLists(data, 0, data.Length, 0, lists);
         foreach (var p in lists)
@@ -385,7 +390,7 @@ internal static class ObjectMetadata
 
     /// <summary>
     /// The metadata parts of the boxes from <paramref name="s"/> to <paramref name="e"/> (through the superboxes, at most eight deep, and into
-    /// a contiguous codestream), the colour profiles of colour boxes with their cleaned replacement (method 2 or 3, ISO/IEC 15444-1 I.5.3.3,
+    /// a contiguous codestream), the colour profiles of colour boxes with their cleaned replacement (method 2 or 3, ITU-T T.800 I.5.3.3,
     /// 15444-2 M.11.7.2; <see cref="Icc"/>), and the length fields of the boxes walked into; false if the structure is damaged.
     /// </summary>
     private static bool MetadataParts(ReadOnlySpan<byte> data, int s, int e, int depth, List<(int Start, int End)> drop,
@@ -413,7 +418,7 @@ internal static class ObjectMetadata
             var type = System.Text.Encoding.ASCII.GetString(data.Slice(at + 4, 4));
             int cs = at + header, ce = at + (int)length;
             if (MetadataBoxes.Contains(type)) drop.Add((at, ce));
-            else if ((Superboxes.Contains(type) || type == "res ") && depth < 8)
+            else if ((Superboxes.Contains(type) || type == "res ") && depth < PdfLimits.MaxJpxBoxNesting)
             {
                 if (field is { } f) fields.Add((f.Position, f.Size, at, ce));
                 if (!MetadataParts(data, cs, ce, depth + 1, drop, replace, fields)) return false;
@@ -437,7 +442,7 @@ internal static class ObjectMetadata
 
     /// <summary>
     /// The comment segments (COM) of a codestream: those of the main header, and those of the tile-part headers with the Psot of their
-    /// tile-part. Where TLM segments list the tile-part lengths (T.800 A.7.1: Ztlm orders the segments, the entries follow the tile-parts in
+    /// tile-part. Where TLM segments list the tile-part lengths (ITU-T T.800 A.7.1: Ztlm orders the segments, the entries follow the tile-parts in
     /// the order of the codestream), the entry of the tile-part shrinks with it — before the comments of the tile-parts stayed there, and a
     /// name in them went along in spite of „remove metadata“ (probe of 23.11.2026, L45). TLM segments that do not fit the codestream (another
     /// count of entries than of tile-parts, a length that does not divide into entries) leave the tile-parts as they are. The last tile-part
@@ -518,14 +523,14 @@ internal static class ObjectMetadata
     private static long ReadLength(ReadOnlySpan<byte> data, (int Position, int Size) field) =>
         field.Size == 2 ? BinaryPrimitives.ReadUInt16BigEndian(data[field.Position..]) : BinaryPrimitives.ReadUInt32BigEndian(data[field.Position..]);
 
-    /// <summary>Superboxes that may hold a Fragment Table or Cross-Reference box (ISO/IEC 15444-2, M.11): searched for Fragment List boxes.</summary>
+    /// <summary>Superboxes that may hold a Fragment Table or Cross-Reference box (ITU-T T.801, M.11): searched for Fragment List boxes.</summary>
     private static readonly string[] Superboxes = ["jp2h", "jpch", "jplh", "cgrp", "ftbl", "asoc", "jclx", "j2cx", "drep", "comp", "grp "];
 
     /// <summary>The positions of the contents of all complete Fragment List boxes (NF and its entries) in the boxes from <paramref name="s"/> to
     /// <paramref name="e"/>, through the superboxes (at most eight deep) and the Cross-Reference boxes.</summary>
     private static void FragmentLists(ReadOnlySpan<byte> data, int s, int e, int depth, List<int> found)
     {
-        for (var at = s; at + 8 <= e && depth < 8;)
+        for (var at = s; at + 8 <= e && depth < PdfLimits.MaxJpxBoxNesting;)
         {
             long length = BinaryPrimitives.ReadUInt32BigEndian(data[at..]);
             var header = 8;
@@ -616,7 +621,7 @@ internal static class ObjectMetadata
     private static List<(string Signature, int Offset, int Size)>? IccEntries(byte[] profile)
     {
         var count = BinaryPrimitives.ReadUInt32BigEndian(profile.AsSpan(128));
-        if (count > 1000 || 132 + count * 12 > profile.Length) return null;
+        if (count > PdfLimits.MaxIccTags || 132 + count * 12 > profile.Length) return null;
         var tags = new List<(string Signature, int Offset, int Size)>((int)count);
         for (var i = 0; i < count; i++)
         {
@@ -992,7 +997,7 @@ internal static class ObjectMetadata
     }
 
     private static char At(ReadOnlySpan<byte> text, int i, bool wide) =>
-        wide ? (i + 1 < text.Length && text[i] == 0 ? (char)text[i + 1] : ' ') : i < text.Length ? (char)text[i] : ' ';
+        wide ? (i + 1 < text.Length && text[i] == 0 ? (char)text[i + 1] : '\0') : i < text.Length ? (char)text[i] : '\0';
 
     /// <summary>Notice and Copyright of every top DICT of a CFF font, in its string INDEX.</summary>
     private static bool CffNotices(Span<byte> cff)

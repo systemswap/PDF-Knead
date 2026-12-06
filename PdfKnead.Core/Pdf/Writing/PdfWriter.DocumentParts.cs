@@ -6,6 +6,11 @@ public static partial class PdfWriter
 {
     private sealed partial class Session
     {
+        /// <summary>
+        /// The deepest hierarchy of document parts (/DParts) that is followed; a deeper one is not rebuilt and the parts are left out of the copy.
+        /// </summary>
+        private const int MaxDocumentPartDepth = 32;
+
         // ------------------------------------------------------------ Document parts after the pages changed (ISO 32000-2, 14.12; No. 790)
 
         private static readonly PdfName DPartRootNodeKey = PdfName.Get("DPartRootNode"), DPartsKey = PdfName.Get("DParts"),
@@ -31,7 +36,7 @@ public static partial class PdfWriter
         }
 
         /// <summary>
-        /// The document parts for pages deleted, reordered, taken twice or added (14.12.2, 14.12.3): every page written lies in the range of one
+        /// The document parts for pages deleted, reordered, taken twice or added (ISO 32000-2, 14.12.2, 14.12.3): every page written lies in the range of one
         /// leaf, the leaves in depth-first order follow the pages, a range runs over consecutive pages. Built from the hierarchy as read: the
         /// pages written fall into runs of the same leaf; each run becomes a leaf under the ancestors of its leaf as read, an ancestor open from
         /// the run before is shared, one closed before is copied (same entries, same metadata) — so a part split by reordering keeps its
@@ -52,7 +57,7 @@ public static partial class PdfWriter
             var path = new List<PdfDictionary>();
             bool Walk(PdfDictionary node, int depth)
             {
-                if (depth > 32 || --budget < 0 || !seen.Add(node)) return false;
+                if (depth > MaxDocumentPartDepth || --budget < 0 || !seen.Add(node)) return false;
                 if (node.Get(DPartsKey) is PdfArray groups)
                 {
                     path.Add(node);
@@ -155,7 +160,7 @@ public static partial class PdfWriter
                 if (key != DPartRootNodeKey) rootDict.Set(key, Rebase(value, main));
             rootDict.Set(PdfName.Type, PdfName.Get("DPartRoot"));
             rootDict.Set(DPartRootNodeKey, new OutputReference(root.Number));
-            // one name per level (Table 413): fewer levels left, fewer names; more levels than names (a root above a single part), no list
+            // one name per level (ISO 32000-2, Table 413): fewer levels left, fewer names; more levels than names (a root above a single part), no list
             // (it is optional); a record level below the last level goes
             if (partRoot.Get(NodeNameListKey) is PdfArray names && names.Count != depthOf)
             {

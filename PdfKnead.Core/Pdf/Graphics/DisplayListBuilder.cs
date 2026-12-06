@@ -294,7 +294,7 @@ public sealed class DisplayListBuilder
         if (points is not (4 or 5)) return false;
         // a fifth point closes the rectangle only where it is the first again (before, it was compared with the second: a diagonal back to a
         // corner went unnoticed); the four edges alternate horizontal and vertical, each with a length — back and forth along one edge has no
-        // area and is no rectangle (8.5.4; docs/FEHLERGEDAECHTNIS.md, No. 1123)
+        // area and is no rectangle (ISO 32000-2, 8.5.4; docs/FEHLERGEDAECHTNIS.md, No. 1123)
         (float X, float Y) Point(int i) => (_points[pointStart + 2 * i], _points[pointStart + 2 * i + 1]);
         if (points == 5 && Point(4) != Point(0)) return false;
         bool? previous = null;
@@ -487,14 +487,14 @@ public sealed class DisplayListBuilder
     {
         var g = _groups[index];
         // Knockout only takes effect with two or more visible elements; with one the group looks the same as without, and a layer of
-        // its own (empty) would take the backdrop away from non-isolated subgroups (/Color over white text would tint it, issue18032)
+        // its own (empty) would take the backdrop away from non-isolated subgroups (/Color over white text would tint it, issue18032; S-A A48)
         var needs = g.Alpha < 255 || g.BlendMode != 0 || g.Knockout && VisibleElements(index, g.Start, _count) >= 2 || g.Mask >= 0
             || (g.Parent >= 0 && _groups[g.Parent].Knockout) || (g.Isolated && HasBlendMode(index, g.Start, _count));
         _groups[index] = g with
         {
             End = _count, NeedsLayer = needs && _count > g.Start, Bounds = ItemBounds(g.Start, _count),
             // Only with Normal for the group itself: then starting with the backdrop is exact (source-over is associative); with
-            // another group blend mode the backdrop would be blended twice, it stays as before (docs/FEHLERGEDAECHTNIS.md, No. 567)
+            // another group blend mode the backdrop would be blended twice, it stays as before (docs/FEHLERGEDAECHTNIS.md, No. 567; S-B B01)
             InnerBlend = !g.Isolated && g.BlendMode == 0 && HasBlendMode(index, g.Start, _count),
         };
     }

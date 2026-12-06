@@ -85,7 +85,7 @@ public static class PngEncoder
             using (var z = new ZLibStream(packed, CompressionLevel.SmallestSize, leaveOpen: true)) z.Write(iccProfile);
             Chunk(output, "iCCP", packed.ToArray());
         }
-        // sBIT before PLTE and IDAT (4.2.6): written only when a channel has fewer bits than the sample depth
+        // sBIT before PLTE and IDAT (RFC 2083, 4.2.6): written only when a channel has fewer bits than the sample depth
         var sampleDepth = type == PngColorType.Palette ? 8 : bitDepth;
         if (significantBits is not null && significantBits.Length == (type == PngColorType.Palette ? 3 : channels) &&
             significantBits.All(b => b >= 1 && b <= sampleDepth) && significantBits.Any(b => b < sampleDepth))
@@ -98,7 +98,7 @@ public static class PngEncoder
             Chunk(output, "PLTE", palette);
             if (paletteAlpha is { Length: > 0 })
             {
-                // trailing opaque entries may be left out (11.3.2.1)
+                // trailing opaque entries may be left out (ISO/IEC 15948, 11.3.2.1)
                 var count = Math.Min(paletteAlpha.Length, palette.Length / 3);
                 while (count > 0 && paletteAlpha[count - 1] == 255) count--;
                 if (count > 0) Chunk(output, "tRNS", paletteAlpha.AsSpan(0, count));

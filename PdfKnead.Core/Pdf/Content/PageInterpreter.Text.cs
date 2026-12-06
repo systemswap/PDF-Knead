@@ -11,7 +11,7 @@ public sealed partial class PageInterpreter
 {
     private Matrix _tm = Matrix.Identity;      // text matrix
     private Matrix _tlm = Matrix.Identity;     // text line matrix
-    private bool _uncolored;                   // Type 3 glyph with d1, or the cell of an uncoloured pattern (8.6.8)
+    private bool _uncolored;                   // Type 3 glyph with d1, or the cell of an uncoloured pattern (ISO 32000-2, 8.6.8)
 
     // text as a clip (modes 4–7): glyph outlines in page space, applied at ET
     private readonly List<PathVerb> _textClipVerbs = [];
@@ -44,6 +44,7 @@ public sealed partial class PageInterpreter
         _ => false,
     };
 
+    // S-A A207: text operators run also outside BT … ET, as common readers draw such text
     private void TextOperator(string op, IReadOnlyList<Operand> o, PdfDictionary? resources)
     {
         _textResources = resources;
@@ -70,13 +71,13 @@ public sealed partial class PageInterpreter
                 _gs.Leading = o[0].Number;
                 break;
             case "Tf" when o.Count >= 2:
-                // a name the resources lack: the substitute in the size of Tf, as two of three reference readers (special rule, V14; probe B12e)
+                // a name the resources lack: the substitute in the size of Tf, as two of three reference readers (special rule, V14; S-A A206; probe B12e)
                 _gs.Font = FontResource(o[0].Name, resources) ?? DefaultFont;
                 _gs.FontSize = o[1].Number;
                 break;
             // a mode outside 0–7 is passed over and the one before stays, as one reference reader does (the other two agree on what is seen; probes B12a,
             // B12b) — before it was clamped: 9 became a clip that hid the text and everything after it, −1 made invisible text visible
-            // (ISO 32000-2, 9.3.6, Table 104; docs/FEHLERGEDAECHTNIS.md, No. 1165). Fractions are cut off (3.5 as 3)
+            // (ISO 32000-2, 9.3.6, Table 104; docs/FEHLERGEDAECHTNIS.md, No. 1165). Fractions are cut off (3.5 as 3) (S-A A208)
             case "Tr" when o.Count >= 1 && o[0].Number is >= 0 and < 8:
                 _gs.TextMode = (int)o[0].Number;
                 break;
@@ -188,7 +189,7 @@ public sealed partial class PageInterpreter
         var mode = _gs.TextMode;
         // no Tf yet (font and size have no initial value, ISO 32000-2, 9.3.1): none of the three reference readers draws such text (probe B12d);
         // it is still read, as invisible text in size 1 that clips nothing, so that search, copying and redaction find it
-        // (docs/FEHLERGEDAECHTNIS.md, No. 1165)
+        // (docs/FEHLERGEDAECHTNIS.md, No. 1165; S-A A209)
         if (_gs.Font is null) mode = 3;
         if (mode >= 4)
         {
@@ -290,7 +291,7 @@ public sealed partial class PageInterpreter
         var textToPage = textToUser * _gs.Ctm;
         RecordText(font, glyph, textToPage, mode != 3 && mode != 7);
         if (_textOnly && glyph.Procedure is null) return;   // Type 3 procedures can show text themselves, so they still run
-        if (_gs.FontSize == 0) return;   // text of size 0 marks no pixel (9.3.1; No. 768) — it is still read as text
+        if (_gs.FontSize == 0) return;   // text of size 0 marks no pixel (ISO 32000-2, 9.3.1; No. 768) — it is still read as text
 
         if (glyph.Procedure is { } procedure)
         {
@@ -324,16 +325,17 @@ public sealed partial class PageInterpreter
         }
         else
         {
-            // the line width applies in user space (9.3.6): the outline is taken into user space and stroked there, then the CTM — before the
-            // width was scaled into glyph space by its mean scale, and a horizontal scaling (Tz 300) made the vertical edges of a glyph 7 and
-            // the horizontal ones 2.5 wide for 4 w (two of three reference readers stroke in user space: probe K16, No. 1153)
+            // the line width applies in user space (ISO 32000-2, 9.3.6): the outline is taken into user space and stroked there, then the CTM —
+            // before the width was scaled into glyph space by its mean scale, and a horizontal scaling (Tz 300) made the vertical edges of a glyph
+            // 7 and the horizontal ones 2.5 wide for 4 w (two of three reference readers stroke in user space: probe K16, No. 1153)
             var inUser = new GlyphOutline();
             inUser.Append(outline, glyph.ToText * textToUser);
             inUser.Finish();
             path = _builder.AddPath(inUser.VerbSpan, inUser.PointSpan);
             matrix = _gs.Ctm;
             // like the current style (colours, patterns, overprint) and with its dash pattern, which applies in user space as the width does
-            // (9.3.6; before the dashes were dropped, as one of three reference readers does — probe K19, docs/FEHLERGEDAECHTNIS.md, No. 1156)
+            // (ISO 32000-2, 9.3.6; before the dashes were dropped, as one of three reference readers does — probe K19,
+            // docs/FEHLERGEDAECHTNIS.md, No. 1156)
             paint = _builder.AddPaint(_builder.PaintAt(CurrentPaint()) with { LineWidth = (float)_gs.LineWidth });
             bounds = bounds.Inflate(_gs.LineWidth * _gs.Ctm.MeanScale);
         }
@@ -425,7 +427,7 @@ public sealed partial class PageInterpreter
     private ActualTextSpan? _actualText;
 
     /// <summary>
-    /// Starts reading a replacement text when the properties of a marked-content sequence just opened carry /ActualText and none is being read.
+    /// Starts reading a replacement text when the properties of a marked-content sequence just opened carry /ActualText and none is being read (S-A A225).
     /// Like two of the three reference readers, the text extraction gives the replacement text in place of the characters drawn within the
     /// sequence, on their quadrilateral (an empty one hides them); before, it was ignored and the characters read as their fonts map them — own
     /// text with reordered Arabic marks or a letter drawn with another letter's glyph read wrongly (docs/FEHLERGEDAECHTNIS.md, No. 1180).
@@ -598,9 +600,10 @@ public sealed partial class PageInterpreter
         {
             _gs.Ctm = glyphToPage;
             _gs.MatrixIndex = _gs.PaintIndex = -1;
-            // a glyph shown inside a d1 glyph or an uncoloured cell stays restricted: the restriction holds for everything called from there (8.6.8)
+            // a glyph shown inside a d1 glyph or an uncoloured cell stays restricted: the restriction holds for everything called from there
+            // (ISO 32000-2, 8.6.8)
             _uncolored = savedUncolored;
-            // a Type 3 font without resources of its own: those of the page (7.8.3, sentence 18; No. 791)
+            // a Type 3 font without resources of its own: those of the page (ISO 32000-2, 7.8.3, sentence 18; No. 791)
             ExecuteShared(procedure, font.Type3Resources ?? _pageResources ?? _textResources);
         }
         finally

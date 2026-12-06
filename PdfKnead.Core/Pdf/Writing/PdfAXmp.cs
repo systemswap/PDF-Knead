@@ -5,8 +5,8 @@ namespace PdfKnead.Core.Pdf.Writing;
 /// <summary>
 /// The rules of PDF/A on an XMP packet (ISO 19005-2, 6.6.2; ISO 19005-4, 6.7.2): a header without „bytes“ and „encoding“, UTF-8,
 /// well-formed XML and RDF; every property from a predefined schema (<see cref="XmpSchemas"/>) or one an extension schema of the packet — or
-/// of the document's packet — declares, with the value type of its schema (6.6.2.3.1); extension schemas declared completely, with the
-/// fields and prefixes of the PDF/A container schemas (6.6.2.3.2, 6.6.2.3.3). The rules apply by part (<see cref="PdfARule.Id"/>).
+/// of the document's packet — declares, with the value type of its schema (ISO 19005-2, 6.6.2.3.1); extension schemas declared completely,
+/// with the fields and prefixes of the PDF/A container schemas (6.6.2.3.2, 6.6.2.3.3). The rules apply by part (<see cref="PdfARule.Id"/>).
 /// </summary>
 internal static class PdfAXmp
 {
@@ -135,8 +135,9 @@ internal static class PdfAXmp
 
     /// <summary>
     /// The top-level properties a PDF/A packet of <paramref name="part"/> can carry over from another packet: of a predefined schema of the part
-    /// and with the value type of its schema (6.6.2.3.1; ISO 19005-1, 6.7.9), not the identification of PDF/A and none <paramref name="skip"/>
-    /// names — each as an XML element with its namespace declarations (an attribute written as an element). docs/ABLAUFPLAN.md, 6.1 step 7.
+    /// and with the value type of its schema (ISO 19005-2, 6.6.2.3.1; ISO 19005-1, 6.7.9), not the identification of PDF/A and none
+    /// <paramref name="skip"/> names — each as an XML element with its namespace declarations (an attribute written as an element).
+    /// docs/ABLAUFPLAN.md, 6.1 step 7.
     /// </summary>
     internal static List<string> Carryable(XmlDocument xml, PdfAConformance part, Func<string, string, bool> skip)
     {
@@ -250,12 +251,12 @@ internal static class PdfAXmp
         return text.ToString();
     }
 
-    /// <summary>The identification properties (pdfaid) written with another prefix than pdfaid (6.6.4).</summary>
+    /// <summary>The identification properties (pdfaid) written with another prefix than pdfaid (ISO 19005-2, 6.6.4).</summary>
     internal static IEnumerable<(string Label, string Name)> ForeignIdentificationPrefixes(XmlDocument xml) =>
         TopLevel(xml).Where(p => p.Namespace == XmpSchemas.PdfAId && p.Node.Prefix != "pdfaid").Select(p => (Label(p.Node), p.Node.LocalName));
 
     /// <summary>
-    /// Whether the bytes are UTF-8 (6.6.2.1): no byte order mark of UTF-16 or UTF-32 and no byte sequence UTF-8 does not allow.
+    /// Whether the bytes are UTF-8 (ISO 19005-2, 6.6.2.1): no byte order mark of UTF-16 or UTF-32 and no byte sequence UTF-8 does not allow.
     /// </summary>
     private static bool Utf8(byte[] data)
     {
@@ -356,7 +357,7 @@ internal static class PdfAXmp
         _ => false,
     };
 
-    // ------------------------------------------------------------ extension schemas (6.6.2.3.2, 6.6.2.3.3)
+    // ------------------------------------------------------------ extension schemas (ISO 19005-2, 6.6.2.3.2, 6.6.2.3.3)
 
     /// <summary>
     /// Reads the extension schemas of a pdfaExtension:schemas property into <paramref name="declared"/> and names what is missing or wrong in
@@ -401,7 +402,7 @@ internal static class PdfAXmp
         {
             Only(schema, XmpSchemas.Schema, ["schema", "namespaceURI", "prefix", "property", "valueType"], "pdfaSchema", Undefined);
             TextField(schema, XmpSchemas.Schema, "schema", "pdfaSchema", Wrong);
-            // (a missing or invalid namespaceURI is a fault of the container schema, 6.6.2.3.3, not an undefined field: No. 503)
+            // (a missing or invalid namespaceURI is a fault of the container schema, ISO 19005-2, 6.6.2.3.3, not an undefined field: No. 503)
             var ns = UriField(schema, XmpSchemas.Schema, "namespaceURI", "pdfaSchema", Wrong);
             TextField(schema, XmpSchemas.Schema, "prefix", "pdfaSchema", Wrong);
             if (Field(schema, XmpSchemas.Schema, "property") is { } propertyList)
@@ -504,7 +505,7 @@ internal static class PdfAXmp
         return null;
     }
 
-    /// <summary>A structure of a container schema with fields only of its namespace and names (6.6.2.3.2).</summary>
+    /// <summary>A structure of a container schema with fields only of its namespace and names (ISO 19005-2, 6.6.2.3.2).</summary>
     private static void Only(Value structure, string ns, string[] names, string prefix, Action<string> fault)
     {
         foreach (var field in structure.Fields)

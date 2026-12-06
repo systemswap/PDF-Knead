@@ -221,9 +221,9 @@
                 <Border Classes="propCard">
                     <StackPanel Spacing="6">
                         <TextBlock Classes="hint" Text="{l:T 'Darstellung'}" />
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6" Margin="0,4,0,0">
-                        <TextBlock VerticalAlignment="Center" Text="{l:T 'Farbe neuer Messungen'}" />
-                        <ComboBox Grid.Column="1" Name="MeasureColorBox" HorizontalAlignment="Stretch" ItemsSource="{x:Static vm:DocumentViewModel.MeasureColors}"
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,4,0,0">
+                        <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Text="{l:T 'Farbe neuer Messungen'}" />
+                        <ComboBox Grid.Column="1" Name="MeasureColorBox" MinWidth="118" HorizontalAlignment="Right" ItemsSource="{x:Static vm:DocumentViewModel.MeasureColors}"
                                   SelectedItem="{Binding MeasureColor}" ItemTemplate="{StaticResource MeasureColorTemplate}"
                                   AutomationProperties.Name="{l:T 'Farbe neuer Messungen'}" />
                     </Grid>

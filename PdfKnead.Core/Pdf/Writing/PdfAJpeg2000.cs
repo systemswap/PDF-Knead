@@ -7,6 +7,9 @@ namespace PdfKnead.Core.Pdf.Writing;
 /// </summary>
 internal static class PdfAJpeg2000
 {
+    /// <summary>The deepest nesting of boxes inside superboxes of a JPEG 2000 file that is walked into; boxes deeper are not looked at.</summary>
+    private const int MaxJpxBoxNestingHere = 4;
+
     /// <summary>What breaks the rules, as a sentence for the user; null if nothing does or the data cannot be read.</summary>
     /// <param name="data">The JPEG 2000 data (a JP2 file or a bare codestream; its first megabyte is enough).</param>
     /// <returns>The first fault, or null.</returns>
@@ -71,10 +74,10 @@ internal static class PdfAJpeg2000
     }
 
     /// <summary>
-    /// A bare codestream in a JP2 file (ISO/IEC 15444-1, Annex I): signature, file type, header with the size, the number of components and
+    /// A bare codestream in a JP2 file (ITU-T T.800, Annex I): signature, file type, header with the size, the number of components and
     /// their bit depth from SIZ and an enumerated colour space by the number of components (grey, sRGB, CMYK — what readers assume for a bare
     /// codestream), then the codestream unchanged. JP2 knows only sRGB, sRGB-grey and sYCC (Table I.10): four components become a JPX file
-    /// (brand „jpx “, ISO/IEC 15444-2, M.2.1; minor version 1, M.8) with the Reader Requirements box right after the file type (M.11.1),
+    /// (brand „jpx “, ITU-T T.801, M.2.1; minor version 1, M.8) with the Reader Requirements box right after the file type (M.11.1),
     /// naming every feature of the file beyond JP2 and a profile 0 codestream (Table M.14): the CMYK colour space (55) and the codestream as
     /// it is — Part 1 profile 1 (4) where it keeps that profile (<see cref="Profile"/>), unrestricted Part 1 (5, also the other Part 1
     /// profiles and a profile named by Rsiz but not kept), Part 2 (6); the colour specification with APPROX 1, as a JPX file must have
@@ -83,7 +86,7 @@ internal static class PdfAJpeg2000
     /// writes no ICC profile —, so the image header says the colour space is not known (UnkC 1, I.5.3.1; docs/FEHLERGEDAECHTNIS.md,
     /// No. 1074). Signed components are not wrapped: no enumerated space of JP2 allows them (I.5.3.3) — before both were written as JP2
     /// (docs/FEHLERGEDAECHTNIS.md, No. 981; minor version, Reader Requirements and APPROX: No. 987). Null if it is no bare codestream, its
-    /// components are not 1, 3 or 4, of different depths or signed, its Rsiz is reserved (T.800 Table A.10; No. 1075), or it uses the
+    /// components are not 1, 3 or 4, of different depths or signed, its Rsiz is reserved (ITU-T T.800 Table A.10; No. 1075), or it uses the
     /// capabilities of ISO/IEC 15444-15. With <paramref name="opacity"/> the last component is the opacity channel /SMaskInData announces
     /// for a bare codestream (<see cref="Filters.Jpx.JpxDecoder.OpacityLast"/>): a JP2 file whose Channel Definition box (I.5.3.6) names it
     /// for the whole image — grey or sRGB for the others, so two or four components; others are not wrapped (docs/FEHLERGEDAECHTNIS.md,
@@ -102,12 +105,12 @@ internal static class PdfAJpeg2000
             codestream.Length < 42 + 3 * components) return null;
         var colours = opacity == 0 ? components : components - 1;
         var depth = codestream[42];
-        // a bit depth of at most 38 (T.801, Table M.20: BPC 0 to 37) and an image area that is not negative — before a reserved depth was
-        // copied into the image header and XOsiz above Xsiz ran the width over (M2, T.800 I.5.3.1, T.801 M.11.5.1, 23.11.2026)
+        // a bit depth of at most 38 (ITU-T T.801, Table M.20: BPC 0 to 37) and an image area that is not negative — before a reserved depth was
+        // copied into the image header and XOsiz above Xsiz ran the width over (M2, ITU-T T.800 I.5.3.1, ITU-T T.801 M.11.5.1, 23.11.2026)
         if ((depth & 0x80) != 0 || (depth & 0x7F) > 37 || U32(codestream, 16) > U32(codestream, 8) || U32(codestream, 20) > U32(codestream, 12)) return null;
         var rsiz = codestream[6] << 8 | codestream[7];
         if ((rsiz & 0xC000) == 0x4000) return null;   // ISO/IEC 15444-15 (HTJ2K): no feature of the JPX baseline
-        // a reserved Rsiz (T.800 Table A.10): the codestream does not conform, and the PDF/A copy would carry it on — before it was framed
+        // a reserved Rsiz (ITU-T T.800 Table A.10): the codestream does not conform, and the PDF/A copy would carry it on — before it was framed
         // with feature 5 (docs/FEHLERGEDAECHTNIS.md, No. 1075)
         if (!Filters.Jpx.JpxCodestream.KnownRsiz(rsiz)) return null;
         for (var i = 1; i < components; i++)
@@ -125,16 +128,16 @@ internal static class PdfAJpeg2000
             to.Write(content);
         }
         Box(output, "jP  ", [0x0D, 0x0A, 0x87, 0x0A]);
-        // JPX for CMYK, and for a codestream with the capabilities of ISO/IEC 15444-2: a JP2 reader need only read Part 1 codestreams
-        // (T.801 M.6, M.6.1.3) — before a Part 2 codestream of one or three colours was framed as JP2 (decided on 23.11.2026: framed as JPX
+        // JPX for CMYK, and for a codestream with the capabilities of ITU-T T.801: a JP2 reader need only read Part 1 codestreams
+        // (ITU-T T.801 M.6, M.6.1.3) — before a Part 2 codestream of one or three colours was framed as JP2 (decided on 23.11.2026: framed as JPX
         // with feature 6, so the image stays)
         var jpx = colours == 4 || (rsiz & 0x8000) != 0;
         if (jpx)
         {
             Box(output, "ftyp", "jpx \0\0\0\u0001jpx "u8);
             // mask length 1; each bit of the masks is one term, the terms are needed together and the features of one bit are alternatives
-            // (ISO/IEC 15444-2, M.6.2.1): CMYK in bit 0x80, the codestream feature in bit 0x40, both masks 0xC0 — before both stood in 0x80, which
-            // read „CMYK or the codestream“ (M2, T.801 M.6, 23.11.2026); no vendor features. The profile features only where the codestream
+            // (ITU-T T.801, M.6.2.1): CMYK in bit 0x80, the codestream feature in bit 0x40, both masks 0xC0 — before both stood in 0x80, which
+            // read „CMYK or the codestream“ (M2, ITU-T T.801 M.6, 23.11.2026); no vendor features. The profile features only where the codestream
             // keeps the profile (Table M.14 names it by Table A.45): Rsiz 1 or 2 alone does not — before Rsiz decided (No. 1074)
             int? feature = (rsiz & 0x8000) != 0 ? 6 : profile switch { 0 => null, 1 => 4, _ => 5 };
             // one or three colours: only the codestream feature (6, Part 2), alone in bit 0x80
@@ -143,7 +146,7 @@ internal static class PdfAJpeg2000
             byte mask = colours == 4 && feature is not null ? (byte)0xC0 : (byte)0x80;
             Box(output, "rreq", [1, mask, mask, 0, (byte)(features.Length / 3), .. features, 0, 0]);
         }
-        // T.800 I.5.2: „J2P0“ or „J2P1“ beside „jp2 “ where the codestream keeps profile 0 or 1 of Table A.45 (decided on 23.11.2026; No. 1074)
+        // ITU-T T.800 I.5.2: „J2P0“ or „J2P1“ beside „jp2 “ where the codestream keeps profile 0 or 1 of Table A.45 (decided on 23.11.2026; No. 1074)
         else Box(output, "ftyp", profile switch { 0 => "jp2 \0\0\0\0jp2 J2P0"u8, 1 => "jp2 \0\0\0\0jp2 J2P1"u8, _ => "jp2 \0\0\0\0jp2 "u8 });
         var ihdr = new byte[14];
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(ihdr, height);
@@ -151,17 +154,17 @@ internal static class PdfAJpeg2000
         System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(ihdr.AsSpan(8), (ushort)components);
         ihdr[10] = depth;   // bit depth − 1, the sign in the high bit, as in SIZ
         ihdr[11] = 7;       // compression: JPEG 2000
-        ihdr[12] = 1;       // UnkC: the colour space is guessed from the number of components, not known (I.5.3.1; No. 1074)
+        ihdr[12] = 1;       // UnkC: the colour space is guessed from the number of components, not known (ITU-T T.800, I.5.3.1; No. 1074)
         var colr = new byte[7];
         colr[0] = 1;        // method 1: enumerated
-        if (jpx) colr[2] = 1;   // APPROX: accurate (JPX does not allow 0, M.11.7.2; JP2 asks for 0, I.5.3.3)
+        if (jpx) colr[2] = 1;   // APPROX: accurate (JPX does not allow 0, ITU-T T.801, M.11.7.2; JP2 asks for 0, ITU-T T.800, I.5.3.3)
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(colr.AsSpan(3), colours switch { 1 => 17u, 3 => 16u, _ => 12u });
         var header = new MemoryStream();
         Box(header, "ihdr", ihdr);
         Box(header, "colr", colr);
         if (opacity != 0)
         {
-            // Channel Definition (I.5.3.6): N, then per channel Cn, Typ (0 colour, 1 opacity, 2 premultiplied opacity), Asoc (the colour
+            // Channel Definition (ITU-T T.800, I.5.3.6): N, then per channel Cn, Typ (0 colour, 1 opacity, 2 premultiplied opacity), Asoc (the colour
             // number; 0: the whole image)
             var cdef = new byte[2 + 6 * components];
             System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(cdef, (ushort)components);
@@ -209,7 +212,7 @@ internal static class PdfAJpeg2000
         public List<int>? Depths;
         public int? PaletteColumns;
 
-        /// <summary>The channels the Channel Definition box names opacity or premultiplied opacity (I.5.3.6): no colour channels.</summary>
+        /// <summary>The channels the Channel Definition box names opacity or premultiplied opacity (ITU-T T.800, I.5.3.6): no colour channels.</summary>
         public int Opacities;
         public List<(int Method, int Approx, uint Enumerated)> Colours { get; } = [];
 
@@ -236,7 +239,7 @@ internal static class PdfAJpeg2000
             {
                 length = end - pos;
             }
-            // compared without adding: an XLBox near 2^63 made pos + length run over, the position jumped back and the loop never ended (M2, T.800 I.4, 23.11.2026)
+            // compared without adding: an XLBox near 2^63 made pos + length run over, the position jumped back and the loop never ended (M2, ITU-T T.800 I.4, 23.11.2026)
             if (length < size || length > end - pos) length = end - pos;
             var s = pos + size;
             var e = (int)(pos + length);
@@ -244,7 +247,7 @@ internal static class PdfAJpeg2000
             {
                 case 0x6A703263:   // jp2c
                     return s;
-                case 0x6A703268 when depth < 4:   // jp2h
+                case 0x6A703268 when depth < MaxJpxBoxNestingHere:   // jp2h
                     if (Boxes(d, s, e, depth + 1, header) is var inner and >= 0) return inner;
                     break;
                 case 0x69686472 when e - s >= 11:   // ihdr: height, width, components (2 bytes), bit depth (255: per component in bpcc)

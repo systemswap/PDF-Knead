@@ -14,6 +14,17 @@ public static partial class PdfACheck
     /// <summary>The rules on content streams and the resources they use.</summary>
     private sealed partial class Run
     {
+        /// <summary>
+        /// The most glyph procedures (/CharProcs) of one Type 3 font that are gone through; procedures beyond it are not looked at.
+        /// </summary>
+        private const int MaxType3Glyphs = 4096;
+
+        /// <summary>
+        /// The deepest nesting of content streams drawn inside each other (forms, tiling patterns, soft-mask forms, Type 3 glyphs); content deeper is
+        /// not looked at.
+        /// </summary>
+        private const int MaxFormNestingHere = 16;
+
         // ------------------------------------------------------------ Content: device colours, fonts, operators, nesting
 
         private sealed class State
@@ -21,7 +32,8 @@ public static partial class PdfACheck
             public int RenderMode;
             public PdfDictionary? Font;
 
-            /// <summary>Overprint for stroking and filling, and the overprint mode (6.2.4.2: they combine across graphics states).</summary>
+            /// <summary>Overprint for stroking and filling, and the overprint mode (ISO 19005-2, 6.2.4.2: they combine across graphics
+            /// states).</summary>
             public bool Overprint, OverprintFill;
             public int OverprintMode;
 
@@ -64,7 +76,7 @@ public static partial class PdfACheck
             var isolated = form.Dictionary.GetDictionary(PdfName.Get("Group"))?.GetBoolean(PdfName.Get("I")) == true;
             if (isolated && BlendProfile(form.Dictionary.GetDictionary(PdfName.Get("Group"))) is { } formProfile)
                 (_blendProfile, _blendGroup) = (formProfile, form.Dictionary.GetDictionary(PdfName.Get("Group")));
-            // a transparency group is transparency on the page (6.2.10); PDF/A-1 (6.4) has none
+            // a transparency group is transparency on the page (ISO 19005-2, 6.2.10); PDF/A-1 (6.4) has none
             if (form.Dictionary.GetDictionary(PdfName.Get("Group"))?.GetName(PdfName.Get("S"))?.Value == "Transparency") _transparency = true;
             if (_part.Part() == 1) TransparencyGroup(form.Dictionary);
             (_owner, _outer) = own is not null ? (form.Dictionary, inherited) : (null, null);
@@ -75,7 +87,7 @@ public static partial class PdfACheck
             if (form.Dictionary.GetDictionary(PdfName.Get("Group")) is { } group) GroupSpace(group, resources, outerBlendProfile);
             var outerInitial = _initialPaint;
             _initialPaint = InitialPaint.None;
-            // default colour spaces count only from the form's own resources: strict readers do not look into inherited ones (6.2.4.3)
+            // default colour spaces count only from the form's own resources: strict readers do not look into inherited ones (ISO 19005-2, 6.2.4.3; S-C C08)
             var outerOwnResources = _withoutOwnResources;
             _withoutOwnResources = own is null;
             var (faults, named) = Content(data, resources, depth);
@@ -102,7 +114,7 @@ public static partial class PdfACheck
             var outerInitial = _initialPaint;
             foreach (var (key, _) in procs.Entries)
             {
-                if (++n > 4096) break;
+                if (++n > MaxType3Glyphs) break;
                 if (procs.Get(key) is not PdfStream proc) continue;
                 // a glyph procedure may carry resources of its own, which then apply
                 var procOwn = proc.Dictionary.GetDictionary(PdfName.Resources);
@@ -194,12 +206,13 @@ public static partial class PdfACheck
         /// <summary>The marked content open in the content walked: whether each has a replacement text (/ActualText).</summary>
         private Stack<bool> _marks = new();
 
-        /// <summary>How many of the open marked contents have a replacement text: characters in them need no Unicode of their own (6.2.11.7.3).</summary>
+        /// <summary>How many of the open marked contents have a replacement text: characters in them need no Unicode of their own
+        /// (ISO 19005-2, 6.2.11.7.3).</summary>
         private int _actualText;
 
         /// <summary>
         /// The marked content of the page being walked whose structure element (or one around it) has a replacement text (/ActualText): its
-        /// characters stand in that text (6.2.11.7.3); null where level a is not checked.
+        /// characters stand in that text (ISO 19005-2, 6.2.11.7.3); null where level a is not checked.
         /// </summary>
         private HashSet<int>? _mcidsWithText;
 
@@ -214,7 +227,7 @@ public static partial class PdfACheck
             for (var mcid = 0; mcid < elements.Count && mcid < 100_000; mcid++)
             {
                 var element = elements.Get(mcid) as PdfDictionary;
-                for (var depth = 0; element is not null && depth < 64; depth++, element = element.Get(PdfName.Get("P")) as PdfDictionary)
+                for (var depth = 0; element is not null && depth < PdfLimits.MaxStructureDepth; depth++, element = element.Get(PdfName.Get("P")) as PdfDictionary)
                     if (element.ContainsKey(PdfName.Get("ActualText")))
                     {
                         result.Add(mcid);
@@ -252,7 +265,7 @@ public static partial class PdfACheck
 
         private (ContentFaults Faults, bool Named) ContentWalk(byte[] data, PdfDictionary? resources, int depth)
         {
-            if (depth > 16) return (ContentFaults.None, false);
+            if (depth > MaxFormNestingHere) return (ContentFaults.None, false);
             var parser = new ContentParser(data);
             var states = new Stack<State>();
             var state = new State();
@@ -300,7 +313,7 @@ public static partial class PdfACheck
                         SetIccCmyk(state, op == "cs", IccCmyk(space, resources));
                         break;
                     case "f" or "F" or "f*" or "B" or "B*" or "b" or "b*" or "S" or "s" or "sh":
-                        // overprint mode 1 with ICC-based CMYK (6.2.4.2), for the painting that uses it
+                        // overprint mode 1 with ICC-based CMYK (ISO 19005-2, 6.2.4.2), for the painting that uses it
                         var fills = op is not ("S" or "s");
                         var strokes = op is "S" or "s" or "B" or "B*" or "b" or "b*";
                         if (op != "sh") Paints(state, fills, strokes);
@@ -343,14 +356,14 @@ public static partial class PdfACheck
                                 Form(maskForm, resources, depth + 1);
                                 _inMask = outerMask;
                             }
-                            // transparency on the page (6.2.10): constant alpha below 1, a soft mask, a blend mode other than Normal
+                            // transparency on the page (ISO 19005-2, 6.2.10): constant alpha below 1, a soft mask, a blend mode other than Normal
                             if (gs.GetNumber(PdfName.Get("CA")) is < 1 || gs.GetNumber(PdfName.Get("ca")) is < 1 || gs.Get(PdfName.Get("SMask")) is PdfDictionary ||
                                 gs.Get(PdfName.Get("BM")) is PdfName { Value: not ("Normal" or "Compatible") } or PdfArray)
                                 _transparency = true;
                             if (gs.Get(PdfName.Get("Font")) is PdfArray { Count: > 0 } gsFont && gsFont.Get(0) is PdfDictionary f) state.Font = f;
                         }
                         break;
-                    // a mode outside 0–7 is passed over, as the display does (docs/FEHLERGEDAECHTNIS.md, No. 1165)
+                    // a mode outside 0–7 is passed over, as the display does (docs/FEHLERGEDAECHTNIS.md, No. 1165; S-A A208)
                     case "Tr" when operands.Count > 0 && operands[^1].IsNumber && operands[^1].Number is >= 0 and < 8:
                         state.RenderMode = (int)operands[^1].Number;
                         break;
@@ -393,7 +406,7 @@ public static partial class PdfACheck
                             // PDF/A-1 (6.4): no soft mask
                             if (_part.Part() == 1 && xobject.Dictionary.HasValue(PdfName.Get("SMask")))
                                 Add(PdfARules.NoImageSoftMask, Tr.T("Ein Bild oder eine Form hat eine weiche Maske (/SMask)."));
-                            // a PostScript XObject: the display draws nothing; the writer leaves it out with its "Do" (6.2.9)
+                            // a PostScript XObject: the display draws nothing; the writer leaves it out with its "Do" (ISO 19005-2, 6.2.9)
                             if (xobject.Dictionary.GetName(PdfName.Subtype)?.Value == "PS" && MissingNames is not null)
                                 foreach (var stream in _streams)
                                     (MissingNames.TryGetValue(stream, out var names) ? names : MissingNames[stream] = []).Add(("XObject", name));
@@ -415,7 +428,7 @@ public static partial class PdfACheck
                                 }
                                 else ColorSpace(xobject.Dictionary.Get(PdfName.Get("ColorSpace")), resources, 0);
                             }
-                            // an image with a soft mask is transparency on the page (6.2.10)
+                            // an image with a soft mask is transparency on the page (ISO 19005-2, 6.2.10)
                             if (xobject.Dictionary.HasValue(PdfName.Get("SMask")) || xobject.Dictionary.GetInteger(PdfName.Get("SMaskInData")) is > 0) _transparency = true;
                         }
                         break;
@@ -477,8 +490,8 @@ public static partial class PdfACheck
         }
 
         /// <summary>
-        /// An operator names a resource its content does not have (6.2.2: the resources a content stream uses are defined in the dictionary
-        /// associated with it). Where resources are borrowed (none of its own), the writer gives them; this is a name not even there.
+        /// An operator names a resource its content does not have (ISO 19005-4, 6.2.2: the resources a content stream uses are defined in the
+        /// dictionary associated with it). Where resources are borrowed (none of its own), the writer gives them; this is a name not even there.
         /// </summary>
         /// <summary>
         /// A named resource as the display finds it: in the resources of the content, else in those of the content around it (a form or pattern

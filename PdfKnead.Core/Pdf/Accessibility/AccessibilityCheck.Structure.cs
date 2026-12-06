@@ -7,6 +7,9 @@ public static partial class AccessibilityCheck
 {
     private sealed partial class Run
     {
+        /// <summary>The deepest level of the structure tree a walk follows; elements nested deeper are not visited.</summary>
+        private const int MaxStructureDepthHere = 16;
+
         private static readonly PdfName SKey = PdfName.Get("S"), NsKey = PdfName.Get("NS"), PKey = PdfName.Get("P"), KKey = PdfName.Get("K"),
             AltKey = PdfName.Get("Alt"), ActualTextKey = PdfName.Get("ActualText"), EKey = PdfName.Get("E"), IdKey = PdfName.Get("ID"),
             RefKey = PdfName.Get("Ref"), AKey = PdfName.Get("A"), OKey = PdfName.Get("O");
@@ -203,7 +206,7 @@ public static partial class AccessibilityCheck
         private static bool HasRef(PdfDictionary element, int depth)
         {
             if (element.Get(RefKey) is PdfArray { Count: > 0 } or PdfDictionary) return true;
-            return depth < 16 && Kids(element).Take(1000).Any(k => HasRef(k, depth + 1));
+            return depth < MaxStructureDepthHere && Kids(element).Take(1000).Any(k => HasRef(k, depth + 1));
         }
 
         /// <summary>A list whose items hold labels (Lbl among the kids of its LI).</summary>

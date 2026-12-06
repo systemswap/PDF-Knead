@@ -49,6 +49,11 @@ public readonly record struct RenderPage(int Key, PdfDocument Document, PdfPage 
 /// </remarks>
 public sealed class DocumentRenderer : IDisposable, ICacheUser
 {
+    /// <summary>
+    /// Times an area of a page is halved into pieces drawn in parallel; a piece at this depth is drawn whole, however many entries it holds.
+    /// </summary>
+    private const int MaxSplitDepth = 8;
+
     /// <summary>Edge length of a tile in pixels.</summary>
     public const int TileSize = 512;
 
@@ -313,7 +318,7 @@ public sealed class DocumentRenderer : IDisposable, ICacheUser
         }
     }
 
-    /// <summary>1 / zoom of a level for annotations with NoZoom; 1 at or below 100 % and when off (they then scale with the page).</summary>
+    /// <summary>1 / zoom of a level for annotations with NoZoom; 1 at or below 100 % and when off (they then scale with the page; S-B B13).</summary>
     public static double NoZoomScale(double noZoomPixelsPerPoint, double pixelsPerPoint) =>
         noZoomPixelsPerPoint > 0 && pixelsPerPoint > noZoomPixelsPerPoint ? noZoomPixelsPerPoint / pixelsPerPoint : 1;
 
@@ -786,7 +791,7 @@ public sealed class DocumentRenderer : IDisposable, ICacheUser
     private static List<SKRectI> Split(DisplayList list, Matrix pageToDevice, SKRectI area, int depth)
     {
         var hits = list.Index.EstimateCount(Visible(pageToDevice, area));
-        if (hits <= PieceItems || depth >= 8 || (area.Width < 48 && area.Height < 48)) return [area];
+        if (hits <= PieceItems || depth >= MaxSplitDepth || (area.Width < 48 && area.Height < 48)) return [area];
         SKRectI a, b;
         if (area.Width >= area.Height)
         {

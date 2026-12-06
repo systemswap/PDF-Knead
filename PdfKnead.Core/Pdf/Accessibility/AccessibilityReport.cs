@@ -9,7 +9,7 @@ public enum AccessibilityProfile
     /// <summary>PDF/UA-2 (ISO 14289-2) and WTPDF 1.0: files in PDF 2.0.</summary>
     PdfUa2,
 
-    /// <summary>Public authorities (BITV 2.0, EN 301 549 chapter 10): PDF/UA-1 or -2 by the version.</summary>
+    /// <summary>Public authorities (BITV 2.0, ETSI EN 301 549 chapter 10): PDF/UA-1 or -2 by the version.</summary>
     Authority,
 
     /// <summary>Hints only (the default for firms): as PDF/UA-1 or -2, every finding only a hint.</summary>

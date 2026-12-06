@@ -196,7 +196,7 @@ internal static class LeakSearch
     private static readonly HashSet<string> SyntaxNames = new(["ActualText", "Alt", "Artifact", "Pagination", "Redaction", "Subtype", "Type",
         "XObject", "Form", "BBox", "Resources", "Annot", "Contents", "Font", "Image", "Pattern", "Properties", "Metadata", "Page", "Pages",
         "Catalog", "StructElem", "StructTreeRoot", "ObjStm", "XRef", "ExtGState", "ColorSpace", "Shading", "Filter", "FlateDecode",
-        // the empty Type 3 font that stands in for a font whose text all went (its keys, Table 110; No. 803: „difference“ in /Differences)
+        // the empty Type 3 font that stands in for a font whose text all went (its keys, ISO 32000-2, Table 110; No. 803: „difference“ in /Differences)
         "Type3", "FontBBox", "FontMatrix", "CharProcs", "Encoding", "Differences", "FirstChar", "LastChar", "Widths", "ProcSet"], StringComparer.Ordinal);
 
     private static readonly HashSet<string> Empty = [];

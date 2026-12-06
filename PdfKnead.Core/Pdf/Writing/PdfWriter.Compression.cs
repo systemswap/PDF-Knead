@@ -13,7 +13,7 @@ public static partial class PdfWriter
     /// <summary>
     /// Compression: thumbnails and private data of other applications are dropped, object streams are always used (from
     /// PDF 1.5; older versions are raised for this) — except for a PDF/A-1 file written as 1.4: PDF/A-1 knows no object streams, and raised
-    /// to 1.5 the copy would lose its identification (phase 9.1, No. 708); it stays 1.4 and is packed without them, as when writing as PDF/A-1.
+    /// to 1.5 the copy would lose its identification (phase 9.1, No. 708; S-B B26); it stays 1.4 and is packed without them, as when writing as PDF/A-1.
     /// </summary>
     private static PdfSaveOptions WithCompression(PdfSaveOptions options, Document.PdfDocument main) => options.Compression is null
         ? options
@@ -23,13 +23,19 @@ public static partial class PdfWriter
             Cleanup = options.Cleanup | CleanupItems.Thumbnails | CleanupItems.PrivateData,
             ObjectStreams = true,
             CompressStreams = true,
-            Version = CompareVersions(options.Version, "1.5") >= 0 ? options.Version
+            Version = options.Version >= PdfVersion.V15 ? options.Version
                 : options.PdfA == PdfAConformance.None && PdfACheck.Declared(main)?.Part() == 1 ? options.Version
                 : "1.5",
         };
 
     private sealed partial class Session
     {
+        /// <summary>
+        /// The deepest chain of references followed when a checksum over an object and everything it refers to is computed; an object reaching deeper
+        /// gets no checksum and is not merged.
+        /// </summary>
+        private const int MaxDuplicateKeyDepth = 24;
+
         private static readonly PdfName BrotliDecode = PdfName.Get("BrotliDecode");
 
         /// <summary>Checksum (content) → new number: the same image or font only once in the file.</summary>
@@ -85,7 +91,7 @@ public static partial class PdfWriter
         private string? ContentKey(Source source, int number, int depth, HashSet<int> visiting)
         {
             if (ContentKeys.TryGetValue((source.Doc, number), out var known)) return known;
-            if (depth > 24 || !visiting.Add(number)) return null;
+            if (depth > MaxDuplicateKeyDepth || !visiting.Add(number)) return null;
             string? key = null;
             try
             {

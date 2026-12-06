@@ -218,8 +218,8 @@ public static class OcrTextLayer
     /// <summary>
     /// The TrueType program: two empty glyphs (.notdef and the one every code shows), each half an em wide (512 of 1024 units per em, a power
     /// of two as OpenType head recommends for TrueType outlines). Its metrics follow what the glyphs are — no contours: a head box of zeros
-    /// (OpenType 23), no x or H: sxHeight and sCapHeight 0 (31.2.29/30) — and its names carry style and full name (30.4); sub- and
-    /// superscript sizes and a strikeout as thick as the underline (31.2.6–14, 32.2) (docs/FEHLERGEDAECHTNIS.md, No. 1166).
+    /// (OpenType 23), no x or H: sxHeight and sCapHeight 0 (OpenType 31.2.29/30) — and its names carry style and full name (OpenType 30.4);
+    /// sub- and superscript sizes and a strikeout as thick as the underline (OpenType 31.2.6–14, 32.2) (docs/FEHLERGEDAECHTNIS.md, No. 1166).
     /// </summary>
     internal static byte[] Glyphless { get; } = BuildGlyphless();
 

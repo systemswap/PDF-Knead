@@ -103,18 +103,18 @@ public abstract partial class ColorSpace
     /// <returns>The colour space; arrays are built only once per object and document.</returns>
     public static ColorSpace Create(PdfObject obj, PdfDictionary? resources, PdfDocument doc, int depth = 0) =>
         // build colour spaces given as arrays (ICC profiles, separation colours with functions, palettes) only once per object
-        obj is PdfArray && depth <= 8 ? doc.CachedColorSpace(obj, () => CreateUncached(obj, resources, doc, depth)) : CreateUncached(obj, resources, doc, depth);
+        obj is PdfArray && depth <= PdfLimits.MaxColorSpaceNesting ? doc.CachedColorSpace(obj, () => CreateUncached(obj, resources, doc, depth)) : CreateUncached(obj, resources, doc, depth);
 
     private static ColorSpace CreateUncached(PdfObject obj, PdfDictionary? resources, PdfDocument doc, int depth)
     {
-        if (depth > 8) return DeviceGray;
+        if (depth > PdfLimits.MaxColorSpaceNesting) return DeviceGray;
         try
         {
             switch (obj)
             {
                 case PdfName name:
                     // the abbreviations of inline images (G, RGB, CMYK, I) are ordinary names elsewhere: a resource of that name is that
-                    // resource (8.6.8; before, /G [/Indexed …] drew in DeviceGray — docs/FEHLERGEDAECHTNIS.md, No. 1126)
+                    // resource (ISO 32000-2, 8.6.8; before, /G [/Indexed …] drew in DeviceGray — docs/FEHLERGEDAECHTNIS.md, No. 1126)
                     if (name.Value is "G" or "RGB" or "CMYK" or "I"
                         && resources?.GetDictionary(PdfName.Get("ColorSpace"))?.Get(name) is { } listed and not PdfNull && !ReferenceEquals(listed, obj))
                         return Create(listed, resources, doc, depth + 1);
@@ -125,7 +125,7 @@ public abstract partial class ColorSpace
                         case "DeviceCMYK" or "CMYK": return Device(4, resources, doc);
                         case "CalGray": return DeviceGray;
                         case "CalRGB": return DeviceRgb;
-                        // CalCMYK is treated as DeviceCMYK (8.6.5.1); before, it fell to DeviceGray (docs/FEHLERGEDAECHTNIS.md, No. 1123)
+                        // CalCMYK is treated as DeviceCMYK (ISO 32000-2, 8.6.5.1); before, it fell to DeviceGray (docs/FEHLERGEDAECHTNIS.md, No. 1123)
                         case "CalCMYK": return Device(4, resources, doc);
                         case "Pattern": return new PatternSpace(null);
                         case "I" or "Indexed": return DeviceGray;
@@ -222,7 +222,7 @@ public abstract partial class ColorSpace
             _white = [(float)_xw, (float)_yw, (float)_zw];
             // only a sensible range (finite, minimum not above maximum): otherwise Math.Clamp would throw during conversion (found by fuzzing)
             if (Numbers(dict?.GetArray(PdfName.Get("Range"))) is { Length: 4 } r && r.All(double.IsFinite) && r[0] <= r[1] && r[2] <= r[3]) _range = r;
-            // /BlackPoint and the rendering intent (8.6.5.4, 8.6.5.8; docs/FEHLERGEDAECHTNIS.md, No. 1129)
+            // /BlackPoint and the rendering intent (ISO 32000-2, 8.6.5.4, 8.6.5.8; docs/FEHLERGEDAECHTNIS.md, No. 1129)
             _mapping = CieMapping.For(_white, BlackPoint(dict), intent, compensate);
         }
 
@@ -276,7 +276,10 @@ public abstract partial class ColorSpace
         public static ColorSpace Create(PdfArray array, PdfDictionary? resources, PdfDocument doc, int depth)
         {
             if (array.Count < 4) return DeviceGray;
+            // S-A A175: a Pattern or Indexed base, which the norm excludes, is taken as it is — a Pattern base gives the light grey fallback,
+            // an Indexed base is read chained through both tables
             var baseSpace = ColorSpace.Create(array.Get(1), resources, doc, depth + 1);
+            // S-A A178: a hival above 255 counts as 255; bytes missing from a table too short give the minimum of the base (Palette)
             var hival = Math.Clamp((int)(array.GetNumber(2) ?? 0), 0, 255);
             var lookup = array.Get(3) switch
             {
@@ -292,7 +295,7 @@ public abstract partial class ColorSpace
             var n = baseSpace.Components;
             var palette = new Rgb[hival + 1];
             Span<double> comps = stackalloc double[Math.Max(n, 1)];
-            // map entries 0…255 onto the value range of the base (ISO 32000-2, 8.6.6.3) — Lab: L 0…100, a/b by /Range (issue10339 is black otherwise)
+            // map entries 0…255 onto the value range of the base (ISO 32000-2, 8.6.6.3) — Lab: L 0…100, a/b by /Range (issue10339 is black otherwise; S-A A27)
             var range = baseSpace.DefaultDecode(8);
             for (var i = 0; i <= hival; i++)
             {
@@ -315,7 +318,7 @@ public abstract partial class ColorSpace
 
         public override Rgb ToRgb(ReadOnlySpan<double> c) => _palette[Entry(c.Length > 0 ? c[0] : 0)];
 
-        // to the nearest entry, a half upwards (8.6.6.3, PDF 2.0; before, to even: 2.5 gave 2 — docs/FEHLERGEDAECHTNIS.md, No. 1123)
+        // to the nearest entry, a half upwards (ISO 32000-2, 8.6.6.3, PDF 2.0; before, to even: 2.5 gave 2 — docs/FEHLERGEDAECHTNIS.md, No. 1123)
         private int Entry(double index) =>
             Math.Clamp(double.IsFinite(index) ? (int)Math.Clamp(Math.Floor(index + 0.5), int.MinValue, int.MaxValue) : 0, 0, _palette.Length - 1);
 
@@ -363,9 +366,12 @@ public abstract partial class ColorSpace
             if (array.Count < 4) return DeviceGray;
             var names = deviceN ? (array.Get(1) as PdfArray)?.Select(o => (o as PdfName)?.Value).ToList() : [(array.Get(1) as PdfName)?.Value];
             if (names is null || names.Count == 0 || names.Count > PdfLimits.MaxComponents) return DeviceGray;
+            // S-A A176: an Indexed, Separation or Pattern alternate, which the norm excludes, is taken as it is (a Pattern alternate gives
+            // the light grey fallback)
             var alternate = ColorSpace.Create(array.Get(2), resources, doc, depth + 1);
             var tint = PdfFunction.Create(array.Get(3), doc);
             var none = names.All(n => n == "None");
+            // S-A A177: a DeviceN with a name twice or with the name All is read leniently — its tint transform gives the colour
             var all = !deviceN && names[0] == "All";
             return new SeparationSpace(names.Count, alternate, tint, none, all);
         }

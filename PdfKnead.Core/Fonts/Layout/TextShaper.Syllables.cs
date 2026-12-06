@@ -126,7 +126,7 @@ public sealed partial class TextShaper
                     var (cat, pos) = IndicCategory(codePoints[i], script);
                     // the Oriya overline after a vowel sign stands over that sign and moves with it (The Unicode Standard 12.5.1; No. 1183)
                     if (codePoints[i] == 0x0B55 && i > 0 && (Cat)run[i - 1].Category == Cat.Matra) pos = (Pos)run[i - 1].Position;
-                    // the Gurmukhi bindi written before the vowel sign II stays before it, at its place (12.3.1)
+                    // the Gurmukhi bindi written before the vowel sign II stays before it, at its place (The Unicode Standard 12.3.1)
                     if (codePoints[i] == 0x0A02 && i + 1 < codePoints.Count && codePoints[i + 1] == 0x0A40) pos = IndicCategory(0x0A40, script).Pos;
                     run[i] = run[i] with { Category = (byte)cat, Position = (byte)pos };
                 }
@@ -163,7 +163,7 @@ public sealed partial class TextShaper
 
     /// <summary>
     /// Puts each sequence of marks of a canonical combining class other than 0 into canonical order (The Unicode Standard, 3.11), so that
-    /// canonically equivalent texts look the same — in Myanmar and Lao runs: Myanmar dot below (class 7) before asat (9), Lao U+0EBA (9) before
+    /// canonically equivalent texts look the same (S-A A228) — in Myanmar and Lao runs: Myanmar dot below (class 7) before asat (9), Lao U+0EBA (9) before
     /// U+0EB8 (118). The glyphs move with their characters, each keeps its text. Before, the marks stayed as typed and the shaping library gave
     /// other glyphs (measured: 33 Myanmar samples with Myanmar Text, 55 Lao samples with Leelawadee UI). Not in Thai and Khmer: there the
     /// reference shaper keeps orders fonts are built for that differ from the canonical one (measured in Thai: SARA U before PHINTHU, which the
@@ -328,7 +328,7 @@ public sealed partial class TextShaper
         stage[lookup] = new StageLookup(mask, known.PerSyllable && add.PerSyllable, gate, known.Manual || add.Manual);
     }
 
-    /// <summary>The first stage: the required feature, locl and ccmp (and further features given), each syllable on its own.</summary>
+    /// <summary>The first stage: the required feature, locl and ccmp (and further features given), each syllable on its own (S-A A218).</summary>
     private SortedDictionary<int, StageLookup> FirstStage(string[] scripts, RunOptions options, params string[] more)
     {
         var stage = new SortedDictionary<int, StageLookup>();
@@ -353,7 +353,7 @@ public sealed partial class TextShaper
 
     /// <summary>
     /// Applies the lookups of a stage in LookupList order, each only at glyphs with its mask; a lookup of a feature that stays within a syllable
-    /// sees each syllable on its own (its contexts end at the syllable's edges). An alternate substitution takes its first alternate.
+    /// sees each syllable on its own (its contexts end at the syllable's edges). An alternate substitution takes its first alternate (S-A A222).
     /// </summary>
     private void ApplyStage(List<ShapedGlyph> run, SortedDictionary<int, StageLookup> stage, HashSet<int>? italic, Work work)
     {
@@ -677,9 +677,9 @@ public sealed partial class TextShaper
     /// written in two parts (Bengali O, Tamil O …) always, a consonant with nukta when its composition is excluded (U+0958 …) or the font lacks
     /// the composed glyph. The first part keeps the character's text, the second has none. Then a consonant and a mark typed apart that compose
     /// canonically are composed where the font has the composed glyph — as common shaping engines normalize the text. Bengali Ya with nukta
-    /// (U+09DF, excluded from composition) is taken apart and stays apart like the other excluded nukta pairs; the Sinhala vowel signs E-E, O,
+    /// (U+09DF, excluded from composition) is taken apart and stays apart like the other excluded nukta pairs (S-A A231); the Sinhala vowel signs E-E, O,
     /// O-O and AU are taken apart canonically into two or three parts, also where the font's pstf could form a second half from the sign itself,
-    /// as the reference shaper does (measured with Nirmala UI, docs/FEHLERGEDAECHTNIS.md, No. 1179).
+    /// as the reference shaper does (measured with Nirmala UI, docs/FEHLERGEDAECHTNIS.md, No. 1179; S-A A226).
     /// </summary>
     private void DecomposeIndic(List<ShapedGlyph> run, List<int> codePoints, Work work)
     {
@@ -729,7 +729,7 @@ public sealed partial class TextShaper
     /// each with nukta and joiners, then a final halant or matras, then syllable modifiers and Vedic signs), a vowel syllable (an independent
     /// vowel instead of the first consonant), a cluster on a placeholder or dotted circle, a symbol with its modifiers, or signs without a base
     /// (broken: a dotted circle becomes their base). Anything else is a syllable of one character. Since No. 1183: in Malayalam any number of
-    /// syllable modifiers (The Unicode Standard 12.9.3: several anusvaras after a vowel; elsewhere two, as the reference shaper), in Gurmukhi a
+    /// syllable modifiers (The Unicode Standard 12.9.3: several anusvaras after a vowel; elsewhere two, as the reference shaper; S-A A244), in Gurmukhi a
     /// bindi before the vowel sign II within the syllable (12.3.1), Ra and virama before a dotted circle a reph on it.
     /// </summary>
     private static (int Length, bool Broken) ParseIndic(List<ShapedGlyph> run, int i, IndicScript script, List<int> codePoints)
@@ -809,6 +809,7 @@ public sealed partial class TextShaper
         }
 
         var start = i;
+        // S-A A244: a consonant with stacker (U+1CF5, U+1CF6) before a consonant begins its syllable, so a ligature of the font can form
         if (C(start) is Cat.Repha or Cat.ConsonantStacker && (IsC(start + 1) || C(start + 1) == Cat.Placeholder)) start++;
         // Ra and virama before a dotted circle: the reph on the circle (as the reference shaper; the discouraged Ra, virama, I)
         if (C(i) == Cat.Ra && C(i + 1) == Cat.Halant && C(i + 2) == Cat.DottedCircle) start = i + 2;
@@ -1150,7 +1151,7 @@ public sealed partial class TextShaper
             {
                 // Sinhala: behind the last halant no form took before the last consonant, also before the base — a conjunct the font does
                 // not form leaves the vowel sign at the consonant it belongs to, as the reference shaper places it (measured with Nirmala UI;
-                // docs/FEHLERGEDAECHTNIS.md, No. 1179)
+                // docs/FEHLERGEDAECHTNIS.md, No. 1179; S-A A226)
                 var last = s;
                 for (var i = s; i < e; i++)
                     if (IsIndicConsonant(run[i])) last = i;
@@ -1208,7 +1209,7 @@ public sealed partial class TextShaper
                 if (target < 0 && place == RephPlace.AfterMain)
                 {
                     target = basePos;
-                    // in Sinhala not past a halant no form took (the halant of E-E after the base; No. 1179)
+                    // in Sinhala not past a halant no form took (the halant of E-E after the base; No. 1179; S-A A226)
                     while (target + 1 < e && (Pos)run[target + 1].Position <= Pos.AfterMain && !(c.Script.Sinhala && IsHalant(run[target + 1]))) target++;
                     if (target >= e) target = -1;
                 }

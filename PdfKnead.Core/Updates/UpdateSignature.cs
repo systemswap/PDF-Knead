@@ -41,7 +41,7 @@ public static class UpdateSignature
         }
     }
 
-    /// <summary>Signs a version file with the secret key (PKCS#8 in PEM): the content of the .sig file.</summary>
+    /// <summary>Signs a version file with the secret key (PKCS #8 in PEM): the content of the .sig file.</summary>
     public static byte[] Sign(ReadOnlySpan<byte> data, string privateKeyPem)
     {
         using var ecdsa = ECDsa.Create();
@@ -51,7 +51,7 @@ public static class UpdateSignature
         return System.Text.Encoding.ASCII.GetBytes(Convert.ToBase64String(sig) + "\n");
     }
 
-    /// <summary>A new key pair: the secret key as PKCS#8 PEM, the public key as Base64 for <see cref="ReleaseKey"/>.</summary>
+    /// <summary>A new key pair: the secret key as PKCS #8 PEM, the public key as Base64 for <see cref="ReleaseKey"/>.</summary>
     public static (string PrivatePem, string PublicBase64) CreateKey()
     {
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);

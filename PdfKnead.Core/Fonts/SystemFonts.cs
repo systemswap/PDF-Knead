@@ -148,7 +148,7 @@ internal static class SystemFonts
     /// <summary>
     /// Lookup key of a name: lower case, only letters and digits, without subset prefix and without "MT"/"PS". A style after a comma (ISO 32000-2,
     /// 9.6.3 with 9.7.4.1: „Arial,Bold“, also after a PostScript name, „Arial-ItalicMT,Italic“) is appended to the key of the name before it where
-    /// that name does not already say it. Before, the whole name was one key („arialitalicmtitalic“), and a PostScript name with a style found
+    /// that name does not already say it (S-A A257). Before, the whole name was one key („arialitalicmtitalic“), and a PostScript name with a style found
     /// no installed font (docs/FEHLERGEDAECHTNIS.md, No. 1202).
     /// </summary>
     internal static string Key(string name)
@@ -333,9 +333,9 @@ internal static class SystemFonts
                     var version = BinaryPrimitives.ReadUInt16BigEndian(os2);
                     fsType = BinaryPrimitives.ReadUInt16BigEndian(os2[8..]);
                     weight = BinaryPrimitives.ReadUInt16BigEndian(os2[4..]);
-                    // versions 0 and 1 know only bits 0–3 (31.2.5; No. 1152)
+                    // versions 0 and 1 know only bits 0–3 (OpenType 31.2.5; No. 1152)
                     if (version < 2) fsType &= 0x000F;
-                    // fsSelection: bit 0 italic, bit 5 bold, bit 9 oblique from version 4 (31.2.20; as RichFonts.StyleOf)
+                    // fsSelection: bit 0 italic, bit 5 bold, bit 9 oblique from version 4 (OpenType 31.2.20; as RichFonts.StyleOf)
                     if (read == 64 && BinaryPrimitives.ReadUInt32BigEndian(directory.AsSpan(i * 16 + 12)) >= 64)
                         selection = BinaryPrimitives.ReadUInt16BigEndian(os2[62..]) & (version >= 4 ? 0x221 : 0x021);
                 }

@@ -22,13 +22,16 @@ public static class ObjectCopy
 
     private sealed class Copier(PdfDocument doc)
     {
+        /// <summary>The deepest nesting of dictionaries and arrays that a general walk through objects follows.</summary>
+        private const int MaxObjectDepth = 256;
+
         private readonly Dictionary<int, PdfObject> _copied = [];   // by object number: shared ones and cycles
         private readonly Dictionary<PdfObject, PdfObject> _direct = new(ReferenceEqualityComparer.Instance);
         private int _count;
 
         public PdfObject Copy(PdfObject obj, int depth)
         {
-            if (depth > 256) return PdfNull.Instance;   // a chain of direct objects this deep is no real content
+            if (depth > MaxObjectDepth) return PdfNull.Instance;   // a chain of direct objects this deep is no real content
             if (obj is PdfReference reference)
             {
                 if (_copied.TryGetValue(reference.Id.Number, out var known)) return known;

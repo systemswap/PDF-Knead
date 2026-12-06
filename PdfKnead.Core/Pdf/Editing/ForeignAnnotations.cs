@@ -14,7 +14,7 @@ namespace PdfKnead.Core.Pdf.Editing;
 public static class ForeignAnnotations
 {
     private static readonly PdfName Annots = PdfName.Get("Annots"), Rect = PdfName.Get("Rect"), Ap = PdfName.Get("AP"),
-        As = PdfName.Get("AS"), F = PdfName.Get("F"), Oc = PdfName.Get("OC"), Popup = PdfName.Get("Popup"), Irt = PdfName.Get("IRT"),
+        As = PdfName.Get("AS"), Oc = PdfName.Get("OC"), Popup = PdfName.Get("Popup"), Irt = PdfName.Get("IRT"),
         Parent = PdfName.Get("Parent"), InkList = PdfName.Get("InkList"), QuadPoints = PdfName.Get("QuadPoints"),
         Vertices = PdfName.Get("Vertices"), L = PdfName.Get("L"), Cl = PdfName.Get("CL");
 
@@ -92,7 +92,7 @@ public static class ForeignAnnotations
         if (ElementStore.IsOwn(doc, page, annot)) return false;
         var kind = annot.GetName(PdfName.Subtype)?.Value;
         if (kind is null or "Popup" or "Link") return false;
-        if (((annot.GetInteger(F) ?? 0) & (2 | 32)) != 0) return false;   // Hidden, NoView
+        if (AnnotationFlagSet.Of(annot).HiddenOnScreen()) return false;
         if (optional.IsHidden(annot.Get(Oc), null)) return false;
         // With an appearance; form fields also without one (check box without an appearance for "off", forms with NeedAppearances)
         return Appearance(annot) is not null || kind == "Widget" && FormField.Of(annot) is not null;

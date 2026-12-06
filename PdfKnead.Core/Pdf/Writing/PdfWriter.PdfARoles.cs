@@ -58,7 +58,7 @@ public static partial class PdfWriter
                 }
             }
             if (k is PdfArray array)
-                for (var i = 0; i < array.Count && i < 100_000; i++) One(array.Get(i));
+                for (var i = 0; i < array.Count && i < PdfLimits.MaxStructureKids; i++) One(array.Get(i));
             else One(k);
             return (elements, content);
         }

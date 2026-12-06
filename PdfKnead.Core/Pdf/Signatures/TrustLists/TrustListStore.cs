@@ -188,7 +188,7 @@ public sealed class TrustListSet
         }
         try
         {
-            // The chain is built leniently (the lists, not the system, are the anchor): only the links up to the first one that did not
+            // The chain is built leniently (the lists, not the system, are the anchor; S-B B42): only the links up to the first one that did not
             // issue the one below count — a certificate merely naming a listed authority as its issuer is not covered by it
             var verified = 1;
             while (verified < links.Count && RevocationInfo.IssuedBy(links[verified - 1], links[verified])) verified++;

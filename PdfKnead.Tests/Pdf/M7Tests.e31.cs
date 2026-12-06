@@ -69,7 +69,7 @@ public sealed partial class M7NormTests
     }
 
     /// <summary>
-    /// The same with the installed Arial (Windows): the CIDs are glyphs of the installed font (A210), the text „^_“, the search finds „AB“.
+    /// The same with the installed Arial (Windows): the CIDs are glyphs of the installed font (S-A A210), the text „^_“, the search finds „AB“.
     /// </summary>
     [Fact]
     public void E31_NonEmbeddedCidFont_InstalledFont_SearchFindsTheCidAsUnicode()

@@ -145,6 +145,8 @@ public static class PdfSerializer
         b.Ascii(word);
     }
 
+    // S-B B45: a NUL in a name read from the source is written back as #00 — a name changed here would no longer match the content stream taken
+    // over as read
     private static void WriteName(ByteBuffer b, PdfName name)
     {
         // After an empty name, not "//" (some readers read that as one name)

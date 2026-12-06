@@ -658,7 +658,7 @@ public sealed partial class FileStructureNormTests
     }
 
     /// <summary>
-    /// S-A A106 (with A06): one object written twice in the same body, without an update, and no usable cross-references (as test file
+    /// S-A A106 (with S-A A06): one object written twice in the same body, without an update, and no usable cross-references (as test file
     /// 1m_diff_lsjdf, 1m_same_xxxx). Rebuilt from the file, the later definition counts — as 7.5.6 orders it for updates; the reference readers
     /// are divided. A copy holds that definition and needs no repair (Nacharbeit M5, A.9 (4), 17.11.2026).
     /// </summary>

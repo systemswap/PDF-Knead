@@ -1319,14 +1319,8 @@ public sealed partial class DocumentViewModel
         return false;
     }
 
-    /// <summary>Full name of a field dictionary (/T of the parents joined with full stops, at most 32 levels).</summary>
-    private static string FullName(PdfDictionary field)
-    {
-        var parts = new List<string>();
-        for (var (d, depth) = (field, 0); d is not null && depth < 32; d = d.GetDictionary(PdfName.Parent), depth++)
-            if (d.GetString(PdfName.Get("T")) is { } t) parts.Insert(0, t.ToText());
-        return string.Join(".", parts);
-    }
+    /// <summary>Full name of a field dictionary (/T of the parents joined with full stops).</summary>
+    private static string FullName(PdfDictionary field) => FormField.FullName(field);
 
     private bool _designHintShown;
 

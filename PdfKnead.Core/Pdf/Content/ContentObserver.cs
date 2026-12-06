@@ -174,7 +174,7 @@ internal interface IContentObserver
 
     /// <summary>
     /// Start of the content of a soft mask (gs with /SMask; <paramref name="op"/> is that gs): the mask group in the space of the CTM
-    /// at the gs (11.6.5.2). Its operators are reported from here until <see cref="EndForm"/>; otherwise text and images inside a mask
+    /// at the gs (ISO 32000-2, 11.6.5.2). Its operators are reported from here until <see cref="EndForm"/>; otherwise text and images inside a mask
     /// would remain in the file under a redaction box.
     /// </summary>
     void BeginSoftMask(int op, PdfStream group, Matrix groupToPage);
@@ -192,7 +192,7 @@ internal interface IContentObserver
 
     /// <summary>
     /// Start of the content of the tiling pattern with which the path operator <paramref name="op"/> fills (<paramref name="stroke"/> false)
-    /// or strokes: the cell of the single tile it paints, mapped to the page (8.7.3.1). Its operators are reported from here until
+    /// or strokes: the cell of the single tile it paints, mapped to the page (ISO 32000-2, 8.7.3.1). Its operators are reported from here until
     /// <see cref="EndForm"/>, counted in the pattern's content stream.
     /// </summary>
     void BeginPatternCell(int op, bool stroke, PdfStream pattern, Matrix cellToPage)
@@ -285,7 +285,7 @@ internal interface IContentObserver
 
 /// <summary>
 /// Style of a character (text editing): font, text rendering mode, colours (ARGB, sRGB), line width in page space (synthetic bold
-/// draws mode 2 with an outline), character and word spacing and text rise in unscaled text space (9.3), as set in the content.
+/// draws mode 2 with an outline), character and word spacing and text rise in unscaled text space (ISO 32000-2, 9.3), as set in the content.
 /// </summary>
 internal readonly record struct GlyphStyle(Fonts.PdfFont Font, int TextMode, uint FillArgb, uint StrokeArgb, double LineWidth, double CharSpacing,
     double WordSpacing, double Rise, bool FillIsPattern);

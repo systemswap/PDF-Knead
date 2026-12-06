@@ -19,7 +19,7 @@ public static partial class PdfWriter
         /// </summary>
         private PdfDictionary? EmbeddedStandardFont(PdfDictionary font, Source? source, PdfDictionary original)
         {
-            // a font by its /Type, or because the pages show text with it (6.2.11.2: the copy names it a font)
+            // a font by its /Type, or because the pages show text with it (ISO 19005-2, 6.2.11.2: the copy names it a font)
             if (font.GetName(PdfName.Type)?.Value != "Font" && !_pdfA!.Usage.Shown.ContainsKey(original)) return null;
             if (StandardEmbedding(font, source, original) is not { } embedded) return null;
             // embedded or not by the font as read: a font rebuilt for its program already refers to the new one
@@ -83,7 +83,8 @@ public static partial class PdfWriter
             if (font.Get(BaseFont) is PdfName baseFont && !PdfACheck.Utf8(baseFont.Value)) writable().Set(BaseFont, Utf8Name(baseFont));
             var embedded = descriptor is not null && (descriptor.ContainsKey(PdfName.Get("FontFile")) || descriptor.ContainsKey(PdfName.Get("FontFile2")) ||
                                                       descriptor.ContainsKey(PdfName.Get("FontFile3")));
-            // a stream or Identity (Table 117); where the entry is neither, the display takes Identity (a map the writer made refers to the new file)
+            // a stream or Identity (ISO 32000-1, Table 117); where the entry is neither, the display takes Identity (a map the writer made refers
+            // to the new file)
             if (kind == "CIDFontType2" && embedded && font.GetRaw(PdfName.Get("CIDToGIDMap")) is var map && map is not OutputReference &&
                 (map is null ? null : PdfAResolve(map, source)) is not (PdfStream or PdfName { Value: "Identity" }))
                 writable().Set(PdfName.Get("CIDToGIDMap"), PdfName.Get("Identity"));
@@ -94,7 +95,7 @@ public static partial class PdfWriter
                 font.Get(BaseFont) is PdfName { Value: var subsetName } && subsetName.Length > 7 && subsetName[6] == '+' &&
                 subsetName.AsSpan(0, 6).IndexOfAnyExceptInRange('A', 'Z') < 0 && WithCidSet(font, descriptor, source) is { } withSet)
                 writable().Set(PdfName.Get("FontDescriptor"), withSet);
-            // the resources its glyphs are drawn with: none of its own, or entries its own lack (6.2.2)
+            // the resources its glyphs are drawn with: none of its own, or entries its own lack (ISO 19005-2, 6.2.2)
             PdfDictionary? borrowed = null;
             if (kind == "Type3" && state.Usage.Borrowed.TryGetValue(original, out borrowed))
             {
@@ -132,7 +133,8 @@ public static partial class PdfWriter
                     if (value is OutputReference || PdfAResolve(value, procsFrom) is PdfStream) kept.Set(key, Portable(value, procsFrom, source));
                 writable().Set(PdfName.Get("CharProcs"), kept);
             }
-            // a Type 3 font is a simple font as well (6.2.11.2): its widths in glyph space, as the display takes them from /FirstChar and /Widths
+            // a Type 3 font is a simple font as well (ISO 19005-2, 6.2.11.2): its widths in glyph space, as the display takes them from
+            // /FirstChar and /Widths
             if (kind == "Type3" && source is not null && !ValidWidths(font) && PdfFont.Get(original, source.Doc) is Type3Font type3)
             {
                 var widths = new PdfArray();
@@ -183,7 +185,7 @@ public static partial class PdfWriter
         }
 
         /// <summary>
-        /// A font name that is no UTF-8 (6.1.8; often a Chinese name in GBK) in ASCII: every other byte becomes "_" (as in the program,
+        /// A font name that is no UTF-8 (ISO 19005-2, 6.1.8; often a Chinese name in GBK) in ASCII: every other byte becomes "_" (as in the program,
         /// <see cref="CffBuilder.AsciiNames"/>). A re-encoding as UTF-8 is read back differently by strict readers. Only the name changes — the
         /// font is embedded, no reader looks for it by name.
         /// </summary>

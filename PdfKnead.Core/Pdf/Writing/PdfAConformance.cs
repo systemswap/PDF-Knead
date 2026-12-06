@@ -56,6 +56,16 @@ internal readonly record struct PdfALimits(double Real, int String, int Colouran
 /// <summary>What a PDF/A part and level asks for.</summary>
 public static class PdfAParts
 {
+    /// <summary>
+    /// The annotation flags PDF/A does not allow to be set (the check <see cref="PdfACheck"/> names the clause of each part); PDF/A-1 does
+    /// not know ToggleNoView and so does not ask about it.
+    /// </summary>
+    internal const Document.AnnotationFlags FlagsNotAllowed =
+        Document.AnnotationFlags.Invisible | Document.AnnotationFlags.Hidden | Document.AnnotationFlags.NoView | Document.AnnotationFlags.ToggleNoView;
+
+    /// <summary>The flags as PDF/A asks for them: printed, and none of <see cref="FlagsNotAllowed"/>; the others stay.</summary>
+    internal static Document.AnnotationFlags Printable(Document.AnnotationFlags flags) => (flags | Document.AnnotationFlags.Print) & ~FlagsNotAllowed;
+
     /// <summary>The limits of the part: PDF/A-1 those of PDF 1.4 (reals ±32 767, strings 65 535 bytes, 8 colourants, ICC version 2), the
     /// later parts those of PDF 1.7.</summary>
     /// <param name="conformance">The part and level.</param>

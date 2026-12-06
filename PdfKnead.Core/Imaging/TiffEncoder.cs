@@ -26,14 +26,14 @@ public enum TiffPageKind
 public sealed record TiffPage(int Width, int Height, TiffPageKind Kind, double Dpi, Action<int, Span<byte>> Row);
 
 /// <summary>
-/// Writes TIFF (TIFF 6.0). CMYK images losslessly (section 16 „CMYK Images“): 8 or 16 bits per channel, optionally with an
+/// Writes TIFF (TIFF 6.0). CMYK images losslessly (TIFF 6.0, section 16 „CMYK Images“): 8 or 16 bits per channel, optionally with an
 /// unassociated alpha channel (ExtraSamples = 2), Deflate (compression 8, zlib as in the Adobe extension) with horizontal differencing
 /// (predictor 2), and the ICC profile in tag 34675 — PNG cannot hold CMYK. Pages of scans and documents, one or many per file: greyscale and
 /// RGB with Deflate and predictor 2, black and white with CCITT Group 4, each with its resolution.
 /// </summary>
 public static class TiffEncoder
 {
-    // about 8 KB of raw data per strip, as TIFF 6.0 recommends (sections 7 and 8), and a single row per strip when a row is larger (section 7,
+    // about 8 KB of raw data per strip, as recommended (TIFF 6.0, sections 7 and 8), and a single row per strip when a row is larger (section 7,
     // a should); no strip packs to more than 64 KB, as section 8 asks for old readers (decisions of the user 19.11.2026, M2 row 211, and
     // 22.11.2026, FG 1019; before 32 KB, before that 256 KB; docs/FEHLERGEDAECHTNIS.md, No. 964)
     private const int StripBytes = 8 << 10;
@@ -218,8 +218,8 @@ public static class TiffEncoder
             // profile below says the same to readers that know it (decided by the user on 22.11.2026, FG 1019)
             if (!bw) entries.Add((301, 3, 256, SrgbTransferFunction.Value));
             if (!bw) entries.Add((317, 3, 1, U16(2)));               // horizontal differencing
-            // the colour of the values: without a profile TIFF takes grey as linear (section 17; the values are rendered or scanned, so in the
-            // sRGB curve) and RGB with a gamma of about 2.2 (section 20) — the profile says exactly what they are (decided on
+            // the colour of the values: without a profile TIFF takes grey as linear (TIFF 6.0, section 17; the values are rendered or scanned,
+            // so in the sRGB curve) and RGB with a gamma of about 2.2 (section 20) — the profile says exactly what they are (decided on
             // 20.11.2026; docs/FEHLERGEDAECHTNIS.md, No. 980). Black and white needs none.
             if (!bw)
             {
@@ -281,7 +281,7 @@ public static class TiffEncoder
             // strips as for the other pages, each its own Group 4 encoding (TIFF 6.0, section 11: every strip starts afresh; No. 964 — before
             // the whole page was one strip)
             var rowBytes = (p.Width + 7) / 8;
-            // a multiple of eight rows per strip where it fits, as section 11 advises for the interchange of T.6 data (FG 1018)
+            // a multiple of eight rows per strip where it fits, as section 11 advises for the interchange of ITU-T T.6 data (FG 1018)
             var fit = BilevelStripBytes / rowBytes;
             var rows = Math.Clamp(fit >= 8 ? fit / 8 * 8 : fit, 1, p.Height);
             var parts = new List<byte[]>();

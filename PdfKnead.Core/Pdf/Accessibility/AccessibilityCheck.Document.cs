@@ -59,9 +59,9 @@ public static partial class AccessibilityCheck
         {
             if (part == 1)
             {
-                if (!Regex.IsMatch(doc.HeaderVersion, "^1\\.[0-7]$")) Add(AccessibilityRules.Version, Tr.T("Die Datei nennt im Kopf die Version {0}; PDF/UA-1 erlaubt 1.0 bis 1.7.", doc.HeaderVersion));
+                if (!Regex.IsMatch(doc.HeaderVersion.Text, "^1\\.[0-7]$")) Add(AccessibilityRules.Version, Tr.T("Die Datei nennt im Kopf die Version {0}; PDF/UA-1 erlaubt 1.0 bis 1.7.", doc.HeaderVersion));
             }
-            else if (PdfWriter.CompareVersions(doc.Version, "2.0") < 0)
+            else if (doc.Version < PdfVersion.V20)
                 Add(AccessibilityRules.Version, Tr.T("Die Datei ist PDF {0}; PDF/UA-2 verlangt PDF 2.0.", doc.Version));
         }
 
@@ -119,7 +119,7 @@ public static partial class AccessibilityCheck
             {
                 cancel.ThrowIfCancellationRequested();
                 if (page.Dictionary.Get(Annots) is PdfArray annots)
-                    for (var i = 0; i < annots.Count && i < 10_000; i++)
+                    for (var i = 0; i < annots.Count && i < PdfLimits.MaxPageAnnotations; i++)
                     {
                         if (annots.Get(i) is not PdfDictionary annot) continue;
                         if (Text(annot.Get(PdfName.Contents)) is { Length: > 0 } && !LanguageInStructure(annot))
@@ -155,16 +155,7 @@ public static partial class AccessibilityCheck
         }
 
         /// <summary>Whether the field of a widget (the widget itself or a parent) has a tooltip (/TU).</summary>
-        private static bool FieldTooltip(PdfDictionary widget)
-        {
-            var field = widget;
-            for (var i = 0; i < 32 && field is not null; i++)
-            {
-                if (Text(field.Get(PdfName.Get("TU"))) is { Length: > 0 }) return true;
-                field = field.Get(PdfName.Get("Parent")) as PdfDictionary;
-            }
-            return false;
-        }
+        private static bool FieldTooltip(PdfDictionary widget) => Pdf.Document.ParentChain.Of(widget).Any(field => Text(field.Get(PdfName.Get("TU"))) is { Length: > 0 });
 
         /// <summary>
         /// Layer configurations (ISO 14289-1, 7.10; -2, 8.7): each with a name that is not empty — in PDF/UA-2 only where /Configs is there —
@@ -177,7 +168,7 @@ public static partial class AccessibilityCheck
             if (properties.GetDictionary(PdfName.Get("D")) is { } defaults) configs.Add(defaults);
             var listed = properties.Get(PdfName.Get("Configs")) as PdfArray;
             if (listed is not null)
-                for (var i = 0; i < listed.Count && i < 1000; i++)
+                for (var i = 0; i < listed.Count && i < PdfLimits.MaxLayerConfigs; i++)
                     if (listed.Get(i) is PdfDictionary config) configs.Add(config);
             if (part == 1 || listed is not null)
                 foreach (var config in configs)
@@ -207,7 +198,7 @@ public static partial class AccessibilityCheck
             if (part != 1) return;
             foreach (var page in doc.Pages)
                 if (page.Dictionary.Get(Annots) is PdfArray annots)
-                    for (var i = 0; i < annots.Count && i < 10_000; i++)
+                    for (var i = 0; i < annots.Count && i < PdfLimits.MaxPageAnnotations; i++)
                         if (annots.Get(i) is PdfDictionary annot && annot.GetName(PdfName.Subtype)?.Value == "FileAttachment" && annot.Get(PdfName.Get("FS")) is PdfDictionary fs && !Named(fs))
                             Add(AccessibilityRules.AttachmentAnnotationNames, Tr.T("Die Datei einer Dateianhang-Anmerkung hat nicht beide Dateinamen (/F und /UF)."), page.Index + 1);
 

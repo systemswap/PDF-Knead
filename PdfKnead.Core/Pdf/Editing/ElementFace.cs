@@ -284,7 +284,7 @@ public sealed class ElementFace
         return Type0(SubsetTag(used) + "+" + BaseName, subset, widths, ToUnicode(glyphs), symbolic, IsCff || IsCff2, wrapped);
     }
 
-    /// <summary>Six capital letters derived from the glyphs (9.9.2): the same subset gets the same name.</summary>
+    /// <summary>Six capital letters derived from the glyphs (ISO 32000-2, 9.9.2): the same subset gets the same name.</summary>
     private static string SubsetTag(List<int> glyphs)
     {
         uint hash = 2166136261;
@@ -350,7 +350,7 @@ public sealed class ElementFace
         var font = new PdfDictionary();
         font.Set(PdfName.Type, PdfName.Get("Font"));
         font.Set(PdfName.Subtype, PdfName.Get("Type0"));
-        // over a CIDFontType0 the name of the CIDFont, a hyphen and the name of the CMap (9.7.6.1; before the CIDFont's name alone, No. 1147)
+        // over a CIDFontType0 the name of the CIDFont, a hyphen and the name of the CMap (ISO 32000-2, 9.7.6.1; before the CIDFont's name alone, No. 1147)
         font.Set(PdfName.Get("BaseFont"), PdfName.Get(cff ? name + "-Identity-H" : name));
         font.Set(PdfName.Get("Encoding"), PdfName.Get("Identity-H"));
         font.Set(PdfName.Get("DescendantFonts"), new PdfArray([cid]));
@@ -358,7 +358,7 @@ public sealed class ElementFace
         return font;
     }
 
-    /// <summary>ToUnicode CMap (9.10.3): two-byte codes (= glyph) → UTF-16; with <paramref name="codeBytes"/> 1 for a simple font.</summary>
+    /// <summary>ToUnicode CMap (ISO 32000-2, 9.10.3): two-byte codes (= glyph) → UTF-16; with <paramref name="codeBytes"/> 1 for a simple font.</summary>
     internal static PdfStream ToUnicode(IReadOnlyDictionary<int, string> glyphs, int codeBytes = 2)
     {
         var digits = codeBytes == 1 ? "X2" : "X4";

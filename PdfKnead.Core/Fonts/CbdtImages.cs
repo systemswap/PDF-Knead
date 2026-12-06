@@ -37,7 +37,7 @@ internal sealed class CbdtImages : IGlyphImages
         // only colour strikes (32 bits per pixel), read as in the EBLC, whose structure the CBLC takes over (OpenType 6; No. 1169)
         var found = BitmapLocation.Strikes(font.FileData, location, depth => depth == 32);
         // every colour strike, largest first — before only the largest, and a glyph it does not hold (or holds in a format not read) had no
-        // image although a smaller strike had one (5.2, 5.6; docs/FEHLERGEDAECHTNIS.md, No. 1152)
+        // image although a smaller strike had one (OpenType 5.2, 5.6; docs/FEHLERGEDAECHTNIS.md, No. 1152)
         return found is not { Count: > 0 } ? null : new CbdtImages(font.FileData, location, bitmaps, [.. found.OrderByDescending(s => s.Ppem)]);
     }
 
@@ -48,7 +48,7 @@ internal sealed class CbdtImages : IGlyphImages
         {
             if (BitmapLocation.Find(_tables, strike, glyph) is not { } located || Image(located, strike.Flags) is not { } image) continue;
             var (ppem, ppemX) = (strike.Ppem, strike.PpemX);
-            // pixels of another width than height (ppemX ≠ ppemY, 14.1): the image widened or narrowed to square pixels of the strike's ppemY
+            // pixels of another width than height (ppemX ≠ ppemY, OpenType 14.1): the image widened or narrowed to square pixels of the strike's ppemY
             if (ppemX != ppem && Stretched(image, (double)ppem / ppemX) is { } square) image = square;
             else if (ppemX != ppem) continue;
             return ppem == PixelsPerEm ? image : ColorGlyphs.Scaled(image, (double)PixelsPerEm / ppem);
@@ -70,7 +70,7 @@ internal sealed class CbdtImages : IGlyphImages
         var t = new Layout.TableData(_data);
         var imageFormat = located.ImageFormat;
         // small glyph metrics (image formats 1, 2, 17) of a strike whose flags name them vertical only (0x02 without 0x01) give no place in
-        // horizontal text: no image from this strike, the glyph shows its outline or the image of another strike (14.1; before read as
+        // horizontal text: no image from this strike, the glyph shows its outline or the image of another strike (OpenType 14.1; before read as
         // horizontal ones, No. 1160)
         if ((flags & 3) == 2 && imageFormat is 1 or 2 or 17) return null;
         var (p, length, metrics) = (located.At, located.Length, located.Metrics);   // metrics: bigGlyphMetrics of formats 2 and 5, for image format 19
@@ -107,8 +107,8 @@ internal sealed class CbdtImages : IGlyphImages
         try
         {
             var image = PngDecoder.Decode(_data.AsSpan(png + 4, (int)size));
-            // the image has the size of its metrics (5.3): one of another size is set at that size — before at its own (No. 1152); metrics of
-            // no size describe no image
+            // the image has the size of its metrics (OpenType 5.3): one of another size is set at that size — before at its own (No. 1152); metrics
+            // of no size describe no image
             if (metricWidth == 0 || metricHeight == 0) return null;
             if (image.Width != metricWidth || image.Height != metricHeight) image = Lanczos.Resize(image, metricWidth, metricHeight);
             // The bearing gives the top edge above the baseline; callers expect the lower left corner

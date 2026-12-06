@@ -118,7 +118,7 @@ internal sealed class ContentStreams
                 if (Resolve(doc, value) is PdfStream form && form.Dictionary.GetName(PdfName.Subtype)?.Value == "Form") Form(doc, form, depth, resources);
         if (Resolve(doc, resources.GetRaw(Pattern)) is PdfDictionary patterns)
             foreach (var (_, value) in patterns.Entries)
-                // a tiling pattern is a stream with content (8.7.3.1); a shading pattern is a dictionary without
+                // a tiling pattern is a stream with content (ISO 32000-2, 8.7.3.1); a shading pattern is a dictionary without
                 if (Resolve(doc, value) is PdfStream tiling) Form(doc, tiling, depth, resources);
         if (Resolve(doc, resources.GetRaw(ExtGState)) is PdfDictionary states)
             foreach (var (_, value) in states.Entries)

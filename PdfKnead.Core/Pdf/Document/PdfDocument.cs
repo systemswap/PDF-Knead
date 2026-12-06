@@ -16,6 +16,9 @@ namespace PdfKnead.Core.Pdf.Document;
 /// <see cref="Dispose"/> releases the underlying source; spans and objects backed by it are invalid afterwards.</remarks>
 public sealed class PdfDocument : IPdfResolver, IDisposable
 {
+    /// <summary>The deepest nesting of dictionaries and arrays that a general walk through objects follows.</summary>
+    private const int MaxObjectDepth = 64;
+
     private readonly PdfSource _source;
     private readonly ConcurrentDictionary<int, PdfObject> _cache = new();
     private readonly ConcurrentDictionary<int, Lazy<ObjectStream?>> _objectStreams = new();
@@ -124,7 +127,7 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
             AttachResolver(_xref.Trailer);
             SetUpSecurity(password);
 
-            // Check the catalogue; if it is missing, the table is wrong, so rebuild it once
+            // Check the catalogue; if it is missing, the table is wrong, so rebuild it once (S-A A06)
             if (Catalog is null && !_xref.Rebuilt)
             {
                 _xref = Rebuild(Tr.T("Katalog nicht gefunden — Querverweise aus der Datei rekonstruiert."));
@@ -265,17 +268,16 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
         _xref.Entries.Where(e => e.Value.Type == XRefEntryType.InFile).Select(e => (e.Key, e.Value.Offset + _headerOffset));
 
     /// <summary>Version from the header line ("1.7").</summary>
-    public string HeaderVersion { get; }
+    public PdfVersion HeaderVersion { get; }
 
     /// <summary>Effective version: the higher of the header version and /Version in the catalogue (for incremental updates).</summary>
-    public string Version =>
-        Catalog?.GetName(PdfName.Version)?.Value is { } v && CompareVersions(v, HeaderVersion) > 0 ? v : HeaderVersion;
+    public PdfVersion Version =>
+        Catalog?.GetName(PdfName.Version)?.Value is { } name && new PdfVersion(name) is var v && v > HeaderVersion ? v : HeaderVersion;
 
     /// <summary>Whether a version is a number above 2.0, the newest version PDF-Knead knows (ISO 32000-2, I.2).</summary>
     /// <param name="version">The version, as in the header or the catalogue's /Version.</param>
     /// <returns>True for „2.1“ and later; false for 2.0 and below and for anything that is no version number.</returns>
-    internal static bool NewerThanKnown(string version) =>
-        Writing.PdfWriter.VersionParts(version) is { } parts && parts.CompareTo((2, 0)) > 0;
+    internal static bool NewerThanKnown(PdfVersion version) => version.IsVersion && version > PdfVersion.V20;
 
     /// <summary>The trailer dictionary.</summary>
     public PdfDictionary Trailer => _xref.Trailer;
@@ -284,10 +286,11 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
     /// rebuilt.</summary>
     public PdfDictionary? NewestTrailer => _xref.Rebuilt ? null : _xref.NewestTrailer;
 
-    /// <summary>The document catalogue (/Root). Opening fails if it cannot be read, so it is normally not null.</summary>
+    /// <summary>The document catalogue (/Root), taken by its place, also without /Type /Catalog, as common readers do (S-A A92). Opening fails if
+    /// it cannot be read, so it is normally not null.</summary>
     public PdfDictionary? Catalog => Trailer.Get(PdfName.Root).AsDictionary();
 
-    /// <summary>Document information from /Info, parsed on every access.</summary>
+    /// <summary>Document information from /Info, parsed on every access (S-B B47).</summary>
     public PdfInfo Info => PdfInfo.From(Trailer.GetDictionary(PdfName.Info));
 
     /// <summary>The security handler of an encrypted document; null if the document is not encrypted.</summary>
@@ -392,9 +395,9 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
 
     /// <summary>
     /// Finds the header line. If it is missing but the first bytes contain " obj" and the file contains
-    /// "/Catalog", the file is read anyway (as widely used readers do), with version 1.4; otherwise it is not a PDF file.
+    /// "/Catalog", the file is read anyway (as widely used readers do), with version 1.4; otherwise it is not a PDF file (S-A A18).
     /// </summary>
-    private (string Version, long Offset) FindHeader(PdfSource source)
+    private (PdfVersion Version, long Offset) FindHeader(PdfSource source)
     {
         var span = source.Span(0, PdfHeader.SearchLength);
         var at = span.IndexOf("%PDF-"u8);
@@ -403,7 +406,7 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
         if (span.IndexOf(" obj"u8) is >= 0 && source.IndexOf("/Catalog"u8, 0) >= 0)
         {
             AddProblem(Tr.T("Der PDF-Kopf fehlt — Datei trotzdem gelesen."));
-            return ("1.4", 0);
+            return (PdfVersion.V14, 0);
         }
         throw new PdfException(Tr.T("Das ist keine PDF-Datei."));
     }
@@ -476,7 +479,7 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
 
         var id = Trailer.Get(PdfName.ID) as PdfArray;
         Security = _knownSecurity ?? StandardSecurityHandler.Open(encrypt, id, password, _certificates);
-        // revision 4 with a short RC4 key whose data only decode with the key padded to 16 bytes (a read tolerance, No. 894)
+        // revision 4 with a short RC4 key whose data only decode with the key padded to 16 bytes (a read tolerance, No. 894; S-A A105)
         if (_knownSecurity is null && Security.PaddedForReading() is { } padded && DecodesOnlyWith(Security, padded))
         {
             Security = padded;
@@ -658,11 +661,9 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
             if (!_problems.Contains(problem)) _problems.Add(problem);
     }
 
-    private static int CompareVersions(string a, string b) => Writing.PdfWriter.CompareVersions(a, b);
-
     // ------------------------------------------------------------ Objects
 
-    /// <summary>Resolves an indirect reference; the generation number is ignored.</summary>
+    /// <summary>Resolves an indirect reference; the generation number is ignored, as common readers do (S-A A65).</summary>
     /// <param name="id">The object identifier.</param>
     /// <returns>The object, or <see cref="PdfNull"/> if it is missing or unreadable.</returns>
     public PdfObject Resolve(PdfObjectId id) => GetObject(id.Number);
@@ -725,12 +726,13 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
         var loaded = TryLoad(number);
         if (loaded is not null) return loaded;
         if (_xref.Rebuilt) return PdfNull.Instance;
-        // A reference to a number that does not exist according to /Size is null by the standard (7.3.10); no
-        // reason to scan the whole file again (that takes seconds for large drawings)
+        // A reference to a number that does not exist according to /Size is null by the standard (ISO 32000-2, 7.3.10); no
+        // reason to scan the whole file again (that takes seconds for large drawings); entries with numbers from /Size on are still read
+        // (S-A A80)
         if (!_xref.Entries.ContainsKey(number) && _xref.Trailer.GetInteger(PdfName.Size) is { } size && number >= size)
             return PdfNull.Instance;
 
-        // Entry missing or pointing nowhere: rebuild the table once, then try again
+        // Entry missing or pointing nowhere: rebuild the table once, then try again (S-A A06)
         lock (_repairLock)
         {
             if (!_xref.Rebuilt)
@@ -778,7 +780,7 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
                 try
                 {
                     // offsets count from the "%" of "%PDF-" (ISO 32000-2, 7.5.2); then, as some writers count them, from the start of the file —
-                    // whichever holds the right object (before, a wrong object at the first place made the right one count as missing; No. 747)
+                    // whichever holds the right object (before, a wrong object at the first place made the right one count as missing; No. 747; S-A A04)
                     parsed = null;
                     if (_headerOffset > 0)
                     {
@@ -806,7 +808,7 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
                 var stm = GetObjectStream((int)entry.Offset);
                 if (stm is null) return null;
                 var index = entry.Generation;
-                // The index can be wrong: then search by the number in the header
+                // The index can be wrong: then search by the number in the header (S-A A81)
                 if (index >= stm.Header.Count || stm.Header[index].Number != number)
                     index = stm.IndexOf(number);
                 if (index < 0) return null;
@@ -974,18 +976,18 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
         if (Security is not { } security || stream.RawData is not null || stream.Id is null) return PdfCipher.None;
         var dict = stream.Dictionary;
         if (dict.IsType(PdfName.XRef)) return PdfCipher.None;   // cross-reference streams are never encrypted
-        // nor the contents of a stream that refers to an external file (7.6.2; docs/FEHLERGEDAECHTNIS.md, No. 751)
+        // nor the contents of a stream that refers to an external file (ISO 32000-2, 7.6.2; docs/FEHLERGEDAECHTNIS.md, No. 751)
         if (dict.GetRaw(PdfName.Get("F")) is not null) return PdfCipher.None;
         if (StreamFilters.Chain(dict) is [("Crypt", var parms), ..])
         {
             var name = parms?.GetName(PdfName.Name);
             if (security.CipherNamed(name) is { } own) return own;
-            // every filter used must be in /CF (Table 20); read as an ordinary stream, as before, and say so
+            // every filter used must be in /CF (ISO 32000-2, Table 20); read as an ordinary stream, as before, and say so
             AddProblem(Tr.T("Ein Datenstrom nennt einen Kryptfilter, den die Verschlüsselung nicht kennt („{0}“).", name?.Value ?? "?"));
             return security.StreamCipher;
         }
         // /EncryptMetadata false leaves only the document's metadata plain — that of pages and images is encrypted as any stream (ISO 32000-2,
-        // Table 20; docs/FEHLERGEDAECHTNIS.md, No. 551). Tolerated: another metadata stream that is stored plain (its data start as XMP)
+        // Table 20; docs/FEHLERGEDAECHTNIS.md, No. 551). Tolerated: another metadata stream that is stored plain (its data start as XMP; S-A A57)
         if (!security.EncryptMetadata && dict.IsType(PdfName.Metadata))
         {
             if ((Catalog?.GetRaw(PdfName.Metadata) as PdfReference)?.Id.Number == stream.Id.Value.Number) return PdfCipher.None;
@@ -1048,11 +1050,11 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
         }
         void Walk(PdfObject obj, int depth)
         {
-            if (depth > 64) return;
+            if (depth > MaxObjectDepth) return;
             switch (obj)
             {
                 case PdfReference r:
-                    if (seen.Count < 8_388_608 && seen.Add(r.Id.Number)) queue.Enqueue(r.Id.Number);
+                    if (seen.Count < PdfLimits.MaxObjectNumber + 1 && seen.Add(r.Id.Number)) queue.Enqueue(r.Id.Number);
                     return;
                 case PdfStream s:
                     Walk(s.Dictionary, depth + 1);
@@ -1098,7 +1100,8 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
 
     /// <summary>
     /// Decrypts and decodes a stream. If the filter chain ends with an image format (JPEG …), the result states
-    /// which one, and the data is still in that format.
+    /// which one, and the data is still in that format. A stream naming an external file (/F) is read from the bytes it holds, with /Filter,
+    /// as common readers do; no external file is loaded (S-A A66).
     /// </summary>
     /// <param name="stream">The stream.</param>
     /// <param name="sizeHint">Expected decoded size in bytes, if known (images); avoids copying. If 0, /DL is used when present.</param>
@@ -1162,8 +1165,7 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
         PdfDictionary? resources = null;
         PdfRectangle? mediaBox = null, cropBox = null;
         int? rotate = null;
-        var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
-        for (PdfDictionary? node = page; node is not null && seen.Add(node) && seen.Count <= PdfLimits.MaxPageTreeDepth; node = node.GetDictionary(ParentName))
+        foreach (var node in ParentChain.Of(page))
         {
             resources ??= node.GetDictionary(PdfName.Resources);
             mediaBox ??= PdfRectangle.From(node.Get(PdfName.MediaBox));
@@ -1172,8 +1174,6 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
         }
         return (resources, mediaBox, cropBox, rotate);
     }
-
-    private static readonly PdfName ParentName = PdfName.Get("Parent");
 
     private void Walk(PdfObject node, PdfDictionary? resources, PdfRectangle? mediaBox, PdfRectangle? cropBox, int? rotate,
         int depth, List<PdfPage> pages, Visited visited)
@@ -1191,6 +1191,7 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
         rotate = (int?)dict.GetInteger(PdfName.Rotate) ?? rotate;
 
         var kids = dict.GetArray(PdfName.Kids);
+        // S-A A92: a node without /Type is read by its place — with /Kids an intermediate node, without them a page
         var isPage = dict.IsType(PdfName.Page) || (kids is null && !dict.IsType(PdfName.Pages));
         if (isPage)
         {
@@ -1211,6 +1212,7 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
         mediaBox ??= PdfRectangle.From(dict.Get(PdfName.MediaBox));
         cropBox ??= PdfRectangle.From(dict.Get(PdfName.CropBox));
         rotate ??= (int?)dict.GetInteger(PdfName.Rotate);
+        // S-A A87: a page without /MediaBox on it and all its ancestors is read as US Letter, as common readers do, and said
         if (mediaBox is null) AddProblem(Tr.T("Mindestens eine Seite hat keine gültige Größe — Letter angenommen."));
         return new PdfPage(index, dict, id, resources, mediaBox ?? PdfPage.DefaultMediaBox, cropBox, rotate ?? 0);
     }

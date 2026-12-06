@@ -1,6 +1,7 @@
 namespace PdfKnead.Core.Pdf.Filters.Jpx;
 
-/// <summary>Bits of the packet headers (B.10.1): after 0xFF the next byte carries only 7 bits. Zeros beyond the end.</summary>
+/// <summary>Bits of the packet headers (ITU-T T.800, B.10.1): after 0xFF the next byte carries only 7 bits. Zeros
+/// beyond the end.</summary>
 internal sealed class JpxBits(byte[] data, int position, int end)
 {
     private int _byte;
@@ -62,7 +63,7 @@ internal sealed class JpxBits(byte[] data, int position, int end)
 }
 
 /// <summary>
-/// A tag tree (ITU-T T.800 | ISO/IEC 15444-1, B.10.2), written from the description of the standard: a grid of non-negative integers with
+/// A tag tree (ITU-T T.800, B.10.2), written from the description of the standard: a grid of non-negative integers with
 /// coarser levels above it, each node the minimum of the up to four below it. Coding is a series of questions from the top node down to the
 /// leaf: every node has a current value, starting at zero — a 0 bit raises it by one, a 1 bit fixes it as the node's value; a node is asked
 /// only once the one above it is fixed, and the asking stops as soon as the answer is known. What earlier questions fixed is not asked again

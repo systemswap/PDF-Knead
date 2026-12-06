@@ -4,7 +4,7 @@ namespace PdfKnead.Tests;
 
 /// <summary>
 /// The local test collection <c>TestPDFs/</c>. It is kept on the developer's machine only and is not part of the
-/// repository, so a fresh clone does not have it; tests that read from it are reported as skipped instead of failing.
+/// repository, so a fresh clone does not have it; tests that read from it are reported as skipped instead of failing (S-C C06).
 /// </summary>
 internal static class TestPdfs
 {

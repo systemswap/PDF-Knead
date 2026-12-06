@@ -6,7 +6,7 @@ internal sealed class JpxException(string message) : PdfException(message);
 /// <summary>One image component according to SIZ: bit depth, signedness, subsampling.</summary>
 internal readonly record struct JpxComponent(int Precision, bool Signed, int Dx, int Dy);
 
-/// <summary>Coding of a component (COD/COC, ISO/IEC 15444-1, A.6.1/A.6.2).</summary>
+/// <summary>Coding of a component (COD/COC, ITU-T T.800, A.6.1/A.6.2).</summary>
 internal sealed class JpxCoding
 {
     /// <summary>Number of decomposition levels (NL).</summary>
@@ -29,7 +29,7 @@ internal sealed class JpxCoding
     public int PrecinctHeight(int r) => r < Precincts.Length ? Precincts[r] >> 4 : 15;
 }
 
-/// <summary>Quantisation of a component (QCD/QCC, ISO/IEC 15444-1, A.6.4/A.6.5).</summary>
+/// <summary>Quantisation of a component (QCD/QCC, ITU-T T.800, A.6.4/A.6.5).</summary>
 internal sealed class JpxQuantization
 {
     /// <summary>0 none, 1 derived (only LL given), 2 expounded (per sub-band).</summary>
@@ -44,7 +44,7 @@ internal sealed class JpxQuantization
     {
         if (Style == 1)
         {
-            // Derived (ISO/IEC 15444-1, equation E-5): from the LL value, one exponent less per level
+            // Derived (ITU-T T.800, equation E-5): from the LL value, one exponent less per level
             var e0 = Exponents.Length > 0 ? Exponents[0] : 0;
             var m0 = Mantissas.Length > 0 ? Mantissas[0] : 0;
             return (Math.Max(0, e0 - levels + decompositionLevel), m0);
@@ -55,7 +55,7 @@ internal sealed class JpxQuantization
     }
 }
 
-/// <summary>One entry of POC (progression order change, ISO/IEC 15444-1, A.6.6).</summary>
+/// <summary>One entry of POC (progression order change, ITU-T T.800, A.6.6).</summary>
 internal readonly record struct JpxProgression(int ResolutionStart, int ComponentStart, int LayerEnd, int ResolutionEnd, int ComponentEnd, int Order);
 
 /// <summary>Values from the main header or a tile header; whatever is missing comes from the main header.</summary>
@@ -73,13 +73,13 @@ internal sealed class JpxHeaderValues
     public int Order;
     public int Layers = 1;
 
-    /// <summary>The component transformation of ISO/IEC 15444-1 (RCT or ICT on components 0, 1, 2).</summary>
+    /// <summary>The component transformation of ITU-T T.800 (RCT or ICT on components 0, 1, 2).</summary>
     public bool MultipleComponentTransform;
 
-    /// <summary>The multiple component transformation field of SGcod as written (ISO/IEC 15444-2, Table A.8: 2 array-based, 4 wavelet-based).</summary>
+    /// <summary>The multiple component transformation field of SGcod as written (ITU-T T.801, Table A.8: 2 array-based, 4 wavelet-based).</summary>
     public int ComponentTransform;
 
-    /// <summary>The marker segments of ISO/IEC 15444-2 in this header (MCT, MCC, MCO, NLT).</summary>
+    /// <summary>The marker segments of ITU-T T.801 in this header (MCT, MCC, MCO, NLT).</summary>
     public readonly JpxPart2Header Part2 = new();
 
     /// <summary>The value of component <paramref name="c"/> in a per-component array; null where the header names none (tile headers get
@@ -109,7 +109,7 @@ internal sealed class JpxTileData
 }
 
 /// <summary>
-/// JPEG 2000 codestream (ISO/IEC 15444-1, Annex A): main header and tile-parts. The data of the tile-parts is only
+/// JPEG 2000 codestream (ITU-T T.800, Annex A): main header and tile-parts. The data of the tile-parts is only
 /// recorded (start, end); it is decoded only when the tile is decoded.
 /// </summary>
 internal sealed class JpxCodestream
@@ -120,7 +120,7 @@ internal sealed class JpxCodestream
     public readonly byte[] Data;
 
     /// <summary>
-    /// The image area and the tiling on the reference grid (ISO/IEC 15444-1, Table A.9): sizes up to 2^32 − 1, offsets up to 2^32 − 2 — in
+    /// The image area and the tiling on the reference grid (ITU-T T.800, Table A.9): sizes up to 2^32 − 1, offsets up to 2^32 − 2 — in
     /// 64 bits, as everything derived from them; before every value above 2^31 − 1 was refused (docs/FEHLERGEDAECHTNIS.md, No. 1051).
     /// </summary>
     public long X0, Y0, X1, Y1;
@@ -130,16 +130,16 @@ internal sealed class JpxCodestream
     public int TilesX, TilesY;
     public JpxComponent[] Components = [];
 
-    /// <summary>Rsiz of SIZ: the capabilities a decoder needs (ISO/IEC 15444-1, Table A.10; ISO/IEC 15444-2, Table A.2).</summary>
+    /// <summary>Rsiz of SIZ: the capabilities a decoder needs (ITU-T T.800, Table A.10; ITU-T T.801, Table A.2).</summary>
     public int Rsiz;
 
     /// <summary>
-    /// The reconstructed image components (ISO/IEC 15444-2, J.2): those of CBD where the multiple component transformation is used, otherwise
+    /// The reconstructed image components (ITU-T T.801, J.2): those of CBD where the multiple component transformation is used, otherwise
     /// <see cref="Components"/>.
     /// </summary>
     public JpxComponent[] Reconstructed = [];
 
-    /// <summary>The decoded components: <see cref="Reconstructed"/> with the bit depth and sign a non-linearity gives them (Annex K).</summary>
+    /// <summary>The decoded components: <see cref="Reconstructed"/> with the bit depth and sign a non-linearity gives them (ITU-T T.801, Annex K).</summary>
     public JpxComponent[] Output = [];
 
     public readonly JpxHeaderValues Main = new();
@@ -147,7 +147,7 @@ internal sealed class JpxCodestream
     public bool Truncated;
 
     /// <summary>
-    /// CAP is present and the second most significant bit of Rsiz is set (ISO/IEC 15444-1, A.5.2): then the bits of Scod and of the code-block
+    /// CAP is present and the second most significant bit of Rsiz is set (ITU-T T.800, A.5.2): then the bits of Scod and of the code-block
     /// style a decoder may otherwise ignore (Tables A.13 and A.19, the sentence below each) carry a meaning the decoder does not know.
     /// </summary>
     private bool _extendedCapabilities;
@@ -189,10 +189,10 @@ internal sealed class JpxCodestream
         var mainPocs = 0;
         var cbds = 0;
         JpxComponentDepth[]? cbd = null;
-        // segments between SOC and SIZ other than the functional ones (COM, CAP, PPM, CBD, the segments of ISO/IEC 15444-2, unknown codes): SIZ
-        // follows SOC directly (ISO/IEC 15444-1, A.5.1, A.2), so each is kept and read right behind SIZ, where everything it depends on (Rsiz,
+        // segments between SOC and SIZ other than the functional ones (COM, CAP, PPM, CBD, the segments of ITU-T T.801, unknown codes): SIZ
+        // follows SOC directly (ITU-T T.800, A.5.1, A.2), so each is kept and read right behind SIZ, where everything it depends on (Rsiz,
         // the component count) is known, and the codestream is reported as damaged — before they went through without a word, and a CAP among
-        // them was dropped because Rsiz was still 0 (decided on 23.11.2026: read and report)
+        // them was dropped because Rsiz was still 0 (decided on 23.11.2026: read and report; S-A A147)
         var beforeSiz = new List<(int Marker, int Start, int End)>();
 
         // Main header up to the first tile-part
@@ -203,7 +203,7 @@ internal sealed class JpxCodestream
             if (marker == 0xFF90) break;
             if (marker is >= 0xFF30 and <= 0xFF3F)
             {
-                // Reserved markers without a length: skip (ISO/IEC 15444-1, A.1.4)
+                // Reserved markers without a length: skip (ITU-T T.800, A.1.4)
                 pos += 2;
                 continue;
             }
@@ -217,7 +217,7 @@ internal sealed class JpxCodestream
             {
                 if (sawSiz)
                 {
-                    // a second SIZ (ISO/IEC 15444-1, A.5.1: one per codestream): passed over, the first one holds, and reported — before it
+                    // a second SIZ (ITU-T T.800, A.5.1: one per codestream): passed over, the first one holds, and reported (S-A A148) — before it
                     // replaced the image size, the tiling and the components read so far without a word
                     Truncated = true;
                 }
@@ -256,7 +256,7 @@ internal sealed class JpxCodestream
             }
             else if (marker == 0xFF50)
             {
-                // CAP (A.5.2): extended capabilities, e.g. the block coder of ISO/IEC 15444-15, signalled by the bits otherwise ignored
+                // CAP (ITU-T T.800, A.5.2): extended capabilities, e.g. the block coder of ISO/IEC 15444-15, signalled by the bits otherwise ignored
                 if ((Rsiz & 0x4000) != 0)
                 {
                     _extendedCapabilities = true;
@@ -265,21 +265,21 @@ internal sealed class JpxCodestream
             }
             else if (marker == 0xFF78)
             {
-                // CBD: main header only, at most one (ISO/IEC 15444-2, A.3.6) — a further one is read as before (the last holds) and reported
+                // CBD: main header only, at most one (ITU-T T.801, A.3.6) — a further one is read as before (the last holds) and reported (S-A A149)
                 if (++cbds > 1) Truncated = true;
                 cbd = JpxPart2.ReadCbd(Data, s, e);
-                if (cbd is null) Truncated = true;    // damaged or reserved values: passed over, and reported (No. 1049)
+                if (cbd is null) Truncated = true;    // damaged or reserved values: passed over, and reported (No. 1049; S-A A143)
             }
             else if (marker is 0xFF58 or 0xFF61)
             {
-                // PLT and PPT belong in a tile-part header (A.2, Table A.2; A.7.3, A.7.5); in the main header they are passed over as
-                // before, and reported
+                // PLT and PPT belong in a tile-part header (ITU-T T.800, A.2, Table A.2; A.7.3, A.7.5); in the main header they are passed over as
+                // before, and reported (S-A A157)
                 Truncated = true;
             }
             else
             {
-                // at most one POC in a header (ISO/IEC 15444-1, A.6.6): a second one is read all the same and reported — before it went
-                // without a word (decided on 23.11.2026: read and report)
+                // at most one POC in a header (ITU-T T.800, A.6.6): a second one is read all the same and reported — before it went
+                // without a word (decided on 23.11.2026: read and report; S-A A155)
                 if (marker == 0xFF5F && ++mainPocs > 1) Truncated = true;
                 ReadCommon(Main, marker, s, e);
             }
@@ -339,28 +339,28 @@ internal sealed class JpxCodestream
                 var e = p + 2 + length;
                 if (marker == 0xFF61)
                 {
-                    // with a PPM in the main header no PPT (A.7.5): the PPM holds (JpxTile.ReadPackets) and the PPT is passed over as before,
-                    // now reported
+                    // with a PPM in the main header no PPT (ITU-T T.800, A.7.5): the PPM holds (JpxTile.ReadPackets) and the PPT is passed over
+                    // as before, now reported (S-A A157)
                     if (ppm.Count > 0) Truncated = true;
                     if (e > s) data.Ppt.Add((data.Parts - 1, U8(s), Data[(s + 1)..e]));
                 }
                 else if (MainHeaderOnly(marker))
                 {
-                    // SIZ, CAP, TLM, PRF, PLM, PPM, CRG (and CBD of ISO/IEC 15444-2) belong in the main header (A.2, Table A.2; A.7.4): in a
-                    // tile-part header passed over as before, and reported
+                    // SIZ, CAP, TLM, PRF, PLM, PPM, CRG (and CBD of ITU-T T.801) belong in the main header (ITU-T T.800, A.2, Table A.2; A.7.4): in a
+                    // tile-part header passed over as before, and reported (S-A A157)
                     Truncated = true;
                 }
                 else if (first || marker == 0xFF5F)
                 {
-                    // COD, COC, QCD, QCC, RGN only in the first tile-part; POC in every one, at most one per tile-part header (A.6.6) — a
-                    // second one in the same header is read all the same and reported
+                    // COD, COC, QCD, QCC, RGN only in the first tile-part; POC in every one, at most one per tile-part header (ITU-T T.800, A.6.6) — a
+                    // second one in the same header is read all the same and reported (S-A A155)
                     if (marker == 0xFF5F && ++partPocs > 1) Truncated = true;
                     ReadCommon(data.Header, marker, s, e);
                 }
                 else if (FirstTilePartOnly(marker))
                 {
-                    // in a later tile-part of the tile (A.6.1 to A.6.5; ISO/IEC 15444-2, A.3.7 to A.3.10: main and first tile-part header
-                    // only): passed over as before, now reported
+                    // in a later tile-part of the tile (ITU-T T.800, A.6.1 to A.6.5; ITU-T T.801, A.3.7 to A.3.10: main and first tile-part header
+                    // only): passed over as before, now reported (S-A A156)
                     Truncated = true;
                 }
                 p = e;
@@ -382,15 +382,15 @@ internal sealed class JpxCodestream
     }
 
     /// <summary>
-    /// The marker segments of the main header only (ISO/IEC 15444-1, A.2, Table A.2): CAP, SIZ, TLM, PRF, PLM, PPM, CRG, and CBD where Rsiz gives
-    /// it a meaning (ISO/IEC 15444-2, A.3.6).
+    /// The marker segments of the main header only (ITU-T T.800, A.2, Table A.2): CAP, SIZ, TLM, PRF, PLM, PPM, CRG, and CBD where Rsiz gives
+    /// it a meaning (ITU-T T.801, A.3.6).
     /// </summary>
     private bool MainHeaderOnly(int marker) => marker is 0xFF50 or 0xFF51 or 0xFF55 or 0xFF56 or 0xFF57 or 0xFF60 or 0xFF63
         || marker == 0xFF78 && JpxPart2.MultipleComponent(Rsiz);
 
     /// <summary>
     /// The marker segments that stand only in the main header and the first tile-part header of a tile: COD, COC, QCD, QCC, RGN (ISO/IEC
-    /// 15444-1, A.6.1 to A.6.5) and, where Rsiz gives them a meaning, MCT, MCC, MCO (ISO/IEC 15444-2, A.3.7 to A.3.9) and NLT (A.3.10).
+    /// 15444-1, A.6.1 to A.6.5) and, where Rsiz gives them a meaning, MCT, MCC, MCO (ITU-T T.801, A.3.7 to A.3.9) and NLT (A.3.10).
     /// </summary>
     private bool FirstTilePartOnly(int marker) => marker switch
     {
@@ -401,7 +401,7 @@ internal sealed class JpxCodestream
     };
 
     /// <summary>
-    /// The components the decoder hands out (ISO/IEC 15444-2, J.2 and K.1.2): with the multiple component transformation the ones of CBD, which
+    /// The components the decoder hands out (ITU-T T.801, J.2 and K.1.2): with the multiple component transformation the ones of CBD, which
     /// takes their number and bit depths from SIZ — all of the size of the codestream components, which therefore must share their
     /// subsampling (the inputs of a collection must, J.2.3); then the bit depth after a non-linearity of the main header.
     /// </summary>
@@ -412,8 +412,8 @@ internal sealed class JpxCodestream
         if (JpxPart2.MultipleComponent(Rsiz))
         {
             if ((Main.ComponentTransform & 4) != 0) throw new JpxException("JPX: Wavelet-Komponenten-Transformation nicht unterstützt");
-            // the array-based transformation without CBD, which ISO/IEC 15444-2, K.1.2 asks for with every component transformation: decoded
-            // with the components of SIZ, and reported (docs/FEHLERGEDAECHTNIS.md, No. 1049)
+            // the array-based transformation without CBD, which ITU-T T.801, K.1.2 asks for with every component transformation: decoded
+            // with the components of SIZ, and reported (docs/FEHLERGEDAECHTNIS.md, No. 1049; S-A A146)
             if (cbd is null && (Main.ComponentTransform & 2) != 0) Truncated = true;
             if (cbd is not null)
             {
@@ -431,7 +431,7 @@ internal sealed class JpxCodestream
 
     /// <summary>
     /// A tile's data; its per-component arrays come with the first COC, QCC or RGN of its header (<see cref="ComponentArrays"/>) — before each
-    /// tile got three arrays of Csiz entries at once: 16 384 components in 65 535 tiles took about 25 GB while the header was read (M2, T.800 A.5.1,
+    /// tile got three arrays of Csiz entries at once: 16 384 components in 65 535 tiles took about 25 GB while the header was read (M2, ITU-T T.800 A.5.1,
     /// 23.11.2026).
     /// </summary>
     private static JpxTileData NewTile() => new();
@@ -445,15 +445,15 @@ internal sealed class JpxCodestream
     /// <summary>Most components times tiles: every tile is set up with all its components (memory and time grow with the product).</summary>
     private const long MaxComponentTiles = 1L << 22;
 
-    /// <summary>The largest component depth of ISO/IEC 15444-1, Table A.11 (Ssiz 0x25); 39 to 128 bits are reserved.</summary>
+    /// <summary>The largest component depth of ITU-T T.800, Table A.11 (Ssiz 0x25); 39 to 128 bits are reserved.</summary>
     internal const int MaxDepth = 38;
 
-    /// <summary>Whether the codestream has a CBD segment (ISO/IEC 15444-2, A.3.6; main header only).</summary>
+    /// <summary>Whether the codestream has a CBD segment (ITU-T T.801, A.3.6; main header only).</summary>
     private bool _hasCbd;
 
     /// <summary>
-    /// A code in a header that is no marker — 0xFF followed by 0x01 to 0xFE (ISO/IEC 15444-1, A.1): read on as a segment of unknown meaning,
-    /// as before, but the codestream counts as damaged (docs/FEHLERGEDAECHTNIS.md, No. 1048).
+    /// A code in a header that is no marker — 0xFF followed by 0x01 to 0xFE (ITU-T T.800, A.1): read on as a segment of unknown meaning,
+    /// as before, but the codestream counts as damaged (docs/FEHLERGEDAECHTNIS.md, No. 1048; S-A A124).
     /// </summary>
     private void NotAMarker(int code)
     {
@@ -461,13 +461,13 @@ internal sealed class JpxCodestream
     }
 
     /// <summary>
-    /// Rsiz of a codestream of ISO/IEC 15444-1 (most significant bit 0) that Table A.10 names: 0 to 7, the broadcast profiles 0x010w and
+    /// Rsiz of a codestream of ITU-T T.800 (most significant bit 0) that Table A.10 names: 0 to 7, the broadcast profiles 0x010w and
     /// 0x020w (main level w up to 11, Table A.49), 0x0306 and 0x0307, the IMF profiles 0x04yw to 0x09yw (sublevel y up to 9, main level w up to
     /// 11, Tables A.53 and A.54) and 0x0FFF; bit 14 announces CAP (A.5.2) beside any of them. Everything else is reserved.
     /// </summary>
     internal static bool KnownRsiz(int rsiz)
     {
-        if ((rsiz & 0x8000) != 0) return true;   // ISO/IEC 15444-2, Table A.2: its own capability bits
+        if ((rsiz & 0x8000) != 0) return true;   // ITU-T T.801, Table A.2: its own capability bits
         var v = rsiz & 0x3FFF;
         int family = v >> 8, sub = v >> 4 & 15, main = v & 15;
         return v <= 7 || v == 0x0FFF || v is 0x0306 or 0x0307
@@ -480,7 +480,7 @@ internal sealed class JpxCodestream
         if (e - s < 36) throw new JpxException("JPX: SIZ zu kurz");
         Rsiz = U16(s);
         if (JpxPart2.Unsupported(Rsiz)) throw new JpxException("JPX: Fähigkeit von ISO/IEC 15444-2 wird nicht unterstützt");
-        // a reserved capability value: decoded as a codestream of ISO/IEC 15444-1 without restrictions, and reported (No. 1048)
+        // a reserved capability value: decoded as a codestream of ITU-T T.800 without restrictions, and reported (No. 1048; S-A A125)
         if (!KnownRsiz(Rsiz)) Truncated = true;
         X1 = U32(s + 2);
         Y1 = U32(s + 6);
@@ -504,7 +504,7 @@ internal sealed class JpxCodestream
             if (dx == 0 || dy == 0) throw new JpxException("JPX: Unterabtastung");
             // a reserved depth of 39 to 128 bits: decoded as 38 bits throughout — the step sizes of the 9-7 path follow the depth (E-3), so the
             // image comes out as with the depth given, scaled to its range — and reported; before the step sizes took the depth given and
-            // the level shift and the range 38 bits, and the image came out wrong without a word (docs/FEHLERGEDAECHTNIS.md, No. 1048)
+            // the level shift and the range 38 bits, and the image came out wrong without a word (docs/FEHLERGEDAECHTNIS.md, No. 1048; S-A A126)
             var depth = (ssiz & 0x7F) + 1;
             if (depth > MaxDepth)
             {
@@ -539,21 +539,21 @@ internal sealed class JpxCodestream
         {
             case 0xFF52:   // COD
             {
-                // too short (Equation A-2: at least 10 bytes after the length): passed over as before, and reported (No. 1048)
+                // too short (Equation A-2: at least 10 bytes after the length): passed over as before, and reported (No. 1048; S-A A127)
                 if (e - s < 10)
                 {
                     Truncated = true;
                     return;
                 }
                 var scod = U8(s);
-                // ISO/IEC 15444-2, Table A.5: offsets of the code-block anchor and the block coder extensions (SXcod) are not implemented
+                // ITU-T T.801, Table A.5: offsets of the code-block anchor and the block coder extensions (SXcod) are not implemented
                 if (JpxPart2.Extended(Rsiz) && (scod & 0x38) != 0) throw new JpxException("JPX: Codierstil von ISO/IEC 15444-2 wird nicht unterstützt");
                 Ignorable(scod & (JpxPart2.Extended(Rsiz) ? 0xC0 : 0xF8));
-                // one COD per header (A.6.1): a second one is read as before (the last holds) and reported
+                // one COD per header (ITU-T T.800, A.6.1): a second one is read as before (the last holds) and reported (S-A A149)
                 if (h.HasCod) Truncated = true;
                 h.HasCod = true;
-                // the reserved values of Table A.16 (5 to 255) are read like CPRL (JpxTile.Packets), zero layers like one (Table A.14 allows 1 to
-                // 65 535): both as before, now reported (No. 1048)
+                // the reserved values of ITU-T T.800, Table A.16 (5 to 255) are read like CPRL (JpxTile.Packets; S-A A129), zero layers like one (Table A.14 allows 1 to
+                // 65 535; S-A A128): both as before, now reported (No. 1048)
                 h.Order = U8(s + 1);
                 if (h.Order > 4) Truncated = true;
                 h.Layers = U16(s + 2);
@@ -562,43 +562,43 @@ internal sealed class JpxCodestream
                     h.Layers = 1;
                     Truncated = true;
                 }
-                // ISO/IEC 15444-1: any value means RCT/ICT; with the multiple component capability of ISO/IEC 15444-2 bit 0 alone does, bit 1
+                // ITU-T T.800: any value means RCT/ICT; with the multiple component capability of ITU-T T.801 bit 0 alone does, bit 1
                 // is the array-based and bit 2 the wavelet-based transformation (Table A.8)
                 h.ComponentTransform = U8(s + 4);
                 h.MultipleComponentTransform = JpxPart2.MultipleComponent(Rsiz) ? (h.ComponentTransform & 1) != 0 : h.ComponentTransform != 0;
-                // reserved: 2 to 255 in ISO/IEC 15444-1 (Table A.17, read like 1), and with the multiple component capability everything but
-                // 0, 1, 2, 4 and 6 (ISO/IEC 15444-2, Table A.8)
+                // reserved: 2 to 255 in ITU-T T.800 (Table A.17, read like 1), and with the multiple component capability everything but
+                // 0, 1, 2, 4 and 6 (ITU-T T.801, Table A.8; S-A A130)
                 if (JpxPart2.MultipleComponent(Rsiz) ? h.ComponentTransform is not (0 or 1 or 2 or 4 or 6) : h.ComponentTransform > 1) Truncated = true;
-                // the array-based transformation in a tile without CBD (ISO/IEC 15444-2, K.1.2; CBD stands in the main header only) (No. 1049)
+                // the array-based transformation in a tile without CBD (ITU-T T.801, K.1.2; CBD stands in the main header only) (No. 1049; S-A A146)
                 if (!ReferenceEquals(h, Main) && JpxPart2.MultipleComponent(Rsiz) && (h.ComponentTransform & 2) != 0 && !_hasCbd) Truncated = true;
                 h.Coding = ReadCoding(scod, s + 5, e);
                 return;
             }
-            // ISO/IEC 15444-2: only with the capability in Rsiz; in a codestream of ISO/IEC 15444-1 these codes mean nothing
+            // ITU-T T.801: only with the capability in Rsiz; in a codestream of ITU-T T.800 these codes mean nothing
             case 0xFF74 when JpxPart2.MultipleComponent(Rsiz):   // MCT
                 JpxPart2.ReadMct(h.Part2, Data, s, e);
-                if (h.Part2.Damaged) Truncated = true;   // too short for its fields (A.3.7): passed over and reported
+                if (h.Part2.Damaged) Truncated = true;   // too short for its fields (ITU-T T.801, A.3.7): passed over and reported (S-A A158)
                 return;
             case 0xFF75 when JpxPart2.MultipleComponent(Rsiz):   // MCC
                 JpxPart2.ReadMcc(h.Part2, Data, s, e);
-                if (h.Part2.Damaged) Truncated = true;   // too short for its fields (A.3.8): passed over and reported
+                if (h.Part2.Damaged) Truncated = true;   // too short for its fields (ITU-T T.801, A.3.8): passed over and reported (S-A A158)
                 return;
             case 0xFF77 when JpxPart2.MultipleComponent(Rsiz):   // MCO
-                // at most one per header (ISO/IEC 15444-2, A.3.9): a further one is read as before (the last holds) and reported
+                // at most one per header (ITU-T T.801, A.3.9): a further one is read as before (the last holds) and reported (S-A A149)
                 if (h.Part2.Order is not null) Truncated = true;
                 JpxPart2.ReadMco(h.Part2, Data, s, e);
                 if (h.Part2.Damaged) Truncated = true;
                 return;
             case 0xFF76 when JpxPart2.Extended(Rsiz):            // NLT
                 JpxPart2.ReadNlt(h.Part2, Data, s, e);
-                // an NLT where Rsiz does not announce the non-linearity (bit 9, ISO/IEC 15444-2, K.1): applied as before, and reported (No. 1049)
+                // an NLT where Rsiz does not announce the non-linearity (bit 9, ITU-T T.801, K.1): applied as before, and reported (No. 1049; S-A A139)
                 if (!JpxPart2.NonLinear(Rsiz)) Truncated = true;
                 if (h.Part2.Damaged) Truncated = true;
                 return;
             case 0xFF53:   // COC
             {
                 var p = s;
-                // too short (Equation A-3), or a component that is not there: passed over as before, and reported (No. 1048)
+                // too short (Equation A-3), or a component that is not there: passed over as before, and reported (No. 1048; S-A A127)
                 if (e - p < (wideIndex ? 2 : 1) + 6)
                 {
                     Truncated = true;
@@ -612,23 +612,24 @@ internal sealed class JpxCodestream
                     return;
                 }
                 var scoc = U8(p);
-                // Table A.23 defines Scoc 0 and 1 (the precincts); every other value is reserved, and unlike Scod (Table A.13) no sentence lets
-                // a decoder ignore those bits: read by bit 0 alone, as before, and reported (docs/FEHLERGEDAECHTNIS.md, No. 1062)
+                // ITU-T T.800, Table A.23 defines Scoc 0 and 1 (the precincts); every other value is reserved, and unlike Scod (Table A.13) no sentence lets
+                // a decoder ignore those bits: read by bit 0 alone, as before, and reported (docs/FEHLERGEDAECHTNIS.md, No. 1062; S-A A151)
                 if ((scoc & 0xFE) != 0) Truncated = true;
-                // no more than one COC per component in a header (A.6.2): a second one is read as before (it replaces the first) and reported
+                // no more than one COC per component in a header (ITU-T T.800, A.6.2): a second one is read as before
+                // (it replaces the first) and reported (S-A A149)
                 if (h.ComponentCoding[c] is not null) Truncated = true;
                 h.ComponentCoding[c] = ReadCoding(scoc, p + 1, e);
                 return;
             }
             case 0xFF5C:   // QCD
-                // one QCD per header (A.6.4): a second one is read as before (the last holds) and reported
+                // one QCD per header (ITU-T T.800, A.6.4): a second one is read as before (the last holds) and reported (S-A A149)
                 if (h.Quantization is not null) Truncated = true;
                 h.Quantization = ReadQuantization(s, e);
                 return;
             case 0xFF5D:   // QCC
             {
                 var p = s;
-                // too short (Equation A-5), or a component that is not there: passed over as before, and reported (No. 1048)
+                // too short (Equation A-5), or a component that is not there: passed over as before, and reported (No. 1048; S-A A127)
                 if (e - p < (wideIndex ? 3 : 2))
                 {
                     Truncated = true;
@@ -636,7 +637,8 @@ internal sealed class JpxCodestream
                 }
                 var c = Index(ref p);
                 ComponentArrays(h);
-                // no more than one QCC per component in a header (A.6.5): a second one is read as before (it replaces the first) and reported
+                // no more than one QCC per component in a header (ITU-T T.800, A.6.5): a second one is read as before
+                // (it replaces the first) and reported (S-A A149)
                 if (c < h.ComponentQuantization.Length)
                 {
                     if (h.ComponentQuantization[c] is not null) Truncated = true;
@@ -648,8 +650,8 @@ internal sealed class JpxCodestream
             case 0xFF5E:   // RGN
             {
                 var p = s;
-                // too short, a component that is not there, or a reserved style Srgn (Table A.25: only 0): passed over as before, and
-                // reported (No. 1048)
+                // too short, a component that is not there, or a reserved style Srgn (ITU-T T.800, Table A.25: only 0): passed over as before, and
+                // reported (No. 1048; S-A A127)
                 if (e - p < (wideIndex ? 4 : 3))
                 {
                     Truncated = true;
@@ -657,7 +659,7 @@ internal sealed class JpxCodestream
                 }
                 var c = Index(ref p);
                 ComponentArrays(h);
-                // at most one RGN per component in a header (A.6.3): a second one is read as before (it replaces the first) and reported
+                // at most one RGN per component in a header (ITU-T T.800, A.6.3): a second one is read as before (it replaces the first) and reported (S-A A149)
                 if (c < h.RoiShift.Length && U8(p) == 0)
                 {
                     if (h.RoiShift[c] is not null) Truncated = true;
@@ -680,18 +682,18 @@ internal sealed class JpxCodestream
                     var re = U8(p++);
                     var ce = Index(ref p);
                     var order = U8(p++);
-                    // CEpoc 0 means 256 with 8-bit indices (Table A.32); with 16-bit indices it is outside the range (CSpoc + 1 to 16 384) — read
-                    // as all components, like the value 0 of the 8-bit field, and reported; before the entry had no packets (No. 1048)
+                    // CEpoc 0 means 256 with 8-bit indices (ITU-T T.800, Table A.32); with 16-bit indices it is outside the range (CSpoc + 1 to 16 384) — read
+                    // as all components, like the value 0 of the 8-bit field, and reported; before the entry had no packets (No. 1048; S-A A133)
                     if (ce == 0)
                     {
                         ce = wideIndex ? MaxComponents : 256;
                         if (wideIndex) Truncated = true;
                     }
-                    // a reserved progression order (5 to 255): read like CPRL, as in COD, and reported (No. 1048)
+                    // a reserved progression order (5 to 255): read like CPRL, as in COD, and reported (No. 1048; S-A A129)
                     if (order > 4) Truncated = true;
                     h.Progressions.Add(new JpxProgression(rs, cs, lye, re, ce, order));
                 }
-                // entries beyond the limit are left out: the image is incomplete, and says so — before they went without a word (M2, T.800
+                // entries beyond the limit are left out: the image is incomplete, and says so — before they went without a word (M2, ITU-T T.800
                 // B.12.2, 23.11.2026); bytes left over that make no whole entry (Equation A-6) count the same
                 if (e - p > 0) Truncated = true;
                 return;
@@ -701,7 +703,7 @@ internal sealed class JpxCodestream
 
     /// <summary>
     /// The most progression order changes one header keeps: what one POC segment can hold — Lpoc has 16 bits, so at most (65 535 − 2) / 7 = 9 361
-    /// entries (with 16-bit component indices (65 535 − 2) / 9 = 7 281), and A.6.6 allows one POC segment per header. Before the limit was
+    /// entries (with 16-bit component indices (65 535 − 2) / 9 = 7 281), and ITU-T T.800, A.6.6 allows one POC segment per header. Before the limit was
     /// 1 024 and a longer segment was cut (docs/FEHLERGEDAECHTNIS.md, No. 1053). The packet loop counts every entry it looks at
     /// (<see cref="JpxTile.Packets"/>), so the work stays bounded however many there are.
     /// </summary>
@@ -718,8 +720,8 @@ internal sealed class JpxCodestream
             Style = U8(p + 3),
             Reversible = U8(p + 4) == 1,
         };
-        // a reserved wavelet (Table A.20: 2 to 255; ISO/IEC 15444-2 gives them to ATK, a capability that is refused with its Rsiz bit): read
-        // as the 9-7 filter as before, and reported (No. 1048)
+        // a reserved wavelet (ITU-T T.800, Table A.20: 2 to 255; ITU-T T.801 gives them to ATK, a capability that is refused with its Rsiz bit): read
+        // as the 9-7 filter as before, and reported (No. 1048; S-A A131)
         if (U8(p + 4) > 1) Truncated = true;
         Ignorable(coding.Style & 0xC0);
         if (coding.Levels > 32 || coding.BlockWidth > 10 || coding.BlockHeight > 10 || coding.BlockWidth + coding.BlockHeight > 12)
@@ -734,7 +736,7 @@ internal sealed class JpxCodestream
     }
 
     /// <summary>
-    /// Bits a decoder may ignore unless extended capabilities are signalled (ISO/IEC 15444-1, Tables A.13 and A.19): with them, their meaning
+    /// Bits a decoder may ignore unless extended capabilities are signalled (ITU-T T.800, Tables A.13 and A.19): with them, their meaning
     /// is unknown to the decoder — refused rather than decoded wrongly (docs/FEHLERGEDAECHTNIS.md, No. 967).
     /// </summary>
     private void Ignorable(int bits)
@@ -749,8 +751,8 @@ internal sealed class JpxCodestream
         if (e - s < 1) throw new JpxException("JPX: QCD zu kurz");
         var sq = U8(s);
         var q = new JpxQuantization { Style = sq & 0x1F, GuardBits = sq >> 5 };
-        // a reserved style (Table A.28: 3 to 31; ISO/IEC 15444-2, Table A.12 names 9 and 10 for trellis coded quantization, which a decoder
-        // may pass over): read like 2 as before, and reported (No. 1048)
+        // a reserved style (ITU-T T.800, Table A.28: 3 to 31; ITU-T T.801, Table A.12 names 9 and 10 for trellis coded quantization, which a decoder
+        // may pass over): read like 2 as before, and reported (No. 1048; S-A A132)
         if (q.Style > 2 && !(JpxPart2.Extended(Rsiz) && q.Style is 9 or 10)) Truncated = true;
         var p = s + 1;
         if (q.Style == 0)

@@ -12,7 +12,7 @@ namespace PdfKnead.Core.Pdf.Editing;
 /// </summary>
 internal static class FieldFrame
 {
-    private static readonly PdfName Ap = PdfName.Get("AP"), Ff = PdfName.Get("Ff"), Ft = PdfName.Get("FT"), Parent = PdfName.Get("Parent");
+    private static readonly PdfName Ap = PdfName.Get("AP"), Ff = PdfName.Get("Ff"), Ft = PdfName.Get("FT");
 
     /// <summary>Operators read at most: the appearance of a field is small; one with more is drawn anew instead (as when it is damaged).</summary>
     private const int MaxOperators = 100_000;
@@ -23,8 +23,8 @@ internal static class FieldFrame
     /// <summary>
     /// The update of the field's normal appearance: its stream without the <c>/Tx</c> section — the stream itself where it has none and shows no
     /// text. Null where the appearance is not updated but drawn anew from the field's properties (/MK, /DA), as before: no appearance stream of
-    /// its own (none, or one per state), a rich text field (12.7.4.3, sentence 19: regenerated entirely), an appearance that cannot be read or
-    /// whose section does not end, and one that shows text without a <c>/Tx</c> section — appended, the new value would stand over the old one
+    /// its own (none, or one per state), a rich text field (ISO 32000-2, 12.7.4.3, sentence 19: regenerated entirely), an appearance that cannot be read
+    /// or whose section does not end, and one that shows text without a <c>/Tx</c> section — appended, the new value would stand over the old one
     /// (decided on 13.11.2026: built anew, a deviation from sentence 47 — docs/ENTSCHEIDUNGEN.md).
     /// </summary>
     /// <param name="doc">The document of the widget.</param>
@@ -105,15 +105,6 @@ internal static class FieldFrame
         return new PdfStream(dict, content);
     }
 
-    /// <summary>Field attribute, also inherited from the parent field (12.7.4.1); depth limited against cycles.</summary>
-    private static PdfObject? Inherited(PdfDictionary field, PdfName key)
-    {
-        var current = field;
-        for (var depth = 0; depth < 32 && current is not null; depth++)
-        {
-            if (current.Get(key) is { } value and not PdfNull) return value;
-            current = current.GetDictionary(Parent);
-        }
-        return null;
-    }
+    /// <summary>Field attribute, also inherited from the parent field (ISO 32000-2, 12.7.4.1).</summary>
+    private static PdfObject? Inherited(PdfDictionary field, PdfName key) => ParentChain.Value(field, key);
 }

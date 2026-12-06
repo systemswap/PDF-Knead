@@ -319,32 +319,52 @@ public static partial class PdfWriter
                 _places.Where(p => p.Value.Any(e => !kept.Removed.Contains(e.Parent.Id.Number)))
                     .ToDictionary(p => p.Key, p => p.Value.First(e => !kept.Removed.Contains(e.Parent.Id.Number)));
 
+            /// <summary>The most levels below a kid in which its page is looked for (<see cref="PageBelow"/>).</summary>
+            private const int MaxPageSearchDepth = 8;
+
+            /// <summary>The most kids of one element looked at for its page (<see cref="PageBelow"/>); the rest are not asked.</summary>
+            private const int MaxPageSearchKids = 64;
+
+            // per element with no /Pg at it or below it: the least level it was looked at from (PageBelow)
+            private Dictionary<PdfDictionary, int>? _noPageBelow;
+
             /// <summary>
             /// The page a kid lies on: its own /Pg, else the first /Pg below it (a row or list without one of its own), else the page of its
             /// parent.
             /// </summary>
-            private int? PageOf(PdfObject? kid, int? page, int depth = 0)
+            private int? PageOf(PdfObject? kid, int? page) => PageBelow(kid, 0) ?? page;
+
+            /// <summary>
+            /// The /Pg of an element or the first one below it, <see cref="MaxPageSearchDepth"/> levels down and through the first
+            /// <see cref="MaxPageSearchKids"/> kids of each element; null: none there. An element found without one is remembered with the
+            /// level it was looked at from and not looked into again from that level or a deeper one — from there the search reaches no
+            /// further and finds nothing either. Without that memory, elements shared between the levels of a crafted tree were followed on
+            /// every way to them, 64 to the power of eight ways (docs/FEHLERGEDAECHTNIS.md, No. 1331).
+            /// </summary>
+            private int? PageBelow(PdfObject? kid, int depth)
             {
-                if ((kid is PdfReference r ? source.Doc.Resolve(r.Id) : kid) is not PdfDictionary d) return page;
+                if ((kid is PdfReference r ? source.Doc.Resolve(r.Id) : kid) is not PdfDictionary d) return null;
                 if (d.GetRaw(Pg) is PdfReference own) return own.Id.Number;
-                if (depth >= 8) return page;
+                if (depth >= MaxPageSearchDepth) return null;
+                if (_noPageBelow is not null && _noPageBelow.TryGetValue(d, out var from) && from <= depth) return null;
                 switch (d.GetRaw(StructKids))
                 {
                     case PdfArray kids:
-                        for (var i = 0; i < kids.Count && i < 64; i++)
-                            if (PageOf(kids[i], null, depth + 1) is { } below) return below;
+                        for (var i = 0; i < kids.Count && i < MaxPageSearchKids; i++)
+                            if (PageBelow(kids[i], depth + 1) is { } below) return below;
                         break;
-                    case { } one when PageOf(one, null, depth + 1) is { } below:
+                    case { } one when PageBelow(one, depth + 1) is { } below:
                         return below;
                 }
-                return page;
+                (_noPageBelow ??= new Dictionary<PdfDictionary, int>(ReferenceEqualityComparer.Instance))[d] = depth;
+                return null;
             }
 
             /// <summary>Shortened /K, or null (nothing left in it); if unchanged, the same object is returned.</summary>
             /// <param name="parent">The element (or the root) the /K belongs to, where it is an object of its own; null: not.</param>
             public PdfObject? Prune(PdfObject? k, int? page, int depth, PdfReference? parent = null)
             {
-                if (k is null || depth > 64 || --Budget < 0) return k;
+                if (k is null || depth > PdfLimits.MaxStructureDepth || --Budget < 0) return k;
                 switch (k)
                 {
                     case PdfArray array:
@@ -459,7 +479,7 @@ public static partial class PdfWriter
             /// <summary>Every object of its own below a /K into <see cref="Source.Removed"/> (an element that went as a whole).</summary>
             private void RemoveAll(PdfObject? k, int depth)
             {
-                if (depth > 64 || --Budget < 0) return;
+                if (depth > PdfLimits.MaxStructureDepth || --Budget < 0) return;
                 switch (k)
                 {
                     case PdfArray array:
@@ -490,7 +510,7 @@ public static partial class PdfWriter
             /// </summary>
             private (bool Any, bool Written) Lies(PdfObject? kid, int? page, int depth)
             {
-                if (depth > 64) return (true, true);
+                if (depth > PdfLimits.MaxStructureDepth) return (true, true);
                 switch (kid)
                 {
                     case PdfInteger:
@@ -559,7 +579,7 @@ public static partial class PdfWriter
                 var keys = page.Id is { } id && written.Contains(id.Number) ? stillUsed : notWritten;
                 if (NumberTree.KeyOf(page.Dictionary.Get(StructParents)) is { } own) keys.Add(own);
                 if (page.Dictionary.Get(Annots) is not PdfArray annots) continue;
-                for (var i = 0; i < annots.Count && i < 10_000; i++)
+                for (var i = 0; i < annots.Count && i < PdfLimits.MaxPageAnnotations; i++)
                     if (annots.Get(i) is PdfDictionary annot && NumberTree.KeyOf(annot.Get(StructParentKey)) is { } key) keys.Add(key);
             }
             notWritten.ExceptWith(stillUsed);
@@ -575,7 +595,7 @@ public static partial class PdfWriter
         private (PdfDictionary? Pruned, bool Empty) PruneTree(PdfDictionary node, PdfName entriesKey, Func<PdfObject, PdfObject?, bool> drops,
             ref int budget, int depth)
         {
-            if (depth > 32 || --budget < 0) return (null, false);
+            if (depth > MaxTreeDepth || --budget < 0) return (null, false);
             var main = _sources[_main];
             PdfArray? keptKids = null;
             PdfDictionary? firstKid = null, lastKid = null;   // the kids left as written (pruned or their own), for the bounds

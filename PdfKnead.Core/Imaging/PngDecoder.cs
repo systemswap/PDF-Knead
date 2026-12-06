@@ -57,7 +57,7 @@ public sealed class RgbaImage(int width, int height, byte[] pixels)
                     Array.Copy(source.Pixels, s, Pixels, d, 4);
                     continue;
                 }
-                // Source over destination, not premultiplied
+                // Source over destination, not premultiplied (S-B B51)
                 double a = sa / 255.0, b = Pixels[d + 3] / 255.0 * (1 - a), outA = a + b;
                 for (var k = 0; k < 3; k++)
                     Pixels[d + k] = (byte)Math.Round((source.Pixels[s + k] * a + Pixels[d + k] * b) / outA);
@@ -124,12 +124,12 @@ public static class PngDecoder
             if ((Crc32.Update(Crc32.Update(0xFFFFFFFF, type), body) ^ 0xFFFFFFFF) != stored)
             {
                 if (critical) throw new InvalidDataException("PNG: Prüfsumme eines kritischen Chunks falsch");
-                continue;   // an ancillary chunk with a wrong CRC is passed over (10.1)
+                continue;   // an ancillary chunk with a wrong CRC is passed over (RFC 2083, 10.1)
             }
             if (inData && !type.SequenceEqual("IDAT"u8)) (inData, afterData) = (false, true);
             if (type.SequenceEqual("IHDR"u8))
             {
-                // 13 bytes; compression and filter method 0, interlace method 0 or 1 (4.1.1, 10.1)
+                // 13 bytes; compression and filter method 0, interlace method 0 or 1 (RFC 2083, 4.1.1, 10.1)
                 if (header) throw new InvalidDataException("PNG: zweiter Kopf");
                 if (body.Length != 13) throw new InvalidDataException("PNG-Kopf mit falscher Länge");
                 if (body[10] != 0 || body[11] != 0 || body[12] > 1) throw new InvalidDataException("PNG: unbekanntes Verfahren im Kopf");
@@ -142,7 +142,7 @@ public static class PngDecoder
             }
             else if (type.SequenceEqual("PLTE"u8))
             {
-                // one, before the image data, a whole number of entries, at most 256 (4.1.2)
+                // one, before the image data, a whole number of entries, at most 256 (RFC 2083, 4.1.2)
                 if (palette is not null || inData || afterData || length == 0 || length % 3 != 0 || length > 768)
                     throw new InvalidDataException("PNG: Palette ungültig");
                 palette = body.ToArray();

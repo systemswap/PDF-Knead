@@ -34,10 +34,10 @@ internal readonly record struct JpegFrameInfo(int Width, int Height, int Compone
 internal readonly record struct JpegOptions(int? ColorTransform = null, long PdfHeight = 0, long MaxPixels = long.MaxValue, long Budget = 0);
 
 /// <summary>
-/// The own JPEG decoder (ISO 32000-2, 7.4.8 with ITU-T T.81 = ISO/IEC 10918-1, T.871, Adobe TN 5116): 8-bit DCT images, sequential
+/// The own JPEG decoder (ISO 32000-2, 7.4.8 with ITU-T T.81 = ITU-T T.81, ITU-T T.871, Adobe TN 5116): 8-bit DCT images, sequential
 /// (baseline and extended) and progressive, with Huffman or arithmetic coding, all sampling factors 1–4, restart markers, DNL, the
 /// Adobe marker and /ColorTransform. Lossless and hierarchical processes and 12-bit samples are recognised and refused (PDF stores one
-/// byte per component, 7.4.8). Decided on 12.11.2026: one decoder for display, redaction and cutting, so that a blacked-out
+/// byte per component, ISO 32000-2, 7.4.8). Decided on 12.11.2026: one decoder for display, redaction and cutting, so that a blacked-out
 /// copy looks exactly like the original outside the bar.
 /// </summary>
 /// <remarks>
@@ -45,7 +45,7 @@ internal readonly record struct JpegOptions(int? ColorTransform = null, long Pdf
 /// <see cref="PdfImageDecoder.MaxPixels"/> and <see cref="PdfImageDecoder.MaxSide"/>, all buffers (planes, the coefficients of a
 /// progressive image, the output) against the budget, the coefficients of a progressive image against the length of its data
 /// (docs/FEHLERGEDAECHTNIS.md, No. 742), blocks times scans against <see cref="MaxBlockScans"/>; segment lengths against the data,
-/// table numbers, sampling factors, component selectors, spectral bands and approximation bits against T.81; Huffman tables that
+/// table numbers, sampling factors, component selectors, spectral bands and approximation bits against ITU-T T.81; Huffman tables that
 /// promise more codes than fit are refused. Damaged entropy-coded data ends the restart interval with zeros and is reported.
 /// </remarks>
 internal static class JpegDecoder
@@ -109,8 +109,8 @@ internal static class JpegDecoder
     private sealed class Component
     {
         public int Id, H, V, Tq;
-        public int Width, Height;               // samples of the component in the image (A.1.1)
-        public int BlocksWide, BlocksHigh;      // blocks a scan of this component alone covers (A.2.2)
+        public int Width, Height;               // samples of the component in the image (ITU-T T.81, A.1.1)
+        public int BlocksWide, BlocksHigh;      // blocks a scan of this component alone covers (ITU-T T.81, A.2.2)
         public int PlaneBlocksWide, PlaneBlocksHigh;   // blocks of the interleaved grid (whole MCUs)
         public byte[] Plane = [];
         public int Stride;
@@ -142,7 +142,7 @@ internal static class JpegDecoder
             {
                 if (data[at] != 0xFF)
                 {
-                    // bytes where a marker should be: passed over to the next marker (common after damaged scans)
+                    // bytes where a marker should be: passed over to the next marker (common after damaged scans; S-A A101)
                     var next = JpegBits.NextMarker(data, at, end);
                     if (next < 0) break;
                     _damaged |= _frame;
@@ -191,12 +191,15 @@ internal static class JpegDecoder
                         break;
                     case 0xDD:
                         if (segment.Length < 2) throw new JpegException("DRI zu kurz");
-                        if (segment.Length > 2) _damaged = true;   // Lr = 4 (Table B.7): a longer one read, reported (S-A A119)
+                        if (segment.Length > 2) _damaged = true;   // Lr = 4 (ITU-T T.81, Table B.7): a longer one read, reported (S-A A119)
                         _restartInterval = segment[0] << 8 | segment[1];
                         break;
+                    // S-A A121: an APP14 segment beginning „Adobe“ is the Adobe marker whatever its sixth byte — the decoder follows Adobe
+                    // TN 5116, which has a version number of two bytes there
                     case 0xEE when segment.Length >= 12 && segment[..5].SequenceEqual("Adobe"u8):
                         _adobeTransform = segment[11];
                         break;
+                    // S-A A104: a JFIF marker counts wherever it stands in the data, not only right after SOI — three components are then YCbCr
                     case 0xE0 when segment.Length >= 5 && segment[..5].SequenceEqual("JFIF\0"u8):
                         _jfif = true;
                         break;
@@ -208,6 +211,7 @@ internal static class JpegDecoder
                 }
                 at += 2 + length;
             }
+            // S-A A93: data that end without EOI are not reported as damaged for that alone — the image is whole when its scans are
             if (!_frame) throw new JpegException("kein Bildkopf");
             if (scans == 0) throw new JpegException("kein Scan");
             if (_progressive) Reconstruct();
@@ -246,7 +250,7 @@ internal static class JpegDecoder
             int lines = s[1] << 8 | s[2], width = s[3] << 8 | s[4], n = s[5];
             if (n is < 1 or > 4) throw new JpegException($"{n} Komponenten");
             if (s.Length < 6 + 3 * n) throw new JpegException("Bildkopf zu kurz");
-            // longer than Lf = 8 + 3 × Nf (Table B.2): read by its length, reported (S-A A119, FG 1011)
+            // longer than Lf = 8 + 3 × Nf (ITU-T T.81, Table B.2): read by its length, reported (S-A A119, FG 1011)
             if (s.Length > 6 + 3 * n) _damaged = true;
             if (width == 0) throw new JpegException("Breite 0");
             _components = new Component[n];
@@ -321,7 +325,7 @@ internal static class JpegDecoder
         }
 
         /// <summary>
-        /// The number of lines: from the header, from a DNL segment after the first scan if the header has 0 (T.81, B.2.5), or the /Height of
+        /// The number of lines: from the header, from a DNL segment after the first scan if the header has 0 (ITU-T T.81, B.2.5), or the /Height of
         /// the PDF where the header has none (S-A A15) or a placeholder of a scanner larger than the PDF's (No. 457) and no DNL says otherwise.
         /// </summary>
         private int Lines(int header, int afterHeader)
@@ -373,13 +377,14 @@ internal static class JpegDecoder
             {
                 int pq = s[at] >> 4, tq = s[at] & 15;
                 if (pq > 1 || tq > 3) throw new JpegException("DQT ungültig");
+                // S-A A97: a table of 16-bit steps (Pq 1) is read with its values in the 8-bit process as well; a step of 0 is taken as 1 below
                 var size = pq == 0 ? 64 : 128;
                 if (at + 1 + size > s.Length) throw new JpegException("DQT zu kurz");
                 var table = new int[64];
                 for (var k = 0; k < 64; k++)
                 {
                     var q = pq == 0 ? s[at + 1 + k] : s[at + 1 + 2 * k] << 8 | s[at + 2 + 2 * k];
-                    // a step of 0 is not allowed (B.2.4.1); taken as 1 rather than losing the coefficient
+                    // a step of 0 is not allowed (ITU-T T.81, B.2.4.1); taken as 1 rather than losing the coefficient
                     table[JpegEntropy.ZigZag[k]] = Math.Max(1, q);
                 }
                 _quant[tq] = table;
@@ -405,7 +410,7 @@ internal static class JpegDecoder
             }
         }
 
-        /// <summary>DAC (T.81, B.2.4.3): conditioning of arithmetic coding — L and U for DC, Kx for AC.</summary>
+        /// <summary>DAC (ITU-T T.81, B.2.4.3): conditioning of arithmetic coding — L and U for DC, Kx for AC.</summary>
         private void Conditioning(ReadOnlySpan<byte> s)
         {
             for (var at = 0; at + 1 < s.Length; at += 2)
@@ -427,13 +432,13 @@ internal static class JpegDecoder
             }
         }
 
-        /// <summary>One scan (B.2.3); returns the position of the marker after it.</summary>
+        /// <summary>One scan (ITU-T T.81, B.2.3); returns the position of the marker after it.</summary>
         private unsafe int Scan(ReadOnlySpan<byte> s, int dataStart)
         {
             if (s.Length < 1) throw new JpegException("SOS zu kurz");
             int ns = s[0];
             if (ns is < 1 or > 4 || s.Length < 4 + 2 * ns) throw new JpegException("SOS ungültig");
-            // longer than Ls = 6 + 2 × Ns (Table B.3): read by its length, reported (S-A A119, FG 1011)
+            // longer than Ls = 6 + 2 × Ns (ITU-T T.81, Table B.3): read by its length, reported (S-A A119, FG 1011)
             if (s.Length > 4 + 2 * ns) _damaged = true;
             var comps = new Component[ns];
             var dc = new JpegHuffmanTable?[ns];
@@ -443,25 +448,26 @@ internal static class JpegDecoder
             for (var i = 0; i < ns; i++)
             {
                 int id = s[1 + 2 * i], td = s[2 + 2 * i] >> 4, ta = s[2 + 2 * i] & 15;
+                // S-A A94: found by its identifier, so a scan that names its components in another order than the frame is read in its own order
                 var c = _components.FirstOrDefault(x => x.Id == id) ?? throw new JpegException("Scan nennt eine unbekannte Komponente");
                 if (Array.IndexOf(comps, c) >= 0) throw new JpegException("Komponente doppelt im Scan");
                 if (td > 3 || ta > 3) throw new JpegException("Tabellennummer außerhalb 0–3");
-                // a baseline frame has the destinations 0, 1 (Table B.3): others read, reported (S-A A120, FG 1011)
+                // a baseline frame has the destinations 0, 1 (ITU-T T.81, Table B.3): others read, reported (S-A A120, FG 1011)
                 if (_baseline && (td > 1 || ta > 1)) _damaged = true;
                 comps[i] = c;
-                // a Huffman table no DHT segment defined: the typical table of T.81, K.3 (Motion-JPEG; S-A A102)
+                // a Huffman table no DHT segment defined: the typical table of ITU-T T.81, K.3 (Motion-JPEG; S-A A102)
                 (dc[i], ac[i], dcIndex[i], acIndex[i]) = (_dcTables[td] ?? JpegHuffmanTable.Standard(false, td), _acTables[ta] ?? JpegHuffmanTable.Standard(true, ta), td, ta);
             }
             int ss = s[1 + 2 * ns], se = s[2 + 2 * ns], ah = s[3 + 2 * ns] >> 4, al = s[3 + 2 * ns] & 15;
             var end = data.Length;
             if (!_progressive)
             {
-                // sequential: Ss, Se, Ah, Al have fixed values; others are passed over as common decoders do
+                // sequential: Ss, Se, Ah, Al have fixed values; others are passed over as common decoders do (S-A A96)
                 (ss, se, ah, al) = (0, 63, 0, 0);
             }
             else if (ss > se || se > 63 || ah > 13 || al > 13 || (ss == 0) != (se == 0) || (ss > 0 && ns != 1) || (ah != 0 && ah != al + 1))
             {
-                // an impossible progression (G.1.1.1.1): the scan is passed over
+                // an impossible progression (ITU-T T.81, G.1.1.1.1): the scan is passed over
                 _damaged = true;
                 return SkipScan(dataStart);
             }
@@ -478,7 +484,7 @@ internal static class JpegDecoder
                         return SkipScan(dataStart);
                     }
                 }
-            // sequential: each component in a single scan (T.81, 3.1.116) — a repeated one is passed over, the first stays (crafted files repeat
+            // sequential: each component in a single scan (ITU-T T.81, 3.1.116) — a repeated one is passed over, the first stays (crafted files repeat
             // empty scans over large images to cost time)
             if (!_progressive && Array.Exists(comps, c => c.Seen))
             {
@@ -492,6 +498,8 @@ internal static class JpegDecoder
                     _damaged = true;
                     return SkipScan(dataStart);
                 }
+                // S-A A103: a progressive component keeps the quantisation table of its first scan, also where a new table for its destination
+                // comes between its scans — the coefficients of the earlier scans were quantised with that one
                 if (_progressive && !c.Seen) c.Quant = (int[])_quant[c.Tq]!.Clone();
                 c.Seen = true;
             }
@@ -515,6 +523,7 @@ internal static class JpegDecoder
 
             Span<short> block = stackalloc short[64];
             var coef = new int[64];
+            // S-A A95: an MCU of more than ten blocks (the sum of H × V over the components of the scan) is read, as Adobe TN 5116 allows with SOF1
             var single = ns == 1;
             int mcusWide = single ? comps[0].BlocksWide : _mcusWide, mcusHigh = single ? comps[0].BlocksHigh : _mcusHigh;
             var mcus = (long)mcusWide * mcusHigh;
@@ -559,6 +568,8 @@ internal static class JpegDecoder
                                 }
                                 else if (ah == 0)
                                 {
+                                    // S-A A99: decoded also where it comes before the first DC scan of the component — the bands do not
+                                    // depend on each other
                                     entropy.AcFirst(i, target, ss, se, al);
                                 }
                                 else

@@ -138,8 +138,8 @@ internal static partial class PdfAToolCheck
     }
 
     /// <summary>
-    /// The clause in a name of a test file: „veraPDF test suite 6-2-11-4-1-t01-fail-a.pdf“ → 6.2.11.4.1, „pdfa2-6-1-13-abc-t01-fail.pdf“ → 6.1.13
-    /// (the part of the standard and a maker's mark before the number of the test are no part of the clause).
+    /// The PDF/A clause in a name of a test file: „veraPDF test suite 6-2-11-4-1-t01-fail-a.pdf“ → 6.2.11.4.1, „pdfa2-6-1-13-abc-t01-fail.pdf“
+    /// → 6.1.13 (the part of the standard and a maker's mark before the number of the test are no part of the clause).
     /// </summary>
     private static string? RuleOf(string name) => RuleName().Match(name) is { Success: true } m ? m.Groups[1].Value.Replace('-', '.') : null;
 
@@ -175,7 +175,7 @@ internal static partial class PdfAToolCheck
         var budget = 20_000;
         void Walk(PdfObject? k, int depth)
         {
-            if (k is null || depth > 64 || --budget < 0) return;
+            if (k is null || depth > PdfLimits.MaxStructureDepth || --budget < 0) return;
             switch (k)
             {
                 case PdfArray array:

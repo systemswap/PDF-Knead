@@ -99,14 +99,14 @@ internal static class QrLayout
         }
     }
 
-    /// <summary>The 15 bits of the format information (7.9.1): level and mask, BCH(15,5), XOR 101010000010010.</summary>
+    /// <summary>The 15 bits of the format information (ISO/IEC 18004:2015, 7.9.1): level and mask, BCH(15,5), XOR 101010000010010.</summary>
     public static int FormatBits(QrErrorCorrection level, int mask)
     {
         var data = LevelBits(level) << 3 | mask;
         return (data << 10 | Remainder(data << 10, 0x537, 10)) ^ FormatMask;
     }
 
-    /// <summary>The 18 bits of the version information (7.10): version, BCH(18,6).</summary>
+    /// <summary>The 18 bits of the version information (ISO/IEC 18004:2015, 7.10): version, BCH(18,6).</summary>
     public static int VersionBits(int version) => version << 12 | Remainder(version << 12, 0x1F25, 12);
 
     private static int Remainder(int value, int generator, int degree)
@@ -160,7 +160,8 @@ internal static class QrLayout
         m[8, n - 8] = true;   // the dark module
     }
 
-    /// <summary>The data modules in placement order (7.7.3): two-column strips from the right, up and down in turn, column 6 skipped.</summary>
+    /// <summary>The data modules in placement order (ISO/IEC 18004:2015, 7.7.3): two-column strips from the right, up and down in turn,
+    /// column 6 skipped.</summary>
     public static IEnumerable<(int X, int Y)> DataOrder(bool[,] function)
     {
         var n = function.GetLength(0);

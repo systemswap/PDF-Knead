@@ -48,7 +48,7 @@ public sealed class IncrementalUpdate
         _doc = doc;
         _mac = writeMac && MacAsked(doc.Security, doc.EncryptDictionary, doc.Trailer);
         // New numbers after the highest one the file uses: some files state a /Size below their own object numbers, and a new
-        // object under such a number would hide an existing one
+        // object under such a number would hide an existing one (S-A A07)
         var size = doc.Trailer.GetInteger(PdfName.Get("Size")) ?? 0;
         _next = (int)Math.Clamp(Math.Max(size, doc.HighestObjectNumber + 1L), 1, PdfLimits.MaxObjectNumber);
     }
@@ -71,14 +71,14 @@ public sealed class IncrementalUpdate
     internal bool WritesMac => _mac;
 
     /// <summary>
-    /// The signature dictionary of the update whose CMS block will carry the MAC of the revision (6.5.2: /AuthCode then says /AttachedToSig
+    /// The signature dictionary of the update whose CMS block will carry the MAC of the revision (ISO/TS 32004, 6.5.2: /AuthCode then says /AttachedToSig
     /// and names it); null: a standalone MAC in the trailer (6.5.1). Only where <see cref="WritesMac"/>.
     /// </summary>
     internal PdfReference? MacSignature { get; set; }
 
     /// <summary>
     /// Why an encrypted file takes no update, or null if it does (or is not encrypted): the update is encrypted with the file's own key
-    /// (ISO 32000-2, 7.6; docs/FEHLERGEDAECHTNIS.md, No. 543) — not with RC4, which PAdES no longer recommends (EN 319 142-1, 5.5), and not
+    /// (ISO 32000-2, 7.6; docs/FEHLERGEDAECHTNIS.md, No. 543) — not with RC4, which PAdES no longer recommends (ETSI EN 319 142-1, 5.5), and not
     /// where ISO/TS 32004 asks for a MAC per revision (bit 13 of /P cleared from revision 6, /KDFSalt, /AuthCode) while MACs are not written,
     /// or the file lacks what a new MAC needs (its /KDFSalt, the file key).
     /// </summary>
@@ -167,11 +167,11 @@ public sealed class IncrementalUpdate
         if (!_mac) return WriteCore(output, trailer);
         if (MacSignature is { } signature)
         {
-            // the token goes into the signature's CMS block, which the signer completes (6.5.2)
+            // the token goes into the signature's CMS block, which the signer completes (ISO/TS 32004, 6.5.2)
             trailer.Set(PdfName.Get("AuthCode"), Security.PdfMac.AttachedAuthCode(signature));
             return WriteCore(output, trailer);
         }
-        // standalone (6.5.1): the update held back until its MAC, over the whole file, stands in the gap
+        // standalone (ISO/TS 32004, 6.5.1): the update held back until its MAC, over the whole file, stands in the gap
         trailer.Set(PdfName.Get("AuthCode"), Security.PdfMac.StandalonePlaceholder());
         using var held = new MemoryStream();
         var length = WriteCore(held, trailer);
@@ -265,7 +265,7 @@ public sealed class IncrementalUpdate
 
     /// <summary>
     /// Writes one object; in an encrypted file its strings and its stream data with the file's key and the object's number and generation —
-    /// the plain /Contents of a signature dictionary left out (7.6.2), a metadata stream left plain where the file says so (/EncryptMetadata
+    /// the plain /Contents of a signature dictionary left out (ISO 32000-2, 7.6.2), a metadata stream left plain where the file says so (/EncryptMetadata
     /// false), and a stream that names its own crypt filter written as it is (docs/FEHLERGEDAECHTNIS.md, No. 543).
     /// </summary>
     /// <summary>The number of the document's metadata stream after the update (its catalogue replaced or not); null without.</summary>

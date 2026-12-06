@@ -178,7 +178,7 @@ internal sealed class LayoutTable
             if (condition + 8 > T.Length) return false;
             var c = (int)condition;
             // format 1: axis index, minimum and maximum (F2DOT14) — the default instance lies at 0; an axis the font does not have holds no
-            // condition (2.10.4; No. 1155)
+            // condition (OpenType 2.10.4; No. 1155)
             if (T.U16(c) != 1 || T.U16(c + 2) >= _axisCount || T.I16(c + 4) > 0 || T.I16(c + 6) < 0) return false;
         }
         return true;

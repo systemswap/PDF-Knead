@@ -8,6 +8,11 @@ namespace PdfKnead.Core.Fonts;
 /// </summary>
 internal sealed class SbixImages : IGlyphImages
 {
+    /// <summary>
+    /// The longest chain of sbix glyphs whose image is the image of another glyph (dupe) that is followed; a longer chain gives no image.
+    /// </summary>
+    private const int MaxDupeChain = 4;
+
     // The font file itself (no copy of the sbix table, which can take several MB); _strike is an absolute offset, _end the end of the table
     private readonly byte[] _data;
     private readonly (int Offset, int Ppem)[] _strikes;   // largest first, of one size in the order of the table
@@ -74,7 +79,7 @@ internal sealed class SbixImages : IGlyphImages
 
     private (int X, int Y, RgbaImage Image)? Load(int strike, int glyph, int depth)
     {
-        if (glyph < 0 || glyph >= _glyphCount || depth > 4) return null;
+        if (glyph < 0 || glyph >= _glyphCount || depth > MaxDupeChain) return null;
         var t = new Layout.TableData(_data);
         var start = t.U32(strike + 4 + glyph * 4);
         var end = t.U32(strike + 4 + (glyph + 1) * 4);
@@ -87,7 +92,7 @@ internal sealed class SbixImages : IGlyphImages
         var bytes = _data.AsSpan(at + 8, end - start - 8);
         try
         {
-            // PNG, and JPEG as the table allows (34.3; before only PNG, No. 1152)
+            // PNG, and JPEG as the table allows (OpenType 34.3; before only PNG, No. 1152)
             if (type == "png " && ColorGlyphs.Fits(bytes)) return (t.I16(at), t.I16(at + 2), PngDecoder.Decode(bytes));
             if (type == "jpg " && ColorGlyphs.Jpeg(bytes) is { } jpeg) return (t.I16(at), t.I16(at + 2), jpeg);
             return null;

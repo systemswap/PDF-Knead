@@ -38,7 +38,7 @@ public enum LaterChanges
 /// <summary>
 /// Classifies the objects a document changed after a signed revision (ISO 32000-2:2020, section 12.8.2.2, permitted changes; the
 /// incremental saving attacks of https://pdf-insecurity.org): only changes known to be harmless count as allowed — filling fields,
-/// adding signature fields and signatures, comments, the document information. Everything else, including changes that cannot be
+/// adding signature fields and signatures, comments, the document information (S-B B34). Everything else, including changes that cannot be
 /// assigned, counts as <see cref="LaterChanges.Other"/>.
 /// </summary>
 /// <remarks>
@@ -226,7 +226,8 @@ public static class RevisionChanges
         _ => StreamList(value),
     };
 
-    /// <summary>The store: /Type (absent or /DSS), /Certs, /OCSPs, /CRLs (lists of streams), /VRI — nothing else (Table 261).</summary>
+    /// <summary>The store: /Type (absent or /DSS), /Certs, /OCSPs, /CRLs (lists of streams), /VRI — nothing else (ISO 32000-2:2020,
+    /// Table 261).</summary>
     private static bool StoreDictionary(PdfObject? value)
     {
         if (value is not PdfDictionary dss || value is PdfStream) return false;
@@ -241,8 +242,9 @@ public static class RevisionChanges
     }
 
     /// <summary>
-    /// The /VRI dictionary: each value an entry of the shape of Table 262. A /Type /VRI on the dictionary itself is taken as well — writers put
-    /// it there (the PAdES library of the reference validator does, its test files show it); a name carries nothing that could be shown.
+    /// The /VRI dictionary: each value an entry of the shape of ISO 32000-2:2020, Table 262. A /Type /VRI on the dictionary itself is taken as
+    /// well — writers put it there (the PAdES library of the reference validator does, its test files show it); a name carries nothing that
+    /// could be shown.
     /// </summary>
     private static bool VriDictionary(PdfObject? value)
     {
@@ -337,7 +339,7 @@ public static class RevisionChanges
         foreach (var key in ChangedKeys(before, after))
         {
             if (key == AcroForm) FormDictionary(before.GetDictionary(AcroForm) ?? new PdfDictionary(), after.GetDictionary(AcroForm), now, raise);
-            // validation data for signatures (PAdES): only in the shape of Table 261 — never take a dictionary whole (No. 334)
+            // validation data for signatures (PAdES): only in the shape of ISO 32000-2, Table 261 — never take a dictionary whole (No. 334)
             else if (key == Dss)
             {
                 if (after.GetRaw(Dss) is null) raise(LaterChanges.Other, Tr.T("Im Katalog der Datei wurde „{0}“ geändert.", key.Value));
@@ -416,7 +418,7 @@ public static class RevisionChanges
 
     /// <summary>
     /// Whether a new widget is an invisible document time stamp and nothing more (ISO 32000-2:2020, 12.8.5.2; 12.7.5.5 for „invisible“): a
-    /// signature field (/FT /Sig of its own) whose value is a time stamp (/SubFilter /ETSI.RFC3161, /Type absent or /DocTimeStamp, no
+    /// signature field (/FT /Sig of its own) whose value is a time stamp (/SubFilter /ETSI.RFC 3161, /Type absent or /DocTimeStamp, no
     /// /Reference), with no area or hidden (/F Hidden or NoView), without actions, kids, layer or structure, a look only with no area, and
     /// no key beyond those of such a field. A visible „time stamp“ with a look of its own (a shadow attack) is none.
     /// </summary>
@@ -430,7 +432,7 @@ public static class RevisionChanges
             || stamp.ContainsKey(PdfName.Get("Reference")) || stamp.GetName(PdfName.Type) is { } type && type.Value != "DocTimeStamp")
             return false;
         var noArea = PdfRectangle.From(widget.Get(PdfName.Get("Rect"))) is not { } rect || rect.Width == 0 || rect.Height == 0;
-        var hidden = ((widget.GetInteger(PdfName.Get("F")) ?? 0) & (2 | 32)) != 0;
+        var hidden = AnnotationFlagSet.Of(widget).HiddenOnScreen();
         if (widget.ContainsKey(Appearance) && !noArea) return false;
         return noArea || hidden;
     }
@@ -590,12 +592,8 @@ public static class RevisionChanges
     /// <summary>A page's entry, from the page tree above it if the page has none (inheritable, ISO 32000-2, 7.7.3.4).</summary>
     private static PdfObject? Inherited(PdfDictionary page, PdfName key, PdfDocument doc)
     {
-        var node = page;
-        for (var depth = 0; node is not null && depth < MaxDepth; depth++)
-        {
+        foreach (var node in ParentChain.Of(page, parent => Resolved(parent, doc)))
             if (Resolved(node.GetRaw(key), doc) is { } value) return value;
-            node = Resolved(node.GetRaw(PdfName.Parent), doc) as PdfDictionary;
-        }
         return null;
     }
 
@@ -910,24 +908,21 @@ public static class RevisionChanges
         private static string FullName(PdfDocument doc, PdfDictionary node)
         {
             var parts = new List<string>();
-            for (var (current, depth) = (node, 0); current is not null && depth <= MaxDepth; depth++)
-            {
+            foreach (var current in ParentChain.Of(node, parent => ParentIn(doc, parent)))
                 if (current.GetString(Title)?.ToText() is { } part) parts.Insert(0, part);
-                current = current.GetRaw(PdfName.Parent) is PdfReference parent ? doc.Resolve(parent.Id) as PdfDictionary : null;
-            }
             return string.Join('.', parts);
         }
 
         /// <summary>Whether a node or one of its parents holds a signature (/V, inherited by the widgets below).</summary>
         private static bool SignedUp(PdfDocument doc, PdfDictionary node)
         {
-            for (var (current, depth) = (node, 0); current is not null && depth <= MaxDepth; depth++)
-            {
+            foreach (var current in ParentChain.Of(node, parent => ParentIn(doc, parent)))
                 if (current.Get(Value) is PdfDictionary) return true;
-                current = current.GetRaw(PdfName.Parent) is PdfReference parent ? doc.Resolve(parent.Id) as PdfDictionary : null;
-            }
             return false;
         }
+
+        /// <summary>The parent a field names by reference, as the given revision has it; a parent written into the field itself is none.</summary>
+        private static PdfObject? ParentIn(PdfDocument doc, PdfObject? parent) => parent is PdfReference reference ? doc.Resolve(reference.Id) as PdfDictionary : null;
 
         /// <summary>The appearance streams of an annotation (/AP with /N, /R, /D, each a stream or a dictionary of states).</summary>
         private static List<int> AppearanceNumbers(PdfDictionary annotation)

@@ -447,6 +447,8 @@ public static class ContentObjects
                         entry.OuterOpen = table.ClipId(chains.OutsideForms(save.Link));
                         entry.OwnClip = link == save.Link ? 0 : table.ClipId(chains.Since(link, save.Link));
                     }
+                    // S-B B55: the drawings of a q…Q block are only offered to the selection as one graphic; display, text, redaction and saving
+                    // draw no meaning from the block
                     if (!block.Mixed && Graphic(block.Drawings, table, pageArea))
                     {
                         // the block of the graphic: moved as a whole, it moves there — with the clips it sets (a logo clipped to its box)

@@ -10,7 +10,7 @@ namespace PdfKnead.Tests.Pdf;
 
 /// <summary>
 /// M7, package E33 (decision on question 79): a CID TrueType font that is not embedded, Adobe-Identity or Adobe-UCS, Identity-H, without
-/// /ToUnicode, whose CIDs select no glyph (no installed font, no glyph order; special rule A258) is drawn as two of the three reference readers
+/// /ToUnicode, whose CIDs select no glyph (no installed font, no glyph order; S-A A258) is drawn as two of the three reference readers
 /// draw it — the CID as an index into the standard Macintosh glyph order of the substitute — while its text stays the CID read as Unicode
 /// (docs/FEHLERGEDAECHTNIS.md, No. 1245). Before, nothing was drawn.
 /// </summary>
@@ -76,7 +76,7 @@ public sealed partial class M7NormTests
     }
 
     /// <summary>
-    /// The limits of the order (A258): every CID from 1 to 257 draws the glyph of its name in the standard Macintosh order where the substitute
+    /// The limits of the order (S-A A258): every CID from 1 to 257 draws the glyph of its name in the standard Macintosh order where the substitute
     /// has it (by name, or by the character of the name), CID 0 (.notdef), CIDs of 258 and more (0102, 4E2D) draw nothing, as before; their text
     /// stays the CID as Unicode (U+4E2D) or none (0). A font of another registry draws nothing and keeps no text, as before.
     /// </summary>

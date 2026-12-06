@@ -866,7 +866,7 @@ public sealed partial class PdfARepairTests
     [Fact]
     public void InlineImageWrittenAnew_OldLengthNotKept()
     {
-        var (pdf, _) = PdfACheckTests.Page("q 100 0 0 100 72 600 cm BI /W 4 /H 1 /CS /G /BPC 8 /L 6 /Filter /RunLengthDecode ID EI x EI Q",
+        var (pdf, _) = PdfACheckTests.Page("q 100 0 0 100 72 600 cm BI /W 4 /H 1 /CS /G /BPC 8 /L 6 /Filter /RunLengthDecode ID \u0003EI x EI Q",
             new PdfDictionary());
         var original = pdf.Build();
         using var written = Same(original, Write(original));

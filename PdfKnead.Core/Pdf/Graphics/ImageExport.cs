@@ -98,7 +98,7 @@ public static class ImageExport
         switch (s.Kind)
         {
             case Kind.Stencil:
-                // bit 0 paints, with /Decode [1 0] bit 1 (8.9.6.2): painted places become black
+                // bit 0 paints, with /Decode [1 0] bit 1 (ISO 32000-2, 8.9.6.2): painted places become black
                 PngEncoder.Encode(s.Width, s.Height, 1, PngColorType.Gray, Packed(rows, s.Decode is { Length: >= 2 } d && d[0] > d[1]), output);
                 break;
             case Kind.Gray:
@@ -171,7 +171,7 @@ public static class ImageExport
 
     /// <summary>
     /// Whether a file of the JPEG 2000 family is a JP2 file or JP2-compatible: the File Type box right after the signature box has the brand
-    /// „jp2 “ or names it in its compatibility list (ISO/IEC 15444-1, I.5.2; ISO/IEC 15444-2, M.2.1). Without a readable File Type box: yes,
+    /// „jp2 “ or names it in its compatibility list (ITU-T T.800, I.5.2; ITU-T T.801, M.2.1). Without a readable File Type box: yes,
     /// as before.
     /// </summary>
     internal static bool Jp2Compatible(ReadOnlySpan<byte> file)
@@ -239,8 +239,8 @@ public static class ImageExport
         if (last is "DCTDecode") return new Setup(Kind.Jpeg, width, height, bpc, n, (int)rowBytes, dict, space, decode, false, null, null, null, mask, false, ".jpg");
         if (last is "JPXDecode")
         {
-            // a file of the JPEG 2000 family (signature box, ISO/IEC 15444-1, I.5.1) or a bare codestream (.j2k); a JPX file .jpf unless its
-            // compatibility list names „jp2 “ (ISO/IEC 15444-2, M.2.1; FG 988: before .jp2)
+            // a file of the JPEG 2000 family (signature box, ITU-T T.800, I.5.1) or a bare codestream (.j2k); a JPX file .jpf unless its
+            // compatibility list names „jp2 “ (ITU-T T.801, M.2.1; FG 988: before .jp2)
             var head = Decoded(doc, source, null).Data;
             var file = head.AsSpan().StartsWith((ReadOnlySpan<byte>)[0, 0, 0, 12, 0x6A, 0x50, 0x20, 0x20]);
             return new Setup(Kind.Jpeg2000, width, height, bpc, n, (int)rowBytes, dict, space, decode, false, null, null, null, mask, false,
@@ -355,7 +355,7 @@ public static class ImageExport
 
     /// <summary>
     /// Rows with the colour channels of the image (bit depths below 8 spread to 8) and, if there is one, the opacity behind them: from
-    /// the mask of the same size, or from the colour key (/Mask as an array, 8.9.6.4: raw values within all ranges are transparent).
+    /// the mask of the same size, or from the colour key (/Mask as an array, ISO 32000-2, 8.9.6.4: raw values within all ranges are transparent).
     /// </summary>
     private static Action<int, Span<byte>> Channels(Setup s, Rows rows, AlphaRows? alpha, int depth, bool invert)
     {
@@ -607,7 +607,7 @@ public static class ImageExport
             {
                 var v = Sample(line, x, bpc);
                 if (stencil)
-                    // image mask: visible where the stencil would paint (0, or 1 with /Decode [1 0]), 8.9.6.3
+                    // image mask: visible where the stencil would paint (0, or 1 with /Decode [1 0]), ISO 32000-2, 8.9.6.3
                     _line[x] = (v == 0) != inverted ? (byte)255 : (byte)0;
                 else
                     _line[x] = (byte)((inverted ? max - v : v) * 255 / max);
@@ -679,7 +679,7 @@ public static class ImageExport
             if (bpc < 8)
             {
                 // at its own depth: PNG spreads grey the same way (v × 255 / (2^bits − 1)), and a mask of a large image stays an eighth
-                // of the data; an image mask is visible where its bit is 0 (8.9.6.3), so its bits are flipped unless /Decode flips them
+                // of the data; an image mask is visible where its bit is 0 (ISO 32000-2, 8.9.6.3), so its bits are flipped unless /Decode flips them
                 PngEncoder.Encode(width, height, bpc, PngColorType.Gray, Packed(rows, stencil != inverted), open());
                 return;
             }

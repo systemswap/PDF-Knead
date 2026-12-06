@@ -591,7 +591,7 @@ public static class PdfATagging
                 // bounded together as one stream (docs/FEHLERGEDAECHTNIS.md, No. 1002), counted while joined (No. 1003)
                 {
                     var all = new PdfKnead.Core.Pdf.Content.ContentJoiner(parts.Count);
-                    for (var i = 0; i < parts.Count && i < 10_000; i++)
+                    for (var i = 0; i < parts.Count && i < PdfLimits.MaxContentParts; i++)
                     {
                         if (parts.Get(i) is not PdfStream part) continue;
                         byte[] data;

@@ -7,7 +7,7 @@ namespace PdfKnead.Core.Pdf.Filters.Jpeg;
 /// </summary>
 internal abstract class JpegEntropy
 {
-    /// <summary>Position in natural order of the k-th coefficient in zig-zag order (T.81, Figure A.6).</summary>
+    /// <summary>Position in natural order of the k-th coefficient in zig-zag order (ITU-T T.81, Figure A.6).</summary>
     public static readonly byte[] ZigZag =
     [
         0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28,
@@ -17,7 +17,7 @@ internal abstract class JpegEntropy
     /// <summary>The data of the scan held invalid codes or ended before the scan did.</summary>
     public bool Damaged { get; protected set; }
 
-    /// <summary>Start of the scan and after every restart marker: predictions and runs from zero (T.81, F.2.1.3.1, G.1.2.2).</summary>
+    /// <summary>Start of the scan and after every restart marker: predictions and runs from zero (ITU-T T.81, F.2.1.3.1, G.1.2.2).</summary>
     public abstract void Reset();
 
     /// <summary>Consumes the restart marker <paramref name="number"/>; false if the scan ends instead.</summary>
@@ -29,20 +29,20 @@ internal abstract class JpegEntropy
     /// <summary>Nothing more can be decoded until the next restart marker (damaged data, or the data of the scan used up).</summary>
     public abstract bool Dead { get; }
 
-    /// <summary>A whole block of a sequential scan (T.81, F.2.2).</summary>
+    /// <summary>A whole block of a sequential scan (ITU-T T.81, F.2.2).</summary>
     /// <param name="slot">The component's place in the scan.</param>
     public abstract void Sequential(int slot, Span<short> block);
 
-    /// <summary>First DC scan of a progressive image (G.1.2.1): the DC coefficient shifted by <paramref name="al"/>.</summary>
+    /// <summary>First DC scan of a progressive image (ITU-T T.81, G.1.2.1): the DC coefficient shifted by <paramref name="al"/>.</summary>
     public abstract void DcFirst(int slot, Span<short> block, int al);
 
-    /// <summary>Refining DC scan (G.1.2.1): one more bit at <paramref name="al"/>.</summary>
+    /// <summary>Refining DC scan (ITU-T T.81, G.1.2.1): one more bit at <paramref name="al"/>.</summary>
     public abstract void DcRefine(Span<short> block, int al);
 
-    /// <summary>First AC scan of the band <paramref name="ss"/>–<paramref name="se"/> (G.1.2.2).</summary>
+    /// <summary>First AC scan of the band <paramref name="ss"/>–<paramref name="se"/> (ITU-T T.81, G.1.2.2).</summary>
     public abstract void AcFirst(int slot, Span<short> block, int ss, int se, int al);
 
-    /// <summary>Refining AC scan of the band (G.1.2.3).</summary>
+    /// <summary>Refining AC scan of the band (ITU-T T.81, G.1.2.3).</summary>
     public abstract void AcRefine(int slot, Span<short> block, int ss, int se, int al);
 
     /// <summary>A coefficient shifted by <paramref name="al"/>, kept within 16 bits (only damaged data comes near the limits).</summary>
@@ -53,7 +53,7 @@ internal abstract class JpegEntropy
     }
 }
 
-/// <summary>Huffman decoding (T.81, F.2.2 and G.1.2).</summary>
+/// <summary>Huffman decoding (ITU-T T.81, F.2.2 and G.1.2).</summary>
 internal sealed class JpegHuffman(JpegBits bits, JpegHuffmanTable?[] dc, JpegHuffmanTable?[] ac) : JpegEntropy
 {
     private readonly int[] _prediction = new int[4];
@@ -117,7 +117,7 @@ internal sealed class JpegHuffman(JpegBits bits, JpegHuffmanTable?[] dc, JpegHuf
     {
         var t = Symbol(dc[slot]);
         if (t < 0) return;
-        // DC categories up to 11 for 8-bit samples (F.1.2.1.1); larger ones only in damaged data, still read as bits
+        // DC categories up to 11 for 8-bit samples (ITU-T T.81, F.1.2.1.1); larger ones only in damaged data, still read as bits
         _prediction[slot] += bits.Receive(Math.Min(t, 16));
         block[0] = (short)Math.Clamp(_prediction[slot], short.MinValue, short.MaxValue);
         var table = ac[slot];
@@ -205,7 +205,7 @@ internal sealed class JpegHuffman(JpegBits bits, JpegHuffmanTable?[] dc, JpegHuf
             {
                 if (r < 15)
                 {
-                    // end of band in this block and the next EOBRUN − 1 (G.1.2.2, Table G.1)
+                    // end of band in this block and the next EOBRUN − 1 (ITU-T T.81, G.1.2.2, Table G.1)
                     _eobRun = (1 << r) - 1 + bits.Read(r);
                     return;
                 }
@@ -239,7 +239,7 @@ internal sealed class JpegHuffman(JpegBits bits, JpegHuffmanTable?[] dc, JpegHuf
                 int r = rs >> 4, s = rs & 15, value = 0;
                 if (s != 0)
                 {
-                    // a new coefficient is always ±1 at this bit (G.1.2.3); other sizes only in damaged data
+                    // a new coefficient is always ±1 at this bit (ITU-T T.81, G.1.2.3); other sizes only in damaged data
                     value = bits.Bit() != 0 ? p1 : m1;
                 }
                 else if (r != 15)

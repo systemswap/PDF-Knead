@@ -232,7 +232,7 @@ public sealed partial class M6NormTests
     [InlineData(0)]
     public void Image_BitsPerComponentNotAllowed_ReadAtItsDepthUpTo16(int bits)
     {
-        var data = bits is >= 1 and <= 16 ? Tol_Pack(bits, 0, (1 << bits) - 1) : " @À @À ";
+        var data = bits is >= 1 and <= 16 ? Tol_Pack(bits, 0, (1 << bits) - 1) : "\0@À\0@À\0";
         using var bitmap = I89_FullImage(I89_Image($"/Width 2 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent {bits}", data));
         if (bits is >= 1 and <= 16)
         {

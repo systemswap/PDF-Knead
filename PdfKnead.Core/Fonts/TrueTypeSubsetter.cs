@@ -3,13 +3,18 @@ using System.Buffers.Binary;
 namespace PdfKnead.Core.Fonts;
 
 /// <summary>
-/// Subset of a TrueType font for embedding (9.9): the glyph indices stay the same, only
+/// Subset of a TrueType font for embedding (ISO 32000-2, 9.9): the glyph indices stay the same, only
 /// unused glyphs become empty, so text, widths (/W) and CIDToGIDMap Identity fit without
 /// conversion. Composite glyphs keep their components. Only the tables a PDF reader needs
 /// are copied (no cmap, name, post names, kerning or OpenType layout).
 /// </summary>
 public static partial class TrueTypeSubsetter
 {
+    /// <summary>
+    /// The most components of one composite glyph that are read when the subset is built; components beyond it are not kept for it.
+    /// </summary>
+    private const int MaxGlyphComponents = 256;
+
     // Order as recommended by the OpenType specification ("Recommendations")
     private static readonly string[] Keep = ["head", "hhea", "maxp", "OS/2", "hmtx", "cvt ", "fpgm", "prep", "loca", "glyf"];
 
@@ -109,8 +114,8 @@ public static partial class TrueTypeSubsetter
 
     /// <summary>
     /// The limits of hhea and vhea computed anew from the glyphs the written font has (OpenType hhea 24, vhea 36.2: they must fit hmtx and
-    /// vmtx), and usMaxContext 0 in a font without GSUB and GPOS (OS/2 31.2.33). Before, a subset, a scrubbed copy and a rebuilt copy kept the
-    /// values of the full font — they told of glyphs no longer in it.
+    /// vmtx), and usMaxContext 0 in a font without GSUB and GPOS (OpenType OS/2 31.2.33). Before, a subset, a scrubbed copy and a rebuilt copy
+    /// kept the values of the full font — they told of glyphs no longer in it.
     /// </summary>
     /// <param name="data">The tables of the font being written.</param>
     /// <param name="count">Number of glyphs.</param>
@@ -173,8 +178,8 @@ public static partial class TrueTypeSubsetter
     };
 
     /// <summary>
-    /// xAvgCharWidth (OS/2 31.2.2): the mean of the advances other than 0 of all glyphs, rounded — after scrubbing and rebuilding, which change
-    /// the advances (before the mean of the full font stayed).
+    /// xAvgCharWidth (OpenType OS/2 31.2.2): the mean of the advances other than 0 of all glyphs, rounded — after scrubbing and rebuilding,
+    /// which change the advances (before the mean of the full font stayed).
     /// </summary>
     private static void FitAverageWidth(Dictionary<string, byte[]> data, int count)
     {
@@ -320,7 +325,7 @@ public static partial class TrueTypeSubsetter
         return Finish(data);
     }
 
-    /// <summary>usFirstCharIndex and usLastCharIndex (OS/2 31.2.21, 31.2.22); without a code mapped both 0xFFFF.</summary>
+    /// <summary>usFirstCharIndex and usLastCharIndex (OpenType OS/2 31.2.21, 31.2.22); without a code mapped both 0xFFFF.</summary>
     private static void SetCharRange(Dictionary<string, byte[]> data, int first, int last)
     {
         if (!data.TryGetValue("OS/2", out var os2) || os2.Length < 68) return;
@@ -518,7 +523,7 @@ public static partial class TrueTypeSubsetter
                     BinaryPrimitives.WriteUInt16BigEndian(record.AsSpan(2), 0);
                 records.Add(record);
             }
-            // the records stay sorted by platform, encoding, language and name ID (30.2)
+            // the records stay sorted by platform, encoding, language and name ID (OpenType name 30.2)
             records.Sort((a, b) =>
             {
                 for (var k = 0; k < 8; k += 2)
@@ -677,7 +682,7 @@ public static partial class TrueTypeSubsetter
             var wide = (platform, encoding) is (3, 10) or (0, 4) or (0, 6);
             var source = font.CmapOffset(platform, encoding);
             var format = source >= 0 && source + 2 <= data.Length ? BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(source)) : -1;
-            // the variation sequences under (0,5) stay in format 14, filtered on the glyphs kept (cmap 9.4.10; before left out, No. 1160)
+            // the variation sequences under (0,5) stay in format 14, filtered on the glyphs kept (OpenType cmap 9.4.10; before left out, No. 1160)
             if ((platform, encoding) == (0, 5))
             {
                 if (format == 14 && !bodyOf.ContainsKey((source, false)) && Format14Of(font, keep, ref budget) is { } sequences)
@@ -693,7 +698,7 @@ public static partial class TrueTypeSubsetter
             // the old encodings, which format 4 would read as 16-bit codes) or of an unknown one is left out: written as an empty format 4 it
             // lost every mapping (No. 1143)
             if (format is not (0 or 4 or 6 or 8 or 10 or 12 or 13)) continue;
-            // a Macintosh subtable keeps its language (cmap 9.4.1: the Macintosh language code plus one, 0 for any language)
+            // a Macintosh subtable keeps its language (OpenType cmap 9.4.1: the Macintosh language code plus one, 0 for any language)
             var language = platform != 1 ? 0 : format is 8 or 10 or 12 or 13
                 ? source + 12 <= data.Length ? (int)BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(source + 8)) : 0
                 : source + 6 <= data.Length ? BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(source + 4)) : 0;
@@ -705,14 +710,14 @@ public static partial class TrueTypeSubsetter
                     if (--budget < 0) break;
                     if (keep.Contains(m.Glyph)) read.Add(m);
                 }
-                // each code once, the first mapping of it (overlapping groups of a damaged source were written overlapping, cmap 9.4.8)
+                // each code once, the first mapping of it (overlapping groups of a damaged source were written overlapping, OpenType cmap 9.4.8)
                 var map = read.DistinctBy(m => m.Code).OrderBy(m => m.Code).ToList();
                 var runs = Runs(map);
                 bodyOf[(source, wide)] = body = bodies.Count;
                 // formats 4 and 12 as for new fonts (cmap 9.1; not 4 and 6 together, 9.3), with the exceptions the norm makes: a format 13 of a
-                // last-resort font stays 13 (9.3.2, 9.1), the custom platform 4 keeps format 0 or 6 like its CFF encoding (9.3.6); codes above
-                // 0xFFFF and the full repertoire in format 12; else format 4 — with a glyph array where runs alone would not fit (9.3.5: (3,1)
-                // is format 4; before format 12 beyond 8 000 runs) (No. 1150)
+                // last-resort font stays 13 (OpenType cmap 9.3.2, 9.1), the custom platform 4 keeps format 0 or 6 like its CFF encoding (9.3.6);
+                // codes above 0xFFFF and the full repertoire in format 12; else format 4 — with a glyph array where runs alone would not fit (9.3.5:
+                // (3,1) is format 4; before format 12 beyond 8 000 runs) (No. 1150)
                 var beyond = map.Any(m => m.Code > 0xFFFF);
                 bodies.Add(format == 13 ? Format13Of(map, language)
                     : platform == 4 && format is 0 or 6 && !beyond && Format6Of(map, language) is { } trimmed ? trimmed
@@ -752,9 +757,9 @@ public static partial class TrueTypeSubsetter
     private const int MaxCmapCodes = 1_000_000;
 
     /// <summary>
-    /// The format 14 subtable of the font, keeping only what the glyphs kept show (cmap 9.4.10): a default sequence where the Unicode subtables
-    /// still map its base character (to a glyph kept), a non-default one where its glyph is kept; selectors left without sequences are dropped.
-    /// Selectors, ranges and base characters ascending and each once.
+    /// The format 14 subtable of the font, keeping only what the glyphs kept show (OpenType cmap 9.4.10): a default sequence where the Unicode
+    /// subtables still map its base character (to a glyph kept), a non-default one where its glyph is kept; selectors left without sequences are
+    /// dropped. Selectors, ranges and base characters ascending and each once.
     /// </summary>
     /// <returns>The subtable; null if no sequence is left.</returns>
     private static byte[]? Format14Of(OpenTypeFont font, HashSet<int> keep, ref int budget)
@@ -862,7 +867,7 @@ public static partial class TrueTypeSubsetter
 
     /// <summary>
     /// Format 4 for many runs: a segment per span of consecutive codes, with idDelta where its glyphs are consecutive and else an entry per
-    /// code in the glyph array (idRangeOffset, cmap 9.4.4); null if even that exceeds the 64 KB of the format.
+    /// code in the glyph array (idRangeOffset, OpenType cmap 9.4.4); null if even that exceeds the 64 KB of the format.
     /// </summary>
     private static byte[]? Format4WithArray(List<(int Code, int Glyph)> map, int language)
     {
@@ -920,7 +925,7 @@ public static partial class TrueTypeSubsetter
         return body;
     }
 
-    /// <summary>Format 13 (many-to-one, cmap 9.4.9): a group per span of consecutive codes with the same glyph.</summary>
+    /// <summary>Format 13 (many-to-one, OpenType cmap 9.4.9): a group per span of consecutive codes with the same glyph.</summary>
     private static byte[] Format13Of(List<(int Code, int Glyph)> map, int language)
     {
         var groups = new List<(int First, int Last, int Glyph)>();
@@ -941,7 +946,8 @@ public static partial class TrueTypeSubsetter
         return body;
     }
 
-    /// <summary>Format 6 (trimmed table, cmap 9.4.5) from the first to the last code; null if it would exceed 64 KB or nothing is mapped.</summary>
+    /// <summary>Format 6 (trimmed table, OpenType cmap 9.4.5) from the first to the last code; null if it would exceed 64 KB or nothing is
+    /// mapped.</summary>
     private static byte[]? Format6Of(List<(int Code, int Glyph)> map, int language)
     {
         if (map.Count == 0) return null;
@@ -1024,7 +1030,7 @@ public static partial class TrueTypeSubsetter
     /// <summary>
     /// End of every glyph in glyf. loca need not be ascending (test file issue11131): if the next offset is smaller than the start
     /// (or invalid), the glyph extends to the next larger start, otherwise to the end of glyf; the reader reads it the same way (as
-    /// common font engines do). Otherwise such glyphs become empty when subsetting, and most letters are missing after lossless compression.
+    /// common font engines do). Otherwise such glyphs become empty when subsetting, and most letters are missing after lossless compression (S-A A32).
     /// </summary>
     private static int[] GlyphEnds(int[] offsets, int count, int glyfLength)
     {
@@ -1052,7 +1058,7 @@ public static partial class TrueTypeSubsetter
         if (start + 10 > font.Length) yield break;
         if (BinaryPrimitives.ReadInt16BigEndian(font.AsSpan(start)) >= 0) yield break;   // simple glyph
         var p = start + 10;
-        for (var guard = 0; guard < 256 && p + 4 <= font.Length; guard++)
+        for (var guard = 0; guard < MaxGlyphComponents && p + 4 <= font.Length; guard++)
         {
             int flags = BinaryPrimitives.ReadUInt16BigEndian(font.AsSpan(p));
             yield return BinaryPrimitives.ReadUInt16BigEndian(font.AsSpan(p + 2));

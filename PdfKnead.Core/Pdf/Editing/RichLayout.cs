@@ -398,7 +398,7 @@ public sealed class RichLayout
             var run = sub.Substring(runStart, runLength);
             var at = offset + from + runStart;
             // L4 before shaping: a character at an odd level as its mirror image where the font has it (BidiMirroring.txt); the glyph still
-            // stands for the character stored — as two of the three reference readers read a mirrored bracket back (No. 1173)
+            // stands for the character stored — as two of the three reference readers read a mirrored bracket back (No. 1173; S-A A204)
             // (not where symmetric swapping is inhibited by U+206A, No. 1215); the text drawn may carry national digit shapes (No. 1221)
             var unswapped = bidi?.SwappingInhibitedBefore(at) ?? false;
             var drawn = ReferenceEquals(shown, sub) ? run : shown.Substring(runStart, runLength);
@@ -601,7 +601,7 @@ public sealed class RichLayout
 
     /// <summary>
     /// Whether a glyph hangs at the end of a line: U+0020 and OGHAM SPACE MARK (shown only within a line, UAX #14 5.7) do not count towards
-    /// the width that must fit — a word that fits up to the edge stays in its line though the space after it does not.
+    /// the width that must fit — a word that fits up to the edge stays in its line though the space after it does not (S-A A250).
     /// </summary>
     internal static bool Hangs(string text) => text is " " or "\u1680";
 
@@ -679,7 +679,7 @@ public sealed class RichLayout
     /// ZWNBSP (Unicode 16.4.2, 16.7.1, 23.2.1; before the break fell at the glyph that no longer fit; docs/FEHLERGEDAECHTNIS.md, No. 1185);
     /// only where the analysis of UAX #14 allows an emergency break (grapheme clusters, orthographic syllables of LB28a, the tailorings of
     /// <see cref="LineBreaking"/>). If the line holds no such place, the first one after it ends the line, which then runs over the edge — a
-    /// cluster or syllable is never cut (before it was broken where the width ended; No. 1196).
+    /// cluster or syllable is never cut (before it was broken where the width ended; No. 1196; S-A A248).
     /// </summary>
     private static int ClusterBoundary(List<LaidGlyph> glyphs, int start, int end, LineBreaking.Breaks breaks)
     {
@@ -731,7 +731,7 @@ public sealed class RichLayout
     /// <see cref="ElementAppearance.Layout"/>): where the analysis of UAX #14 allows it (boundaries of grapheme clusters, not inside an
     /// orthographic syllable …), not before a mark, a joiner, WJ, ZWNBSP or CGJ, not after a joiner, WJ, ZWNBSP, virama or invisible stacker —
     /// as <see cref="BreakAllowedBefore"/> in formatted text (before the plain text broke at the glyph that no longer fitted;
-    /// docs/FEHLERGEDAECHTNIS.md, No. 1196).
+    /// docs/FEHLERGEDAECHTNIS.md, No. 1196; S-A A248).
     /// </summary>
     internal static bool EmergencyAt(string text, int position, LineBreaking.Breaks breaks)
     {
@@ -902,7 +902,7 @@ public sealed class RichLayout
     /// The optical bounds of the lines of a block (docs/FEHLERGEDAECHTNIS.md, No. 1220): the glyph at the left end of a line takes the lfbd of its
     /// font when the block is left aligned or justified, the glyph at the right end the rtbd when it is right aligned or justified (OpenType 66.2
     /// sentence 7, 67.16 sentence 7; opbd where the font has only that, 66.20 sentence 10; <see cref="TextShaper.OpticalBound"/>). A centred
-    /// block takes none. Glyphs of a font from the file and a tab take none. The values found are kept per font, glyph, end and script.
+    /// block takes none (S-A A277). Glyphs of a font from the file and a tab take none. The values found are kept per font, glyph, end and script.
     /// </summary>
     internal sealed class OpticalBounds(BlockAlignment alignment, string? language)
     {

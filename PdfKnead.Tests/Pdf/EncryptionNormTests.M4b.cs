@@ -573,7 +573,7 @@ public sealed partial class EncryptionNormTests
     }
 
     /// <summary>
-    /// 7.6.6, Table 25 (/CFM: only the listed values; default None) with the tolerance of sonderregeln.md A16: a crypt filter present in /CF
+    /// 7.6.6, Table 25 (/CFM: only the listed values; default None) with the tolerance of sonderregeln.md, S-A A16: a crypt filter present in /CF
     /// without /CFM is taken as the method V names (V 5: AES-256), the data decrypt, and the file says that the method was assumed.
     /// </summary>
     [Fact]

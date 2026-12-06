@@ -350,7 +350,7 @@ public sealed class TextBlockTests
     /// </summary>
     [Theory]
     [InlineData("250 0 d0 0 0 100 100 re f", "space", false)]
-    [InlineData("21 0 0 0 1 1 d1 q 1 0 0 -1 0 1 cm BI /W 1 /H 1 /BPC 1 /IM true ID   EI Q", "space", false)]
+    [InlineData("21 0 0 0 1 1 d1 q 1 0 0 -1 0 1 cm BI /W 1 /H 1 /BPC 1 /IM true ID \0 EI Q", "space", false)]
     [InlineData("250 0 d0", "A", true)]
     public void Type3_ThatPaints_Editable_LetterThatPaintsNothing_StillLocks(string procedure, string glyph, bool locked)
     {

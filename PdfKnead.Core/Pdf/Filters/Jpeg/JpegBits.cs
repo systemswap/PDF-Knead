@@ -113,7 +113,7 @@ internal sealed class JpegBits(byte[] data, int position, int end)
     /// <summary>One bit.</summary>
     public int Bit() => Read(1);
 
-    /// <summary>Reads <paramref name="s"/> bits and extends them to a signed value (T.81, F.2.2.1, EXTEND).</summary>
+    /// <summary>Reads <paramref name="s"/> bits and extends them to a signed value (ITU-T T.81, F.2.2.1, EXTEND).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int Receive(int s)
     {
@@ -146,9 +146,9 @@ internal sealed class JpegBits(byte[] data, int position, int end)
     }
 
     /// <summary>
-    /// At the end of a restart interval (T.81, B.2.1, F.1.2.3): the bits up to the byte boundary are dropped and the restart marker
+    /// At the end of a restart interval (ITU-T T.81, B.2.1, F.1.2.3): the bits up to the byte boundary are dropped and the restart marker
     /// <paramref name="number"/> (0–7) is consumed. Bytes before it are passed over; a restart marker with another number is taken
-    /// as well (both noted in <see cref="Skipped"/>).
+    /// as well (both noted in <see cref="Skipped"/>; S-A A100).
     /// </summary>
     /// <returns>False if another marker comes first (the scan ends there).</returns>
     public bool Restart(int number)
@@ -245,6 +245,7 @@ internal sealed class JpegHuffmanTable
             MinCode[length] = code;
             for (var i = 0; i < counts[length]; i++)
             {
+                // S-A A98: a code of only ones, reserved as a prefix for the encoder, is taken as it stands — it is unambiguous
                 // a code must fit in its length (C.2: the counts of a damaged table can promise more than there is room for)
                 if (code >= 1 << length) throw new JpegException("Huffman-Tabelle ungültig");
                 if (length <= FastBits)
@@ -305,12 +306,12 @@ internal sealed class JpegHuffmanTable
         Of(AcChrominanceCounts, AcChrominanceSymbols),
     ];
 
-    /// <summary>The counts and symbols of a typical table of T.81, K.3 (for the local comparison with the norm text, JpegDecoderTests).</summary>
+    /// <summary>The counts and symbols of a typical table of ITU-T T.81, K.3 (for the local comparison with the norm text, JpegDecoderTests).</summary>
     internal static (byte[] Counts, byte[] Symbols)[] TypicalSpecifications =>
         [(DcLuminanceCounts, DcSymbols), (DcChrominanceCounts, DcSymbols), (AcLuminanceCounts, AcLuminanceSymbols), (AcChrominanceCounts, AcChrominanceSymbols)];
 
     /// <summary>
-    /// The table for a scan that names a Huffman table no DHT segment defined: for DC and AC table 0 the typical luminance table of T.81,
+    /// The table for a scan that names a Huffman table no DHT segment defined: for DC and AC table 0 the typical luminance table of ITU-T T.81,
     /// K.3, for table 1 the chrominance table; null for tables 2 and 3. Motion-JPEG frames leave these tables out by convention (they hold
     /// only the image data), and libjpeg-turbo — the codec of the display before Stufe A — fills them in the same way (S-A A102).
     /// </summary>

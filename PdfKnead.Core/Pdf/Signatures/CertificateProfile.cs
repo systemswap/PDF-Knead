@@ -3,7 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace PdfKnead.Core.Pdf.Signatures;
 
-/// <summary>What a certificate is for, as far as its own statements tell (EN 319 412-5, 4.2.3; ETSI TS 119 172-1, A.3.2.1).</summary>
+/// <summary>What a certificate is for, as far as its own statements tell (ETSI EN 319 412-5, 4.2.3; ETSI TS 119 172-1, A.3.2.1).</summary>
 public enum SignatureKind
 {
     /// <summary>A signature of a natural person: a declaration of will.</summary>
@@ -37,9 +37,9 @@ public enum QscdState
 
 /// <summary>
 /// The profile of a certificate as far as it matters for the kind and level of a signature, read from the certificate alone, offline: the
-/// qualified certificate statements with their content (EN 319 412-5, 4.2: QcCompliance, QcSSCD, QcType, QcCClegislation, QcQSCDlegislation,
-/// QcPDS), the semantics identifier (EN 319 412-1, 5.1), the certificate policies (EN 319 411-1 and 319 411-2), the subject's attributes
-/// (EN 319 412-2, 4.2.4; 319 412-3, 4.2.1) and the key usage (EN 319 412-2, 4.3.2).
+/// qualified certificate statements with their content (ETSI EN 319 412-5, 4.2: QcCompliance, QcSSCD, QcType, QcCClegislation, QcQSCDlegislation,
+/// QcPDS), the semantics identifier (ETSI EN 319 412-1, 5.1), the certificate policies (ETSI EN 319 411-1 and 319 411-2), the subject's attributes
+/// (ETSI EN 319 412-2, 4.2.4; 319 412-3, 4.2.1) and the key usage (ETSI EN 319 412-2, 4.3.2).
 /// </summary>
 /// <param name="QcCompliance">Declares itself a qualified certificate (QcCompliance).</param>
 /// <param name="QcLegislation">Countries under whose law it is qualified (QcCClegislation); empty: EU.</param>
@@ -53,22 +53,22 @@ public enum QscdState
 /// <param name="Pseudonym">The subject carries a pseudonym (2.5.4.65).</param>
 /// <param name="ContentCommitment">The key usage allows content commitment (nonRepudiation), or the certificate has no key usage.</param>
 /// <param name="Policies">The certificate policy identifiers.</param>
-/// <param name="ShortTerm">A short-term certificate (EN 319 412-1, 5.2).</param>
+/// <param name="ShortTerm">A short-term certificate (ETSI EN 319 412-1, 5.2).</param>
 public sealed record CertificateProfile(bool QcCompliance, IReadOnlyList<string> QcLegislation, bool QcSscd, IReadOnlyList<string> QscdLegislation,
     SignatureKind? QcType, bool LegalPerson, bool NaturalPerson, bool OrganizationIdentifier, bool PersonName, bool Pseudonym, bool ContentCommitment,
     IReadOnlyList<string> Policies, bool ShortTerm)
 {
     /// <summary>
-    /// QcType is there but names no single known type (several values or unknown ones, EN 319 412-5, 4.2.3): the kind stays open — never
+    /// QcType is there but names no single known type (several values or unknown ones, ETSI EN 319 412-5, 4.2.3): the kind stays open — never
     /// qualified (docs/FEHLERGEDAECHTNIS.md, No. 483).
     /// </summary>
     public bool QcTypeUnclear { get; init; }
 
-    /// <summary>Qualified under EU law as the certificate declares it: QcCompliance without QcCClegislation (EN 319 412-5, 4.2.1, Tab. 1).</summary>
+    /// <summary>Qualified under EU law as the certificate declares it: QcCompliance without QcCClegislation (ETSI EN 319 412-5, 4.2.1, Tab. 1).</summary>
     public bool EuQualified => QcCompliance && QcLegislation.Count == 0;
 
     /// <summary>
-    /// The kind from the certificate: QcType decides; without it a qualified certificate is one for signatures (EN 319 412-5, Tab. 1);
+    /// The kind from the certificate: QcType decides; without it a qualified certificate is one for signatures (ETSI EN 319 412-5, Tab. 1);
     /// otherwise a legal person (semantics identifier, or an organisation identifier without a person's name or pseudonym) points to a seal.
     /// </summary>
     public SignatureKind Kind => QcType ?? (QcCompliance ? SignatureKind.Signature
@@ -156,7 +156,7 @@ public static class CertificateProfiles
         return profile;
     }
 
-    /// <summary>QcType: exactly one value (EN 319 412-5, 4.2.3); none, several or unknown ones declare nothing.</summary>
+    /// <summary>QcType: exactly one value (ETSI EN 319 412-5, 4.2.3); none, several or unknown ones declare nothing.</summary>
     private static SignatureKind? Type(AsnReader statement)
     {
         var values = statement.ReadSequence();

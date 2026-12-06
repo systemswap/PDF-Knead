@@ -17,7 +17,7 @@ namespace PdfKnead.Core.Fonts;
 /// </remarks>
 internal sealed class EmbeddedBitmaps
 {
-    /// <summary>Nesting depth of composite bitmaps (13.2.8, 13.2.9); the specification sets none.</summary>
+    /// <summary>Nesting depth of composite bitmaps (OpenType 13.2.8, 13.2.9); the specification sets none.</summary>
     internal const int MaxCompositeDepth = 4;
 
     /// <summary>Components decoded for one glyph at most, over all depths (a composite calling itself or fanning out stays bounded).</summary>
@@ -45,7 +45,7 @@ internal sealed class EmbeddedBitmaps
 
     /// <summary>
     /// The bitmaps of a font without outlines: EBLC (major version 2) with at least one strike of bit depth 1, 2, 4 or 8 and an EBDT; null for a
-    /// font with glyf and loca, 'CFF ' or CFF2, or without usable tables.
+    /// font with glyf and loca, 'CFF ' or CFF2, or without usable tables (S-A A200).
     /// </summary>
     internal static EmbeddedBitmaps? TryCreate(OpenTypeFont font)
     {
@@ -62,7 +62,7 @@ internal sealed class EmbeddedBitmaps
         font.HasTable("glyf") && font.HasTable("loca") || font.HasTable("CFF ") || font.HasTable("CFF2") || font.Cff is not null || font.Cff2 is not null;
 
     /// <summary>
-    /// The strike to draw a glyph from at an em of <paramref name="em"/> pixels (points at 72 dpi, as ppem counts them, 14.1): of the strikes
+    /// The strike to draw a glyph from at an em of <paramref name="em"/> pixels (points at 72 dpi, as ppem counts them, OpenType 14.1): of the strikes
     /// that hold an image of the glyph the one whose ppemY lies nearest (of two equally near the larger); -1 if none holds one.
     /// </summary>
     internal int StrikeFor(int glyph, double em)
@@ -108,15 +108,15 @@ internal sealed class EmbeddedBitmaps
         int height, width, bearingX, bearingY, bits;
         switch (at.ImageFormat)
         {
-            // small metrics (13.1): horizontal ones unless the strike's flags name them vertical only — then no place in horizontal text, as
-            // in the colour bitmaps (14.1; No. 1160)
+            // small metrics (OpenType 13.1): horizontal ones unless the strike's flags name them vertical only — then no place in horizontal text, as
+            // in the colour bitmaps (OpenType 14.1; No. 1160)
             case 1 or 2 or 8 when at.Length >= 5 && (strike.Flags & 3) != 2:
                 (height, width, bearingX, bearingY, bits) = (d[p], d[p + 1], (sbyte)d[p + 2], (sbyte)d[p + 3], p + 5);
                 break;
             case 6 or 7 or 9 when at.Length >= 8:
                 (height, width, bearingX, bearingY, bits) = (d[p], d[p + 1], (sbyte)d[p + 2], (sbyte)d[p + 3], p + 8);
                 break;
-            case 5 when at.Metrics >= 0:   // the big metrics of index subtable 2 or 5 for all its glyphs (13.2.5)
+            case 5 when at.Metrics >= 0:   // the big metrics of index subtable 2 or 5 for all its glyphs (OpenType 13.2.5)
                 (height, width, bearingX, bearingY, bits) = (d[at.Metrics], d[at.Metrics + 1], (sbyte)d[at.Metrics + 2], (sbyte)d[at.Metrics + 3], p);
                 break;
             default:
@@ -127,8 +127,8 @@ internal sealed class EmbeddedBitmaps
         var levels = new byte[width * height];
         if (at.ImageFormat is 8 or 9)
         {
-            // composite (13.2.8, 13.2.9): format 8 has a pad byte after its small metrics; each component (glyphID, xOffset, yOffset) is placed
-            // with its top left corner at the offsets within this bitmap, from the same strike
+            // composite (OpenType 13.2.8, 13.2.9): format 8 has a pad byte after its small metrics; each component (glyphID, xOffset, yOffset)
+            // is placed with its top left corner at the offsets within this bitmap, from the same strike
             var count = at.ImageFormat == 8 ? bits + 1 : bits;
             if (count + 2 > end || depth >= MaxCompositeDepth) return null;
             var components = (d[count] << 8) | d[count + 1];

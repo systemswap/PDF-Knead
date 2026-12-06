@@ -13,6 +13,9 @@ public static partial class PdfWriter
 {
     private sealed partial class Session
     {
+        /// <summary>The deepest nesting of tiling pattern cells and soft masks whose images are measured; images deeper are not measured.</summary>
+        private const int MaxPatternMaskNesting = 8;
+
         private static readonly PdfName ImageName = PdfName.Get("Image"), Width = PdfName.Get("Width"), Height = PdfName.Get("Height"),
             Bpc = PdfName.Get("BitsPerComponent"), ColorSpaceKey = PdfName.Get("ColorSpace"), ImageMask = PdfName.Get("ImageMask"),
             DecodeKey = PdfName.Get("Decode"), MaskKey = PdfName.Get("Mask"), DeviceGray = PdfName.Get("DeviceGray"),
@@ -87,7 +90,7 @@ public static partial class PdfWriter
                 result[key] = result.TryGetValue(key, out var known) ? Math.Min(known, ppi) : ppi;
             }
             // Pattern cells and masks are separate lists in their own space (relative to the enclosing list)
-            if (depth >= 8) return;
+            if (depth >= MaxPatternMaskNesting) return;
             foreach (var fill in list.Shadings)
                 if (fill is Graphics.TilingFill tiling && --budget >= 0)
                     MeasureImages(tiling.Cell, tiling.ToPage * toPage, doc, result, masks, depth + 1, ref budget);

@@ -41,7 +41,7 @@ public static partial class AccessibilityCheck
     /// <returns>What was found, each rule once.</returns>
     public static AccessibilityReport Check(PdfDocument doc, AccessibilityProfile? profile = null, CancellationToken cancel = default)
     {
-        var twoZero = PdfWriter.CompareVersions(doc.Version, "2.0") >= 0;
+        var twoZero = doc.Version >= PdfVersion.V20;
         var chosen = profile ?? (twoZero ? AccessibilityProfile.PdfUa2 : AccessibilityProfile.PdfUa1);
         var part = chosen switch
         {

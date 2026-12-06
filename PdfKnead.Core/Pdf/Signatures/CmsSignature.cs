@@ -66,7 +66,7 @@ public static class CmsSignature
     /// <summary>Signs the content (the signed byte ranges of the file, one after the other).</summary>
     /// <param name="content">The content.</param>
     /// <param name="certificate">The certificate with its private key.</param>
-    /// <param name="chain">Further certificates to build the chain from (those of a PKCS#12 file); the chain up to, but without, the root
+    /// <param name="chain">Further certificates to build the chain from (those of a PKCS #12 file); the chain up to, but without, the root
     /// is embedded. Empty for a self-signed certificate.</param>
     /// <param name="key">The private key when the certificate does not carry it (a signature card); null otherwise.</param>
     /// <returns>The DER-encoded CMS block.</returns>
@@ -702,7 +702,7 @@ public static class CmsSignature
     /// <summary>
     /// What the signers of a block declare that the platform's check passes over, for every method (also adbe.pkcs7.sha1, whose block carries
     /// content by design): a signature algorithm where a digest algorithm belongs (RFC 5652, 5.3), and signed attributes not in DER order
-    /// (RFC 5652, 5.3: the signed attributes MUST be DER encoded; X.690, 11.6: the elements of a SET OF sorted) — the platform checks the bytes
+    /// (RFC 5652, 5.3: the signed attributes MUST be DER encoded; ITU-T X.690, 11.6: the elements of a SET OF sorted) — the platform checks the bytes
     /// as they stand, a check by the norm re-encodes them and finds another value (docs/FEHLERGEDAECHTNIS.md, No. 476). Unreadable blocks give
     /// (false, false): the check of the signature finds them.
     /// </summary>
@@ -750,7 +750,7 @@ public static class CmsSignature
     /// The revocation values a block carries itself (docs/FEHLERGEDAECHTNIS.md, No. 481): the CRLs and OCSP responses of SignedData.crls
     /// (RFC 5652, 10.2.1; OCSP as id-ri-ocsp-response, RFC 5940) and those of the signed attribute adbe-revocationInfoArchival
     /// (1.2.840.113583.1.1.8, ISO 32000-1, 12.8.3.3.2: SEQUENCE { crl [0] EXPLICIT SEQUENCE OF CRL, ocsp [1] EXPLICIT SEQUENCE OF
-    /// OCSPResponse, … }) — where signing programs such as the widespread one put them instead of the security store. Bounded; an unreadable
+    /// OCSPResponse, … }) — where signing programs such as the widespread one put them instead of the security store (S-A A59). Bounded; an unreadable
     /// part gives what was read before it.
     /// </summary>
     /// <param name="der">The block.</param>
@@ -820,7 +820,7 @@ public static class CmsSignature
     /// <summary>At most this many revocation values of each kind are read from a block (prepared files).</summary>
     private const int MaxRevocationValues = 100;
 
-    /// <summary>The order of the elements of a DER SET OF (X.690, 11.6): as octet strings, the shorter one padded with zeros at its end.</summary>
+    /// <summary>The order of the elements of a DER SET OF (ITU-T X.690, 11.6): as octet strings, the shorter one padded with zeros at its end.</summary>
     private static int DerSetOrder(byte[] a, byte[] b)
     {
         for (var i = 0; i < Math.Max(a.Length, b.Length); i++)

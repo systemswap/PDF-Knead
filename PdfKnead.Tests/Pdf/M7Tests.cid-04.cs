@@ -91,7 +91,7 @@ public sealed partial class M7NormTests
     }
 
     /// <summary>
-    /// CID B.3 sentence 8 (reader, special rule A199): what stands in a procedure { … } would not be executed when the CMap is read — but two of
+    /// CID B.3 sentence 8 (reader, S-A A199): what stands in a procedure { … } would not be executed when the CMap is read — but two of
     /// three reference readers take the mappings inside it (probe K23b, 26.11.2026), and so does PDF-Knead: CMap.Parse treats braces as
     /// delimiters only, so „{ 1 begincidchar &lt;41&gt; 9 endcidchar } pop“ beside a codespace 00–FF maps 41 to CID 9 (the text: CID 0).
     /// </summary>

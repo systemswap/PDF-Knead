@@ -47,7 +47,7 @@ public sealed partial class EncryptionNormTests
     /// n = 16), /U computed with the key of the norm (test file issue19484_1, _2): the norm does not describe this, a widely used reader opens such
     /// files. PDF-Knead reads them with the padded key — only because a stream decodes with it and not with the key of the norm — says so, and
     /// writes the copy with the key of the norm: opened again it reads with that key, the content the same. Before, nothing of the content
-    /// could be read (docs/FEHLERGEDAECHTNIS.md, No. 894; sonderregeln.md A105).
+    /// could be read (docs/FEHLERGEDAECHTNIS.md, No. 894; sonderregeln.md, S-A A105).
     /// </summary>
     [Theory]
     [InlineData("pdfjs/issue19484_1.pdf")]

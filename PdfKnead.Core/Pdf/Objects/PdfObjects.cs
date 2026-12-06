@@ -485,7 +485,7 @@ public sealed class PdfDictionary : PdfObject
 
     /// <summary>Checks whether the dictionary has an entry for a key.</summary>
     /// <param name="key">The key.</param>
-    /// <returns>True if the entry exists (even if its value is null or a reference that cannot be resolved).</returns>
+    /// <returns>True if the entry exists (even if its value is null or a reference that cannot be resolved; S-A A67).</returns>
     public bool ContainsKey(PdfName key) => _map?.ContainsKey(key) ?? IndexOf(key) >= 0;
 
     /// <summary>Whether the dictionary has a value for a key: an entry whose value is null or a reference that leads nowhere counts as
@@ -599,7 +599,7 @@ public sealed class PdfDictionary : PdfObject
     /// <returns>The value of an integer or real, otherwise null.</returns>
     public double? GetNumber(PdfName key) => Get(key).AsNumber();
 
-    /// <summary>Returns a value as an integer; a finite real is rounded.</summary>
+    /// <summary>Returns a value as an integer; a finite real is rounded (S-A A69).</summary>
     /// <param name="key">The key.</param>
     /// <returns>The integer, or null if the value is not a number or not finite.</returns>
     public long? GetInteger(PdfName key) => Get(key) switch

@@ -63,7 +63,7 @@ internal sealed class Jbig2Bitmap
     }
 
     /// <summary>
-    /// Composes <paramref name="source"/> at (x, y) with the combination operator (7.4.1.5: OR, AND, XOR,
+    /// Composes <paramref name="source"/> at (x, y) with the combination operator (ITU-T T.88, 7.4.1.5: OR, AND, XOR,
     /// XNOR, REPLACE); parts outside are clipped. Works byte by byte: eight source bits at once
     /// per destination byte.
     /// </summary>

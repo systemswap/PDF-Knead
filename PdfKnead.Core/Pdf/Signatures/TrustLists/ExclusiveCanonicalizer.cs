@@ -46,7 +46,7 @@ public static class ExclusiveCanonicalizer
                         seenRoot = true;
                         break;
                     case XmlProcessingInstruction instruction:
-                        // section 2.3: a line break between the document's top-level nodes
+                        // W3C C14N 1.0, section 2.3: a line break between the document's top-level nodes
                         if (seenRoot) output.Append('\n');
                         Instruction(instruction, output);
                         if (!seenRoot) output.Append('\n');

@@ -20,7 +20,7 @@ internal sealed class IccProfile
     /// <summary>Larger profiles are not read (real print profiles have a few MB).</summary>
     private const int MaxSize = 32 << 20;
 
-    /// <summary>No table evaluated here has more inputs (2^n corners per value).</summary>
+    /// <summary>No table evaluated here has more inputs (2^n corners per value; S-B B58).</summary>
     private const int MaxInputs = 8;
 
     /// <summary>Points of a tone curve kept (curveType tables are resampled onto it; lut16 curves allow at most 4 096 as well).</summary>
@@ -192,7 +192,7 @@ internal sealed class IccProfile
     {
         if (data.Length < 132 || data.Length > MaxSize) throw new IccFormatException();
         ReadOnlySpan<byte> d = data;
-        // use the declared size only if it fits; some producers write 0
+        // use the declared size only if it fits; some producers write 0 (S-A A25)
         var size = (int)Math.Min(data.Length, U32(d, 0) is var s and > 0 ? s : (uint)data.Length);
         if (size < 132) size = data.Length;
         d = d[..size];
@@ -209,7 +209,7 @@ internal sealed class IccProfile
 
         var tags = new Dictionary<uint, (int Offset, int Size)>();
         var count = U32(d, 128);
-        if (count > 1000) throw new IccFormatException();
+        if (count > PdfLimits.MaxIccTags) throw new IccFormatException();
         for (var i = 0; i < count; i++)
         {
             var at = 132 + 12 * i;
@@ -220,6 +220,8 @@ internal sealed class IccProfile
             tags.TryAdd(U32(d, at), ((int)offset, (int)length));
         }
 
+        // S-B B57: the tag of the image state (ciis) is not read — the PCS values of a scene-referred profile are shown without colour rendering,
+        // like picture-referred ones
         // tables: relative colorimetric, otherwise perceptual by default; all three kept for the intents
         IStage[]?[] byIntent = [null, null, null];
         uint[] tableTags = [0x41324230, 0x41324231, 0x41324232];   // A2B0, A2B1, A2B2
@@ -273,6 +275,7 @@ internal sealed class IccProfile
             if (Shaper(d, tags, channels, pcs, out var matrix, out var curves) is not { } stages) throw new IccFormatException();
             profile = new IccProfile(data, space, channels, stages, matrixShaper: matrix is not null) { Matrix = matrix, Curves = curves };
         }
+        // S-A A185: no major version is refused — one above 4 is read like version 4
         profile._version = d[8];
         profile._deviceClass = U32(d, 12);
         // rXYZ, gXYZ, bXYZ, rTRC, gTRC, bTRC; kTRC
@@ -486,6 +489,7 @@ internal sealed class IccProfile
                 cs[c] = c > 0 && tags[trcs[c - 1]] == tc ? cs[c - 1] : c > 1 && tags[trcs[0]] == tc ? cs[0] : Curve(d.Slice(tc.Offset, tc.Size), out _);
             }
             (matrix, curves) = (m, cs);
+            // S-A A190: with a PCS of Lab, which the norm excludes for matrix profiles, the matrix still gives XYZ
             return [new CurveStage(cs), new MatrixStage(m, null)];
         }
         if (channels == 1 && tags.TryGetValue(0x6B545243, out var k))   // kTRC
@@ -517,6 +521,7 @@ internal sealed class IccProfile
     private static IccCurve Curve(ReadOnlySpan<byte> d, out int length)
     {
         if (d.Length < 12) throw new IccFormatException();
+        // S-A A189: reserved bytes and padding of a tag are not looked at, here as in lut8, lut16 and lutAToB — set ones read alike
         var type = U32(d, 0);
         if (type == 0x63757276)   // curv
         {
@@ -566,6 +571,7 @@ internal sealed class IccProfile
         at += size;
         var outCurves = new IccCurve[outputs];
         for (var i = 0; i < outputs; i++, at += 256) outCurves[i] = IccCurve.Table(Bytes8(d, at, 256));
+        // S-A A187: a lut8 with PCS XYZ, which the norm allows only with Lab, gives its bytes on the scale of the 16-bit XYZ encoding
         return [.. InputMatrix(d, space), new CurveStage(inCurves), new ClutStage(inputs, outputs, Enumerable.Repeat(grid, inputs).ToArray(), table),
             new CurveStage(outCurves), new PcsStage(pcs == LabSpace ? PcsEncoding.Lab8 : PcsEncoding.Xyz16)];
     }
@@ -601,7 +607,7 @@ internal sealed class IccProfile
         return m.SequenceEqual([1f, 0, 0, 0, 1, 0, 0, 0, 1]) ? [] : [new MatrixStage(m, null)];
     }
 
-    // lutAtoB (ICC.1:2010, lutAToBType): A curves → table → M curves → matrix → B curves; each element may be absent
+    // lutAtoB (ICC.1:2010, lutAToBType): A curves → table → M curves → matrix → B curves; each element may be absent (S-A A186)
     private static IStage[] LutAToB(ReadOnlySpan<byte> d, int channels, uint pcs)
     {
         int inputs = d[8], outputs = d[9];

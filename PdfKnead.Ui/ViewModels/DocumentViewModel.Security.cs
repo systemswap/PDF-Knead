@@ -45,7 +45,7 @@ public sealed partial class DocumentViewModel
                     ? Tr.T("Mit RC4 verschlüsselte Dateien lassen sich nicht signieren. Bitte zuerst mit neuem Schutz (AES) speichern.") : null;
             if (Document.Security is null) return null;
             if (Core.Pdf.Writing.IncrementalUpdate.EncryptionRefusal(Document) is { } refusal) return refusal;
-            // signing fills a signature field: bit 6, from revision 3 also bit 9 (Table 22; No. 1111)
+            // signing fills a signature field: bit 6, from revision 3 also bit 9 (ISO 32000-2, Table 22; No. 1111)
             return !HasAllRights && !CanFillForms ? Tr.T("Die Rechte dieser Datei erlauben kein Unterschreiben.") : null;
         }
     }
@@ -54,8 +54,7 @@ public sealed partial class DocumentViewModel
     /// Whether all permissions apply: without encryption, when opened with the owner password, or after „Einschränkungen entfernen“
     /// (which takes effect immediately in the open file, and in the file itself from the next save).
     /// </summary>
-    public bool HasAllRights =>
-        Document.Security is not { } s || s.IsOwner || (s.Permissions & PdfPermissions.All) == PdfPermissions.All || RestrictionsLifted;
+    public bool HasAllRights => Allowed.All;
 
     /// <summary>Whether „Einschränkungen entfernen“ has been done (until the next save; after that it is in the file).</summary>
     public bool RestrictionsLifted { get; private set; }
@@ -65,12 +64,10 @@ public sealed partial class DocumentViewModel
     /// recipients there is no /P: the permissions of the recipient list that opened it count (ISO 32000-2, 7.6.5.2; before, everything was shown
     /// as allowed — docs/FEHLERGEDAECHTNIS.md, No. 1119).
     /// </summary>
-    public PdfPermissions FilePermissions =>
-        Document.Security is { IsPublicKey: true } recipient ? recipient.Permissions & PdfPermissions.All
-        : Document.EncryptDictionary?.GetInteger(Core.Pdf.Objects.PdfName.Get("P")) is { } p ? (PdfPermissions)(int)p & PdfPermissions.All : PdfPermissions.All;
+    public PdfPermissions FilePermissions => DocumentRights.FileBits(Document);
 
     /// <summary>
-    /// Encrypted for recipients and opened without full access (Table 24, bit 2): the restrictions belong to the recipient's certificate —
+    /// Encrypted for recipients and opened without full access (ISO 32000-2, Table 24, bit 2): the restrictions belong to the recipient's certificate —
     /// they can neither be lifted nor the protection changed here (before, „Einschränkungen entfernen“ saved the file without any protection;
     /// docs/FEHLERGEDAECHTNIS.md, No. 1119).
     /// </summary>
@@ -171,7 +168,7 @@ public sealed partial class DocumentViewModel
     /// <summary>Builds the options for saving (version, flattening, protection).</summary>
     /// <param name="version">PDF version to write.</param>
     /// <returns>The save options.</returns>
-    public PdfSaveOptions SaveOptions(string version) => new()
+    public PdfSaveOptions SaveOptions(Core.Pdf.PdfVersion version) => new()
     {
         Version = version,
         Flatten = FlattenOnSave,

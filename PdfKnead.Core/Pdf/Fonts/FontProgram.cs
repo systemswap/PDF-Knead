@@ -41,7 +41,7 @@ internal sealed class FontProgram
 
     /// <summary>
     /// The monochrome or grey bitmaps (EBLC/EBDT) of an embedded sfnt program without outlines — neither glyf with loca nor 'CFF ' or CFF2 —
-    /// drawn in their place; null otherwise (a font with outlines draws them, also where its glyphs are empty; docs/FEHLERGEDAECHTNIS.md, No. 1169).
+    /// drawn in their place; null otherwise (a font with outlines draws them, also where its glyphs are empty; docs/FEHLERGEDAECHTNIS.md, No. 1169; S-A A200).
     /// </summary>
     public EmbeddedBitmaps? Bitmaps
     {
@@ -101,7 +101,7 @@ internal sealed class FontProgram
         if (data.Length < 4) return null;
         try
         {
-            // broken header: treat as not embedded (substitute by name), as common PDF readers do
+            // broken header: treat as not embedded (substitute by name), as common PDF readers do (S-A A37)
             if (OpenTypeFont.LooksLikeSfnt(data)) return OpenTypeFont.Parse(data) is { Broken: false } ot ? new FontProgram(ot, null, null, embedded) : null;
             // CFF: major version 1 with any minor version (Adobe TN 5176, 6: a higher minor version stays readable — before only 1.0, and a
             // CFF 1.1 counted as not embedded, No. 1148), header size 4 (or at least plausibly small)
@@ -146,10 +146,11 @@ internal static class StandardFonts
             return ("FoxitSymbol.cff", true, false);
 
         // the name of a standard family (Courier, Courier New, Times, Times New Roman, Arial, Helvetica — with a style, „MT“/„PS“ or a style after
-        // a comma) decides before the flags FixedPitch and Serif (9.8.2): measured with non-embedded fonts whose flags contradict the name, all
-        // three reference readers draw the family of the name (probes B1b, B3b, D1–D11; real file issue11915: „Arial-ItalicMT,Italic“ with
-        // /Flags 97 was drawn with the monospaced substitute; docs/FEHLERGEDAECHTNIS.md, No. 1203). Other names keep the flags first, as two of
-        // three readers do for names they do not know (D12, D13; real file issue20489: „ArialUnicodeMS“ with the Serif flag drawn with serifs)
+        // a comma) decides before the flags FixedPitch and Serif (ISO 32000-2, 9.8.2; S-A A256): measured with non-embedded fonts whose flags
+        // contradict the name, all three reference readers draw the family of the name (probes B1b, B3b, D1–D11; real file issue11915:
+        // „Arial-ItalicMT,Italic“ with /Flags 97 was drawn with the monospaced substitute; docs/FEHLERGEDAECHTNIS.md, No. 1203). Other names
+        // keep the flags first, as two of three readers do for names they do not know (D12, D13; real file issue20489: „ArialUnicodeMS“ with
+        // the Serif flag drawn with serifs)
         var familyOfTheName = SystemFonts.FamilyKey(name) switch
         {
             "courier" or "couriernew" => "Mono",
@@ -164,7 +165,7 @@ internal static class StandardFonts
 
         // ForceBold (bit 19) asks for the bold substitute only for a name that is not the name of a standard family (the same test as above):
         // their name decides, as all three reference readers draw Helvetica, Arial, Times, Times New Roman, Courier and Courier New regular with
-        // the bit set, and two of three take a bold substitute for any other name (ISO 32000-2, 9.8.2; docs/FEHLERGEDAECHTNIS.md, No. 1216)
+        // the bit set, and two of three take a bold substitute for any other name (ISO 32000-2, 9.8.2; docs/FEHLERGEDAECHTNIS.md, No. 1216; S-A A266)
         var weight = descriptor?.GetNumber(PdfName.Get("FontWeight")) ?? 0;
         var bold = lower.Contains("bold") || lower.Contains("black") || lower.Contains("heavy") || lower.Contains("semibold") || lower.Contains("demi")
                    || weight >= 600 || (flags & (1 << 18)) != 0 && familyOfTheName is null;

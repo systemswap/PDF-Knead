@@ -14,9 +14,9 @@ public static partial class PdfWriter
     private sealed partial class Session
     {
         /// <summary>
-        /// An annotation (6.3): printed and not hidden (hidden ones never reach a page, see <see cref="PdfAPage"/>), and as its only appearance
-        /// (/AP /N) what the display draws for it: its normal appearance — of a button the set of its states, of anything else the state it
-        /// shows —; where it has none, what the display draws from its properties (a shape, a markup, a note's icon, the text of free text; the
+        /// An annotation (ISO 19005-2, 6.3): printed and not hidden (hidden ones never reach a page, see <see cref="PdfAPage"/>; S-B B23), and as its only
+        /// appearance (/AP /N) what the display draws for it: its normal appearance — of a button the set of its states, of anything else the state
+        /// it shows —; where it has none, what the display draws from its properties (a shape, a markup, a note's icon, the text of free text; the
         /// value of a field comes with its settled form, see <see cref="SettleAppearances"/>); where the display draws nothing, an empty
         /// appearance. Colours (/C, /IC) go only where the part asks for an RGB output intent (PDF/A-1).
         /// </summary>
@@ -31,19 +31,19 @@ public static partial class PdfWriter
             {
                 if (annot.ContainsKey(PdfName.Get("CA"))) writable().Remove(PdfName.Get("CA"));
                 EmptyAppearance(annot, writable, blankArea, button);
-                if (annot.GetInteger(F) is not { } blankFlags || ((blankFlags | 4) & ~(1 | 2 | 32 | 256)) != blankFlags)
-                    writable().Set(F, PdfInteger.Of(((annot.GetInteger(F) ?? 0) | 4) & ~(1 | 2 | 32 | 256)));
+                if (AnnotationFlagSet.Given(annot) is not { } blankFlags || PdfAParts.Printable(blankFlags) != blankFlags)
+                    writable().Set(F, PdfAParts.Printable(AnnotationFlagSet.Of(annot)).ToPdf());
                 NoColours(annot, writable);
                 return;
             }
-            var flags = annot.GetInteger(F) is { } given ? (int)given : (int?)null;
+            var flags = AnnotationFlagSet.Given(annot);
             // PDF/A-1 (6.5.3): no /CA below 1 — the display, like widely used readers, draws an appearance of its own without it; one drawn
             // from the properties below has the opacity inside (read from this dictionary as it was), which the flattening takes care of
             if (state.Part.Part() == 1 && annot.GetNumber(PdfName.Get("CA")) is { } annotOpacity && annotOpacity != 1)
                 writable().Remove(PdfName.Get("CA"));
             // (PDF/A-1, 6.5.3, asks pop-ups for their flags as well)
-            if (flags is { } f0 ? ((f0 | 4) & ~(1 | 2 | 32 | 256)) != f0 : subtype != "Popup" || state.Part.Part() == 1)
-                writable().Set(F, PdfInteger.Of(((flags ?? 0) | 4) & ~(1 | 2 | 32 | 256)));
+            if (flags is { } f0 ? PdfAParts.Printable(f0) != f0 : subtype != "Popup" || state.Part.Part() == 1)
+                writable().Set(F, PdfAParts.Printable(flags ?? AnnotationFlags.None).ToPdf());
             var apRaw = annot.GetRaw(Ap);
             // an appearance the writer made itself (a settled field) is in the new file already
             var drawn = apRaw is OutputReference && Look(apRaw, source).Obj is null;
@@ -65,7 +65,7 @@ public static partial class PdfWriter
                     case (PdfStream, _) when NumberOf(n, apFrom) is > 0 and var appearance:
                         state.Appearances.Add(appearance);
                         drawn = true;
-                        // a button's appearance is a set of states (6.3.3): its one appearance becomes the state it shows
+                        // a button's appearance is a set of states (ISO 19005-2, 6.3.3): its one appearance becomes the state it shows
                         if (button)
                         {
                             var shown = annot.GetName(PdfName.Get("AS"))?.Value ?? (annot.Get(PdfName.Get("V")) as PdfName)?.Value ?? "On";
@@ -93,7 +93,7 @@ public static partial class PdfWriter
                             }
                         break;
                     case (PdfDictionary states, var statesFrom):
-                        // not a button: the state it shows (/AS) as its one appearance (6.3.3), as the display draws it
+                        // not a button: the state it shows (/AS) as its one appearance (ISO 19005-2, 6.3.3), as the display draws it
                         if (annot.GetName(PdfName.Get("AS")) is { } current && states.GetRaw(current) is { } chosen && Look(chosen, statesFrom).Obj is PdfStream)
                         {
                             if (NumberOf(chosen, statesFrom) is > 0 and var chosenNumber) state.Appearances.Add(chosenNumber);
@@ -242,12 +242,8 @@ public static partial class PdfWriter
         /// <summary>The field type of a widget, inherited from its parents.</summary>
         private static string? FieldType(PdfDictionary widget)
         {
-            PdfDictionary? field = widget;
-            for (var depth = 0; depth < 32 && field is not null; depth++)
-            {
+            foreach (var field in ParentChain.Of(widget))
                 if (field.GetName(FT)?.Value is { } type) return type;
-                field = field.Get(PdfName.Parent) as PdfDictionary;
-            }
             return null;
         }
 
@@ -296,10 +292,10 @@ public static partial class PdfWriter
             if (page.GetRaw(Annots) is { } annotsRaw && Look(annotsRaw, source) is (PdfArray annots, var from))
             {
                 var kept = new PdfArray();
-                for (var i = 0; i < annots.Count && i < 100_000; i++)
+                for (var i = 0; i < annots.Count && i < MaxPageAnnotationsHere; i++)
                 {
                     if (PdfAResolve(annots[i], from) is PdfDictionary a && (!PdfACheck.AllowedAnnotation(a, _pdfA!.Part) ||
-                                                                           (a.GetInteger(F) is { } flags && (flags & (2 | 32)) != 0)))
+                                                                           AnnotationFlagSet.Of(a).HiddenOnScreen()))
                         continue;
                     kept.Add(Portable(annots[i], from, source));
                 }

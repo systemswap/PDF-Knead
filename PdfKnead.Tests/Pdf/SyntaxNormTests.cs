@@ -60,7 +60,7 @@ public sealed partial class SyntaxNormTests
 
     /// <summary>
     /// 7.2.3: curly braces are delimiters only in PostScript calculator functions, elsewhere regular characters. PDF-Knead reads them as
-    /// delimiters everywhere, as widely used readers do (sonderregeln.md, A64), and writes them in names only as #7B and #7D — so every
+    /// delimiters everywhere, as widely used readers do (sonderregeln.md, S-A A64), and writes them in names only as #7B and #7D — so every
     /// reader reads the same name.
     /// </summary>
     [Fact]
@@ -271,7 +271,7 @@ public sealed partial class SyntaxNormTests
     }
 
     /// <summary>
-    /// 7.3.7: keys are unique; for a file that repeats one, the last value counts, as in widely used readers (sonderregeln.md, A68) —
+    /// 7.3.7: keys are unique; for a file that repeats one, the last value counts, as in widely used readers (sonderregeln.md, S-A A68) —
     /// one parser for display, text, redaction and cleanup. The order of the entries carries no meaning.
     /// </summary>
     [Fact]
@@ -387,7 +387,7 @@ public sealed partial class SyntaxNormTests
 
     /// <summary>
     /// 7.3.10: object number and generation together identify an object. A reference with another generation than the object finds it all
-    /// the same, as in widely used readers (sonderregeln.md, A65).
+    /// the same, as in widely used readers (sonderregeln.md, S-A A65).
     /// </summary>
     [Fact]
     public void Reference_WithOtherGeneration_FindsTheObject()

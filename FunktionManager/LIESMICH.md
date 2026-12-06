@@ -9,6 +9,14 @@ Hintergrund und Regeln: `KONZEPT.md` § 5.27 („Funktionsdatei einer Organisati
 Eigenes Programm. Es liegt in jedem Paket von PDF-Knead neben dem Programm (`PDF-Knead-FunktionManager.exe` unter Windows,
 `PDF-Knead-FunktionManager` unter Linux); die Bau-Skripte im Projektordner bauen es mit.
 
+## Sprache
+
+Das Fenster spricht die Sprachen von PDF-Knead (Deutsch, Englisch und jede Sprachdatei im Ordner `languages/` neben dem Programm). Es
+startet in der Sprache, die der Benutzer in PDF-Knead eingestellt hat, sonst in der des Systems; die Auswahl „Sprache“ oben rechts
+schaltet sofort um, ohne Neustart, und ändert die Einstellung von PDF-Knead nicht. Die Texte stehen wie die von PDF-Knead in
+`PdfKnead.Core/Localization/English.cs` (deutscher Text = Schlüssel); ein fest hingeschriebener Text im FunktionManager lässt den Test
+`LocalizationTests.FunctionManager_ShowsNoFixedText` scheitern. Die Funktionsdatei selbst ist sprachneutral (Kennungen).
+
 ## Bauen
 
 Eine Datei mit .NET und Avalonia, läuft ohne installiertes .NET. Hier im Ordner:

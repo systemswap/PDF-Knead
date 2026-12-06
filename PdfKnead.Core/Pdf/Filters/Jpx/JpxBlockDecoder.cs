@@ -3,7 +3,7 @@ using PdfKnead.Core.Pdf.Filters.Jbig2;
 namespace PdfKnead.Core.Pdf.Filters.Jpx;
 
 /// <summary>
-/// Code-block decoder (tier 1, ISO/IEC 15444-1, Annex D): bit planes from top to bottom, per plane a significance
+/// Code-block decoder (tier 1, ITU-T T.800, Annex D): bit planes from top to bottom, per plane a significance
 /// propagation, magnitude refinement and cleanup pass, arithmetic (MQ) or raw in "bypass" mode. Result per coefficient: magnitude with
 /// half a bit of extra precision (centre of the interval still open) and sign. One decoder per thread, reused for many blocks.
 /// When a coefficient becomes significant, it registers itself with its 8 neighbours (significance, and for the four direct ones
@@ -11,10 +11,10 @@ namespace PdfKnead.Core.Pdf.Filters.Jpx;
 /// </summary>
 internal sealed class JpxBlockDecoder
 {
-    // Code-block style (SPcod, ISO/IEC 15444-1, Table A.19)
+    // Code-block style (SPcod, ITU-T T.800, Table A.19)
     public const int Bypass = 1, ResetContexts = 2, TerminateAll = 4, VerticallyCausal = 8, SegmentationSymbols = 32;
 
-    /// <summary>Whether the last block decoded showed an error: a segmentation symbol other than 1010 (D.5).</summary>
+    /// <summary>Whether the last block decoded showed an error: a segmentation symbol other than 1010 (ITU-T T.800, D.5).</summary>
     public bool Damaged { get; private set; }
 
     // State per coefficient: its own flags, above them the neighbours (bits 4–11: W, E, N, S, NW, NE, SW, SE) and the
@@ -54,12 +54,12 @@ internal sealed class JpxBlockDecoder
 
     /// <summary>
     /// The most bit-planes a code-block can have: Mb = G + εb − 1 is at most 7 + 31 − 1 = 37 (Equation E-2 with the 3-bit guard bits and the
-    /// 5-bit exponent of Tables A.28 to A.30; ISO/IEC 15444-1, B.10.7.1, note), and an ROI shift adds up to 255 (SPrgn, Table A.26; H.2: M′b =
+    /// 5-bit exponent of Tables A.28 to A.30; ITU-T T.800, B.10.7.1, note), and an ROI shift adds up to 255 (SPrgn, Table A.26; H.2: M′b =
     /// Mb + s) — 292.
     /// </summary>
     public const int MaxBitPlanes = 37 + 255;
 
-    /// <summary>The most coding passes of a code-block: the first plane with the cleanup pass only, then three per plane (D.3).</summary>
+    /// <summary>The most coding passes of a code-block: the first plane with the cleanup pass only, then three per plane (ITU-T T.800, D.3).</summary>
     public const int MaxCodingPasses = 3 * MaxBitPlanes - 2;
     private readonly byte[] _contexts = new byte[19];
 
@@ -79,7 +79,7 @@ internal sealed class JpxBlockDecoder
 
     /// <summary>
     /// <see cref="At"/> for a block decoded wide: the magnitude × 2 in 64 bits, a coefficient of the region already scaled down by the ROI shift
-    /// (ISO/IEC 15444-1, H.1).
+    /// (ITU-T T.800, H.1).
     /// </summary>
     public long AtWide(int x, int y)
     {
@@ -164,8 +164,8 @@ internal sealed class JpxBlockDecoder
                         CleanupPass<TStore>(mq!, zero, plane, vsc);
                         if ((style & SegmentationSymbols) != 0)
                         {
-                            // the symbol 1010 in the UNIFORM context (D.5): another value means an error in this bit-plane — the block is drawn as
-                            // decoded and counts as damaged (better than the standard asks: before the value was passed over; M2, T.800 D.5,
+                            // the symbol 1010 in the UNIFORM context (ITU-T T.800, D.5): another value means an error in this bit-plane — the block
+                            // is drawn as decoded and counts as damaged (better than the standard asks: before the value was passed over; M2, ITU-T T.800 D.5,
                             // 23.11.2026)
                             var symbol = 0;
                             for (var i = 0; i < 4; i++) symbol = symbol << 1 | mq!.Decode(_contexts, UniformContext);
@@ -194,7 +194,7 @@ internal sealed class JpxBlockDecoder
     /// <summary>The contexts after a reset, made once (copied for each code-block and pass, all 19 of them).</summary>
     private static readonly byte[] Initial = InitialContexts();
 
-    /// <summary>The 19 contexts after a reset (ISO/IEC 15444-1, Table D.7), each as (index &lt;&lt; 1) | MPS.</summary>
+    /// <summary>The 19 contexts after a reset (ITU-T T.800, Table D.7), each as (index &lt;&lt; 1) | MPS.</summary>
     internal static byte[] InitialContexts()
     {
         var contexts = new byte[19];
@@ -434,7 +434,7 @@ internal sealed class JpxBlockDecoder
         }
         return tables;
 
-        // ISO/IEC 15444-1, Table D.1, LL and LH
+        // ITU-T T.800, Table D.1, LL and LH
         static byte Context(int h, int v, int d) => (byte)(h == 2 ? 8
             : h == 1 ? (v >= 1 ? 7 : d >= 1 ? 6 : 5)
             : v == 2 ? 4 : v == 1 ? 3 : d >= 2 ? 2 : d);
@@ -454,7 +454,7 @@ internal sealed class JpxBlockDecoder
             static int Contribution(int index, int k) => (index >> k & 1) == 0 ? 0 : (index >> (4 + k) & 1) != 0 ? -1 : 1;
             var h = Math.Clamp(Contribution(index, 0) + Contribution(index, 1), -1, 1);
             var v = Math.Clamp(Contribution(index, 2) + Contribution(index, 3), -1, 1);
-            // ISO/IEC 15444-1, Table D.3: context and XOR bit
+            // ITU-T T.800, Table D.3: context and XOR bit
             int context, xor;
             if (h == 0)
             {
@@ -471,7 +471,7 @@ internal sealed class JpxBlockDecoder
         return table;
     }
 
-    /// <summary>Raw bits (bypass, ISO/IEC 15444-1, D.6): after 0xFF the next byte carries only 7 bits. Beyond the end ones, as in the MQ decoder.</summary>
+    /// <summary>Raw bits (bypass, ITU-T T.800, D.6): after 0xFF the next byte carries only 7 bits. Beyond the end ones, as in the MQ decoder.</summary>
     private sealed class RawBits(byte[] data)
     {
         private int _pos;

@@ -10,6 +10,12 @@ namespace PdfKnead.Core.Pdf.Document;
 /// </summary>
 public static class DocumentScripts
 {
+    /// <summary>
+    /// The deepest nesting of actions followed along /Next, through arrays of actions and the objects an action names; actions nested deeper are not
+    /// looked at.
+    /// </summary>
+    private const int MaxActionChainHere = 16;
+
     private const int MaxActions = 20_000;
 
     /// <summary>Whether the text of a script passes <paramref name="has"/>.</summary>
@@ -24,7 +30,7 @@ public static class DocumentScripts
         bool Action(PdfObject? value, int depth)
         {
             if (value is PdfReference reference) value = doc.Resolve(reference.Id);
-            if (depth > 16) return false;
+            if (depth > MaxActionChainHere) return false;
             if (--budget < 0)
             {
                 exhausted = true;
@@ -64,7 +70,7 @@ public static class DocumentScripts
         {
             if (Additional(page.Dictionary)) return true;
             if (page.Dictionary.Get(PdfName.Get("Annots")) is PdfArray annots)
-                for (var i = 0; i < annots.Count && i < 10_000; i++)
+                for (var i = 0; i < annots.Count && i < PdfLimits.MaxPageAnnotations; i++)
                     if (annots.Get(i) is PdfDictionary annot && Additional(annot)) return true;
         }
         for (var item = catalog.GetDictionary(PdfName.Get("Outlines"))?.GetDictionary(PdfName.Get("First")); item is not null && budget > 0;

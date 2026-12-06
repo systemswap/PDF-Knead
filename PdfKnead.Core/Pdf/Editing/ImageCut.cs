@@ -211,7 +211,7 @@ internal static class ImageCut
         switch (decoded.ImageFilter?.Value)
         {
             // at full size only within the budget of the machine (No. 743; the decoder checks it before it takes memory); otherwise the caller
-            // goes the general way. A JPEG without a colour space (not allowed for an image, 8.9.5.1) by the number of its channels
+            // goes the general way. A JPEG without a colour space (not allowed for an image, ISO 32000-2, 8.9.5.1) by the number of its channels
             case "DCTDecode" when codec is not null && ImageBlanker.Jpeg(image, decoded, own) is { } j && (j.Width, j.Height) == (w, h):
                 (n, samples, ownSamples) = (j.Channels, j.Samples, own > 0);
                 space = own > 0 ? spaceObj : PdfName.Get(n switch { 1 => "DeviceGray", 3 => "DeviceRGB", _ => "DeviceCMYK" });

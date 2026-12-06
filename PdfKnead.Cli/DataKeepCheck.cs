@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Xml;
+using PdfKnead.Core.Pdf;
 using PdfKnead.Core.Pdf.Document;
 using PdfKnead.Core.Pdf.Editing;
 using PdfKnead.Core.Pdf.Objects;
@@ -25,6 +26,12 @@ namespace PdfKnead.Cli;
 /// </summary>
 internal static class DataKeepCheck
 {
+    /// <summary>
+    /// The deepest nesting of dictionaries looked into when deciding whether a container carries nothing; a dictionary with entries nested deeper
+    /// counts as not empty.
+    /// </summary>
+    private const int MaxEmptyNesting = 4;
+
     /// <summary>Keys whose dictionary values are maps: their keys are names given by the file, not keys of the standard.</summary>
     private static readonly HashSet<string> Maps = new(StringComparer.Ordinal)
     {
@@ -105,7 +112,7 @@ internal static class DataKeepCheck
     /// </summary>
     private sealed class Model
     {
-        public readonly HashSet<string> Keys = new(StringComparer.Ordinal) { "Kids", "Names", "Nums", "Limits" };   // trees (7.9.6, 7.9.7)
+        public readonly HashSet<string> Keys = new(StringComparer.Ordinal) { "Kids", "Names", "Nums", "Limits" };   // trees (ISO 32000-2, 7.9.6, 7.9.7)
         public readonly Dictionary<string, string> Defaults = new(StringComparer.Ordinal);
         private readonly List<Table> _tables = [];
 
@@ -169,7 +176,7 @@ internal static class DataKeepCheck
         /// a later version, or deprecates it by the version written. The tables: those the key it was reached by links to (<paramref name="via"/>),
         /// narrowed by /Type and /Subtype (the values a table allows); without either, every table with the key.
         /// </summary>
-        public string? VersionReason(PdfDictionary? owner, string? via, string key, string version)
+        public string? VersionReason(PdfDictionary? owner, string? via, string key, PdfVersion version)
         {
             var type = owner?.GetName(PdfName.Type)?.Value;
             var subtype = owner?.GetName(PdfName.Subtype)?.Value;
@@ -183,18 +190,23 @@ internal static class DataKeepCheck
             if (candidates.Count == 0) candidates = _tables.Where(t => t.Keys.ContainsKey(key)).ToList();
             if (candidates.Count == 0) return null;
             var entries = candidates.Select(t => t.Keys[key]).ToList();
-            var since = entries.Select(e => e.Since).Min(StringComparer.Ordinal)!;
-            if (string.CompareOrdinal(version, since) < 0) return $"erst ab PDF {since} (Arlington)";
-            if (entries.All(e => e.Deprecated is { } d && string.CompareOrdinal(version, d) >= 0))
-                return $"in PDF {entries.Select(e => e.Deprecated!).Max(StringComparer.Ordinal)} veraltet (Arlington)";
+            var since = entries.Select(e => new PdfVersion(e.Since)).Min();
+            if (version < since) return $"erst ab PDF {since} (Arlington)";
+            if (entries.All(e => e.Deprecated is { } d && version >= new PdfVersion(d)))
+                return $"in PDF {entries.Select(e => new PdfVersion(e.Deprecated!)).Max()} veraltet (Arlington)";
             return null;
         }
     }
 
     private sealed record Difference(string Kind, string Path, string? Reason);
 
-    private sealed class Walk(PdfDocument a, PdfDocument b, Model model, Dictionary<int, int> pages, string version, PdfSaveResult result)
+    private sealed class Walk(PdfDocument a, PdfDocument b, Model model, Dictionary<int, int> pages, PdfVersion version, PdfSaveResult result)
     {
+        /// <summary>
+        /// The deepest nesting of dictionaries and arrays a general walk through objects follows; values nested deeper are not looked at.
+        /// </summary>
+        private const int MaxObjectDepth = 64;
+
         public readonly List<string> Foreign = [];
         public readonly List<Difference> Standard = [];
         private readonly HashSet<(int, int)> _seen = [];
@@ -204,7 +216,7 @@ internal static class DataKeepCheck
 
         public void Compare(PdfObject? x, PdfObject? y, string path, bool strict, int depth, PdfDictionary? owner = null, string? via = null)
         {
-            if (depth > 64 || Truncated) return;
+            if (depth > MaxObjectDepth || Truncated) return;
             if (x is PdfReference rx)
             {
                 // a page is the page of the same number
@@ -236,10 +248,10 @@ internal static class DataKeepCheck
                         Note(strict, "Typ anders", path, null);
                         return;
                     }
-                    // 2.0: a PostScript XObject becomes an empty form, so that its "Do" still names an XObject (8.8.2; FG 1127, 1128) — the
+                    // 2.0: a PostScript XObject becomes an empty form, so that its "Do" still names an XObject (ISO 32000-2, 8.8.2; FG 1127, 1128) — the
                     // whole object, its box and data, is that form
                     if (s.Dictionary.GetName(PdfName.Subtype)?.Value == "PS" && t.Dictionary.GetName(PdfName.Subtype)?.Value == "Form" &&
-                        string.CompareOrdinal(version, "2.0") >= 0)
+                        version >= PdfVersion.V20)
                     {
                         Note(strict, "als leere Form", path, "in PDF 2.0 gibt es keine PostScript-XObjects: als leere Form geschrieben (ISO 32000-2, 8.8.2; FG 1127, 1128)");
                         return;
@@ -290,7 +302,7 @@ internal static class DataKeepCheck
                     if (v is not PdfArray br)
                     {
                         // 2.0: a blend mode as an array of choices becomes the name the display takes (ISO 32000-2, 11.3.5; FG 1127)
-                        Note(strict, "Typ anders", path, LastKey(path) == "BM" && v is PdfName && string.CompareOrdinal(version, "2.0") >= 0
+                        Note(strict, "Typ anders", path, LastKey(path) == "BM" && v is PdfName && version >= PdfVersion.V20
                             ? "in PDF 2.0 ist /BM ein Name: der, den die Anzeige nimmt (ISO 32000-2, 11.3.5; FG 1127)" : null);
                         return;
                     }
@@ -317,7 +329,7 @@ internal static class DataKeepCheck
                     }
                     // 2.0: /Compatible is no blend mode of ISO 32000-2 — written as /Normal, which is how it acts (11.3.5; FG 1253)
                     if (LastKey(path) == "BM" && u is PdfName { Value: "Compatible" } && v is PdfName { Value: "Normal" } &&
-                        string.CompareOrdinal(version, "2.0") >= 0)
+                        version >= PdfVersion.V20)
                     {
                         Note(strict, "Wert anders", path, "in PDF 2.0 gibt es /BM /Compatible nicht: als /Normal geschrieben, wie es wirkt (ISO 32000-2, 11.3.5; FG 1253)");
                         return;
@@ -369,7 +381,7 @@ internal static class DataKeepCheck
                 return;
             }
             // 2.0: /Name of a font goes, also where its kind does not know it (Type 0) or /Subtype is missing — every font but Type 3 (FG 702, 812)
-            if (key == "Name" && string.CompareOrdinal(version, "2.0") >= 0 && owner?.GetName(PdfName.Type)?.Value == "Font" &&
+            if (key == "Name" && version >= PdfVersion.V20 && owner?.GetName(PdfName.Type)?.Value == "Font" &&
                 owner.GetName(PdfName.Subtype)?.Value != "Type3")
             {
                 Note(false, "fehlt", path, "in PDF 2.0 veraltet bei Schriften außer Typ 3 (FG 702, 812)");
@@ -377,7 +389,7 @@ internal static class DataKeepCheck
             }
             // 2.0: what chapter 8 deprecates goes (FG 1127, 1131) — /PS and /Subtype2 of a form, /TR and /TR2 of a graphics state (not of a soft
             // mask, and only a transfer function: the /TR of a role map stays, FG 1135), /OPI of images and forms
-            if (string.CompareOrdinal(version, "2.0") >= 0 && owner is not null && Deprecated20(owner, path, key, u) is { } deprecated)
+            if (version >= PdfVersion.V20 && owner is not null && Deprecated20(owner, path, key, u) is { } deprecated)
             {
                 Note(false, "fehlt", path, deprecated);
                 return;
@@ -508,26 +520,18 @@ internal static class DataKeepCheck
         private static Dictionary<string, PdfObject> Entries(PdfDocument doc, PdfDictionary root, bool numbers)
         {
             var result = new Dictionary<string, PdfObject>(StringComparer.Ordinal);
-            var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
-            void Visit(PdfDictionary node, int depth)
+            PdfObject? Value(PdfObject? value) => Resolve(doc, value);
+            foreach (var (pairs, i) in numbers ? NumberTree.Slots(root, Value) : NameTree.Slots(root, Value))
             {
-                if (depth > 32 || !seen.Add(node) || result.Count > 200_000) return;
-                if (Resolve(doc, node.GetRaw(PdfName.Get(numbers ? "Nums" : "Names"))) is PdfArray pairs)
-                    for (var i = 0; i + 1 < pairs.Count; i += 2)
-                    {
-                        var key = Resolve(doc, pairs[i]) switch
-                        {
-                            PdfString s => s.ToText(),
-                            { } k when k.AsNumber() is { } n => n.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                            _ => null,
-                        };
-                        if (key is not null) result.TryAdd(key, pairs[i + 1]);
-                    }
-                if (Resolve(doc, node.GetRaw(PdfName.Kids)) is PdfArray kids)
-                    foreach (var kid in kids)
-                        if (Resolve(doc, kid) is PdfDictionary child) Visit(child, depth + 1);
+                if (result.Count > 200_000) break;
+                var key = Resolve(doc, pairs[i]) switch
+                {
+                    PdfString s => s.ToText(),
+                    { } k when k.AsNumber() is { } n => n.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    _ => null,
+                };
+                if (key is not null) result.TryAdd(key, pairs[i + 1]);
             }
-            Visit(root, 0);
             return result;
         }
 
@@ -571,11 +575,11 @@ internal static class DataKeepCheck
         private string? _settled;
 
         /// <summary>
-        /// Whether the save builds the appearance of this annotation: in PDF 2.0 every annotation has one (12.5.5) — one without gets it, the
-        /// widgets of a form that asks readers to draw them (/NeedAppearances, deprecated) get theirs anew (FG 373, 815).
+        /// Whether the save builds the appearance of this annotation: in PDF 2.0 every annotation has one (ISO 32000-2, 12.5.5) — one without gets
+        /// it, the widgets of a form that asks readers to draw them (/NeedAppearances, deprecated) get theirs anew (FG 373, 815).
         /// </summary>
         private bool Settled(PdfDictionary annotation) =>
-            string.CompareOrdinal(version, "2.0") >= 0 && (!(Resolve(a, annotation.GetRaw(PdfName.Get("AP"))) is PdfDictionary ap &&
+            version >= PdfVersion.V20 && (!(Resolve(a, annotation.GetRaw(PdfName.Get("AP"))) is PdfDictionary ap &&
                                                              Resolve(a, ap.GetRaw(PdfName.Get("N"))) is PdfStream or PdfDictionary { Count: > 0 }) ||
                 annotation.GetName(PdfName.Subtype)?.Value == "Widget" && a.Catalog?.GetDictionary(PdfName.Get("AcroForm"))?.GetBoolean(PdfName.Get("NeedAppearances")) == true);
 
@@ -647,7 +651,7 @@ internal static class DataKeepCheck
             try
             {
                 // with the repairs that keep the meaning, as written for the version (FG 1131: „F“, dash phase, /L of inline images in 2.0)
-                return ContentConformance.CanonicalSyntax(a.GetStreamData(s), string.CompareOrdinal(version, "2.0") >= 0) is { } canonical &&
+                return ContentConformance.CanonicalSyntax(a.GetStreamData(s), version >= PdfVersion.V20) is { } canonical &&
                        canonical.AsSpan().SequenceEqual(b.GetStreamData(t));
             }
             catch (Exception e) when (e is Core.Pdf.PdfException or InvalidDataException or InvalidOperationException)
@@ -685,7 +689,7 @@ internal static class DataKeepCheck
         /// </summary>
         private byte[]? InlineImagesPlaced(byte[] content)
         {
-            var pdf20 = string.CompareOrdinal(version, "2.0") >= 0;
+            var pdf20 = version >= PdfVersion.V20;
             var names = new List<PdfName>();
             var rewritten = InlineImageConformance.Rewrite(content, content.Length, _ =>
             {
@@ -711,7 +715,7 @@ internal static class DataKeepCheck
 
         /// <summary>Why the data of an image differs that the writer put in the form the standard asks for.</summary>
         private const string ImageReason =
-            "Bilddaten in der Form der Norm geschrieben, ohne Verlust (ISO 32000-2, 7.4.8, 7.4.9; S-A A14, A75, A76; FG 992, 996)";
+            "Bilddaten in der Form der Norm geschrieben, ohne Verlust (ISO 32000-2, 7.4.8, 7.4.9; S-A A14, S-A A75, S-A A76; FG 992, 996)";
 
         /// <summary>
         /// Whether the copy's image data is exactly what <see cref="ImageDataConformance.Repair"/> makes of the source's — bytes before the JPEG
@@ -821,22 +825,14 @@ internal static class DataKeepCheck
     private static bool IsField(PdfDictionary d) => d.ContainsKey(PdfName.Get("FT")) || d.ContainsKey(PdfName.Get("T")) && d.ContainsKey(PdfName.Get("Kids"));
 
     /// <summary>The fully qualified name of a field (ISO 32000-2, 12.7.4.2): the partial names up the /Parent chain.</summary>
-    private static string FullName(PdfDictionary field)
-    {
-        var parts = new List<string>();
-        var node = field;
-        for (var depth = 0; node is not null && depth < 64; depth++, node = node.GetDictionary(PdfName.Parent))
-            if (node.Get(PdfName.Get("T")) is PdfString t) parts.Insert(0, t.ToText());
-        return string.Join(".", parts);
-    }
+    private static string FullName(PdfDictionary field) => FormField.FullName(field);
 
     /// <summary>A widget with what it inherits from its fields, and its full name as /T.</summary>
     private static PdfDictionary EffectiveField(PdfDictionary widget)
     {
         var result = new PdfDictionary();
         foreach (var (key, value) in widget.Entries) result.Set(key, value);
-        var node = widget.GetDictionary(PdfName.Parent);
-        for (var depth = 0; node is not null && depth < 64; depth++, node = node.GetDictionary(PdfName.Parent))
+        foreach (var node in ParentChain.Of(widget).Skip(1))
             foreach (var key in FieldInherited)
                 if (!result.ContainsKey(PdfName.Get(key)) && node.GetRaw(PdfName.Get(key)) is { } inherited) result.Set(PdfName.Get(key), inherited);
         var name = FullName(widget);
@@ -850,8 +846,7 @@ internal static class DataKeepCheck
     {
         var result = new PdfDictionary();
         foreach (var (key, value) in page.Entries) result.Set(key, value);
-        var node = page.GetDictionary(PdfName.Parent);
-        for (var depth = 0; node is not null && depth < 64; depth++, node = node.GetDictionary(PdfName.Parent))
+        foreach (var node in ParentChain.Of(page).Skip(1))
             foreach (var key in new[] { "Resources", "MediaBox", "CropBox", "Rotate" })
                 if (!result.ContainsKey(PdfName.Get(key)) && node.GetRaw(PdfName.Get(key)) is { } inherited) result.Set(PdfName.Get(key), inherited);
         return result;
@@ -861,7 +856,7 @@ internal static class DataKeepCheck
     {
         null or PdfNull => true,
         PdfArray array => array.Count == 0,
-        PdfDictionary d => d.Count == 0 || depth < 4 && d.Entries.All(entry => IsEmpty(doc, entry.Value, depth + 1)),
+        PdfDictionary d => d.Count == 0 || depth < MaxEmptyNesting && d.Entries.All(entry => IsEmpty(doc, entry.Value, depth + 1)),
         _ => false,
     };
 

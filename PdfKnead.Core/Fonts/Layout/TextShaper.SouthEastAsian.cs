@@ -300,7 +300,7 @@ public sealed partial class TextShaper
     private static (int Length, bool Broken) ParseTibetan(List<ShapedGlyph> run, int i)
     {
         var n = Math.Min(run.Count, i + MaxSyllable);
-        // a character of no class of its own (a space, an unassigned code point) carries the marks after it, as with the reference shaper
+        // a character of no class of its own (a space, an unassigned code point) carries the marks after it, as with the reference shaper (S-A A224)
         var hasBase = (Cat)run[i].Category is Cat.Consonant or Cat.DottedCircle or Cat.Other;
         var k = hasBase ? i + 1 : i;
         while (k < n && (Cat)run[k].Category is Cat.Dependent or Cat.Joiner or Cat.NonJoiner) k++;
@@ -476,7 +476,7 @@ public sealed partial class TextShaper
     /// <summary>
     /// The Hangul tone marks U+302E and U+302F (Middle Korean) belong to the syllable before them — a precomposed syllable or conjoining jamo
     /// (L+ V+ T*, LV V* T*, LVT T*; The Unicode Standard, 3.12): a tone mark with an advance is drawn before its syllable (to its left, where
-    /// it is written), the two one cluster; a tone mark without an advance stays after it, for the font to place. Without a syllable before it
+    /// it is written), the two one cluster; a tone mark without an advance stays after it, for the font to place (S-A A227). Without a syllable before it
     /// the dotted circle U+25CC (where the font has it; no text of its own) becomes its base, after a tone mark with an advance, before one
     /// without. Before, the tone mark always stood after its syllable and had no base without one (docs/FEHLERGEDAECHTNIS.md, No. 1179).
     /// </summary>

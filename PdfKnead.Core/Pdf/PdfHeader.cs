@@ -5,7 +5,7 @@ namespace PdfKnead.Core.Pdf;
 /// <summary>
 /// Header line of a PDF file, such as <c>%PDF-1.7</c>. ISO 32000 places it at the start of the file; in
 /// practice something sometimes precedes it (e-mail remnants, a byte order mark), so common readers search the
-/// first 1024 bytes, and so does this class.
+/// first 1024 bytes, and so does this class (S-A A03).
 /// </summary>
 public static class PdfHeader
 {

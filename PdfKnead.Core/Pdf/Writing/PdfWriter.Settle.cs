@@ -15,7 +15,7 @@ public static partial class PdfWriter
 
         /// <summary>
         /// /NeedAppearances (ISO 32000-2, 12.7.3, Table 224) makes other readers draw every field anew from its value — a code field would show
-        /// its content as text instead of its code (KONZEPT.md, section 5.19, step 4). When code fields are written into such a form, the
+        /// its content as text instead of its code (KONZEPT.md, section 5.19, step 4; S-B B16). When code fields are written into such a form, the
         /// writer settles the appearances itself and drops the flag: text and choice fields get the appearance the own display draws from
         /// their value, as when filled in — the stored one updated (only its /Tx section), else built from /MK and /DA (12.7.4.3;
         /// docs/FEHLERGEDAECHTNIS.md, No. 890; before, only fields whose appearance showed no text); check boxes, radio buttons and push

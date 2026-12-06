@@ -12,7 +12,7 @@ internal static class StateBalance
 {
     /// <summary>
     /// The content streams without each Q that restores nothing — one with no q open before it, counted over the streams in order, as
-    /// readers pass over it. Its operands go with it (they belong to no other operator).
+    /// readers pass over it (S-A A22). Its operands go with it (they belong to no other operator).
     /// </summary>
     /// <param name="streams">The decoded content streams.</param>
     /// <returns>Per stream the new content, or null where it has no such Q.</returns>

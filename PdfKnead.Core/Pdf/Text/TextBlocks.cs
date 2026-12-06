@@ -505,7 +505,7 @@ public static partial class TextBlocks
 
         /// <summary>
         /// Formatting from the look of the character. <paramref name="along"/>/<paramref name="up"/>: text space → page along and across the
-        /// text; spacing applies in unscaled text space (9.3), along the text additionally with the horizontal scaling.
+        /// text; spacing applies in unscaled text space (ISO 32000-2, 9.3), along the text additionally with the horizontal scaling.
         /// </summary>
         private static TextFormat Format(in GlyphStyle style, double size, double horizontalScale, double along, double up, bool skewed)
         {

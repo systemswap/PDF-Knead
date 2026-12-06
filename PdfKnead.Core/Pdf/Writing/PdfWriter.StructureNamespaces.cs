@@ -44,7 +44,7 @@ public static partial class PdfWriter
         /// <summary>
         /// The namespaces of a merged file (see <see cref="MergedNamespaces"/>); null if its tree cannot come along this way — namespaces where
         /// the copy is below 2.0 and an element PDF 1.7 cannot name (an Artifact element, MathML, a type no namespace leads to a standard
-        /// one), a namespace that is no object of its own, or the copy itself with namespaces below 2.0.
+        /// one), a namespace that is no object of its own, or the copy itself with namespaces below 2.0 (S-B B28).
         /// </summary>
         private MergedNamespaces? NamespacesOf(Source source, PdfDictionary root, StructurePlan plan, PdfObject top)
         {

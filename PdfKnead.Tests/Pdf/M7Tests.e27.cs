@@ -376,7 +376,7 @@ public sealed partial class M7NormTests
         Assert.Equal(["SWA ", "SYR "], UnicodeScripts.OpenTypeLanguages("aii-Syrn"));
     }
 
-    // ------------------------------------------------------------ UAX #9: the paragraph level of a drawn line (A221)
+    // ------------------------------------------------------------ UAX #9: the paragraph level of a drawn line (S-A A221)
 
     /// <summary>
     /// UAX9 2, 3.3 and 4 (HL1), reader: a line of a foreign page drawn in visual order is read back with the paragraph level estimated from its

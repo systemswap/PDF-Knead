@@ -27,6 +27,27 @@ public static partial class PdfWriter
 
     private sealed partial class Session
     {
+        /// <summary>The most entries of /Fields, or kids (/Kids) of one field, that are read.</summary>
+        private const int MaxFieldKidsHere = 100_000;
+
+        /// <summary>
+        /// The deepest nesting of dictionaries and arrays inside one object that the search for embedded files follows; what lies deeper in the
+        /// object is not searched.
+        /// </summary>
+        private const int MaxAttachmentSearchDepth = 64;
+
+        /// <summary>
+        /// The deepest nesting of dictionaries and arrays directly inside an object that is brought in line with PDF/A; what lies deeper is written
+        /// as it is.
+        /// </summary>
+        private const int MaxPdfAFixDepth = 32;
+
+        /// <summary>
+        /// The most entries (keys and values together) of one node of the list of attachments that are looked at when the PDF/A part does not keep
+        /// every attachment; when an attachment before that leaves the node, entries beyond it are not in the node of the copy.
+        /// </summary>
+        private const int MaxAttachmentEntries = 200_000;
+
         /// <summary>What the PDF/A pass needs while writing; null for an ordinary file.</summary>
         private PdfAState? _pdfA;
 
@@ -303,7 +324,7 @@ public static partial class PdfWriter
             while (stack.TryPop(out var item) && --budget > 0)
             {
                 if (item.Kids is not PdfArray kids) continue;
-                for (var i = 0; i < kids.Count && i < 100_000; i++)
+                for (var i = 0; i < kids.Count && i < MaxFieldKidsHere; i++)
                 {
                     if (kids[i] is not PdfReference r || _main.GetObject(r.Id.Number) is not PdfDictionary kid) continue;
                     if (parents.ContainsKey(r.Id.Number))
@@ -430,13 +451,13 @@ public static partial class PdfWriter
             var state = _pdfA!;
             catalog = (PdfDictionary)PdfAFix(catalog, null, 0);
             // the opening action as read (here it refers to the new file already, where a page can stand in for it): only one the part allows
-            // stays (6.5.1; a destination stays as well)
+            // stays (ISO 19005-2, 6.5.1; a destination stays as well)
             if (catalog.ContainsKey(OpenAction) && _main.Catalog?.Get(OpenAction) is PdfDictionary opening && !KeptAction(opening, _sources[_main]))
                 catalog.Remove(OpenAction);
             // The permissions of a signature (DocMDP, UR3) belong to bytes this copy no longer has
             catalog.Remove(PdfName.Get("Perms"));
             catalog.Remove(NeedsRendering);
-            // no requirements of a reader (6.11; PDF/A-4: 6.12)
+            // no requirements of a reader (ISO 19005-2, 6.11; PDF/A-4: 6.12)
             catalog.Remove(PdfName.Get("Requirements"));
             if (state.Part.Part() == 4)
             {
@@ -491,9 +512,9 @@ public static partial class PdfWriter
             // the order appended it once more (ISO 19005-2, 6.9; docs/FEHLERGEDAECHTNIS.md, No. 510). /Order keeps its labels and sub-lists.
             PdfArray? OnlyLayers(PdfObject? raw, bool order, int depth)
             {
-                if (raw is null || depth > 32 || Look(raw, null) is not (PdfArray list, var from)) return null;
+                if (raw is null || depth > PdfLimits.MaxLayerOrderDepth || Look(raw, null) is not (PdfArray list, var from)) return null;
                 var kept = new PdfArray();
-                for (var i = 0; i < list.Count && i < 100_000; i++)
+                for (var i = 0; i < list.Count && i < PdfLimits.MaxLayerGroups; i++)
                     switch (Look(list[i], from))
                     {
                         case (PdfDictionary other, _) when other.GetName(PdfName.Type)?.Value is { } type && type != "OCG":
@@ -529,7 +550,7 @@ public static partial class PdfWriter
             if (layers.GetRaw(PdfName.Get("Configs")) is { } configsRaw && Look(configsRaw, null) is (PdfArray configs, var from))
             {
                 var named = new PdfArray();
-                for (var i = 0; i < configs.Count && i < 1000; i++)
+                for (var i = 0; i < configs.Count && i < PdfLimits.MaxLayerConfigs; i++)
                     if (PdfAResolve(configs[i], from) is PdfDictionary config) named.Add(Named(Direct(config, configs[i], from, null), Tr.T("Ansicht")));
                 layers.Set(PdfName.Get("Configs"), named);
             }
@@ -606,11 +627,11 @@ public static partial class PdfWriter
             var seen = new HashSet<int>();
             void Walk(PdfObject obj, int depth)
             {
-                if (depth > 64) return;
+                if (depth > MaxAttachmentSearchDepth) return;
                 switch (obj)
                 {
                     case PdfReference r:
-                        if (seen.Count < 8_388_608 && seen.Add(r.Id.Number)) queue.Enqueue(r.Id.Number);
+                        if (seen.Count < PdfLimits.MaxObjectNumber + 1 && seen.Add(r.Id.Number)) queue.Enqueue(r.Id.Number);
                         return;
                     case PdfStream stream:
                         Walk(stream.Dictionary, depth + 1);
@@ -868,7 +889,7 @@ public static partial class PdfWriter
         /// <param name="number">Its number in the new file; 0 for objects inside another.</param>
         private PdfObject PdfAFix(PdfObject obj, Source? source, int number, int depth = 0)
         {
-            if (depth > 32) return obj;
+            if (depth > MaxPdfAFixDepth) return obj;
             switch (obj)
             {
                 case PdfArray array:
@@ -1080,7 +1101,8 @@ public static partial class PdfWriter
             PdfDictionary Writable() => copy ??= CloneWithResolver(dict);
             PdfDictionary Current() => copy ?? dict;
 
-            // names of colourants (keys of /Colorants) and structure types (/S of a structure element, the role map) in UTF-8 (6.1.8)
+            // names of colourants (keys of /Colorants) and structure types (/S of a structure element, the role map) in UTF-8
+            // (ISO 19005-2, 6.1.8)
             foreach (var key in (string[])["Colorants", "RoleMap"])
                 if (dict.Get(PdfName.Get(key)) is PdfDictionary names && names.Entries.Any(e => !PdfACheck.Utf8(e.Key.Value) || e.Value is PdfName v && !PdfACheck.Utf8(v.Value)))
                 {
@@ -1091,30 +1113,31 @@ public static partial class PdfWriter
             if (dict.GetName(PdfName.Type)?.Value == "StructElem" && dict.GetName(PdfName.Get("S")) is { } structureType && !PdfACheck.Utf8(structureType.Value))
                 Writable().Set(PdfName.Get("S"), Utf8Transcoded(structureType));
 
-            // a font by its /Type, or because the pages show text with it whatever its /Type says (6.2.11.2: the copy names it a font)
+            // a font by its /Type, or because the pages show text with it whatever its /Type says (ISO 19005-2, 6.2.11.2: the copy names it a font)
             if (dict.GetName(PdfName.Subtype)?.Value is { } fontKind && FontKinds.Contains(fontKind) &&
                 (dict.GetName(PdfName.Type)?.Value is null or "Font" || state.Usage.Shown.ContainsKey(original)) &&
                 (dict.ContainsKey(BaseFont) || dict.ContainsKey(PdfName.Get("FontDescriptor")) || dict.ContainsKey(PdfName.Get("DescendantFonts")) ||
                  dict.ContainsKey(PdfName.Get("CharProcs")) || fontKind == "Type1"))
                 PdfAFont(Current(), Writable, source, original, fontKind);
-            // overprint mode 1 where CMYK becomes ICC-based (6.2.4.2): mode 0 — the same unless overprint is simulated
+            // overprint mode 1 where CMYK becomes ICC-based (ISO 19005-2, 6.2.4.2): mode 0 — the same unless overprint is simulated
             if (dict.GetInteger(PdfName.Get("OPM")) == 1 && (state.Cmyk is not null || state.Usage.IccCmyk)) Writable().Set(PdfName.Get("OPM"), PdfInteger.Of(0));
-            // a signature value belongs to bytes this copy no longer has (6.4.3): the field stays, unsigned
+            // a signature value belongs to bytes this copy no longer has (ISO 19005-2, 6.4.3): the field stays, unsigned
             if (dict.GetName(FT)?.Value == "Sig" && dict.ContainsKey(V)) Writable().Remove(V);
             // the colour space of a shading and the process space of an NChannel space: no default colour space applies there
             if ((dict.ContainsKey(PdfName.Get("ShadingType")) || dict.ContainsKey(PdfName.Get("Components"))) &&
                 dict.Get(ColorSpaceKey) is PdfName { Value: "DeviceCMYK" or "DeviceRGB" } shadingSpace &&
                 (shadingSpace.Value == "DeviceCMYK" ? state.Cmyk : state.Rgb) is { } iccSpace)
                 Writable().Set(ColorSpaceKey, iccSpace);
-            // the layer order names every layer (6.9)
+            // the layer order names every layer (ISO 19005-2, 6.9)
             if (dict.ContainsKey(PdfName.Get("OCGs")) && dict.ContainsKey(D)) CompleteLayerOrder(Current(), Writable, source);
 
             // Metadata of single objects: PDF/A asks every XMP packet to use only declared schemas (6.6.2.3); the document's own is written anew
             if (dict.ContainsKey(PdfName.Metadata)) Writable().Remove(PdfName.Metadata);
-            // actions and triggers: what the part forbids goes, the rest stays (6.4.1, 6.5; ISO 19005-4, 6.6)
+            // actions and triggers: what the part forbids goes, the rest stays (ISO 19005-2, 6.4.1, 6.5; ISO 19005-4, 6.6)
             if (dict.ContainsKey(Aa)) PdfATriggers(Current(), Writable, source);
-            // the scripts of the document (/Names /JavaScript of the catalogue): part 4 allows them (6.6.1), parts 2 and 3 not (6.5.1); PDF/A-1
-            // neither scripts nor attachments; a name dictionary written into the catalogue is taken care of there (PdfACatalog)
+            // the scripts of the document (/Names /JavaScript of the catalogue): part 4 allows them (ISO 19005-4, 6.6.1), parts 2 and 3 not
+            // (ISO 19005-2, 6.5.1); PDF/A-1 neither scripts nor attachments; a name dictionary written into the catalogue is taken care of there
+            // (PdfACatalog)
             if (NamesNotAllowed(dict, state.Part) is { Count: > 0 } namesNotAllowed &&
                 _sourceOrder.Any(s => ReferenceEquals(original, s.Doc.Catalog?.GetDictionary(PdfName.Get("Names")))))
                 foreach (var key in namesNotAllowed) Writable().Remove(key);
@@ -1136,10 +1159,10 @@ public static partial class PdfWriter
                         if (kept.Count != chain.Count) Writable().Set(Next, kept);
                         break;
                 }
-            // alternate presentations and presentation steps (6.10)
+            // alternate presentations and presentation steps (ISO 19005-2, 6.10)
             if (dict.ContainsKey(PdfName.Get("AlternatePresentations"))) Writable().Remove(PdfName.Get("AlternatePresentations"));
             if (dict.ContainsKey(PdfName.Get("PresSteps"))) Writable().Remove(PdfName.Get("PresSteps"));
-            // forms: the fields are drawn by their appearances, not anew by the reader (6.4.1), no XFA (6.4.2), no actions on fields
+            // forms: the fields are drawn by their appearances, not anew by the reader (ISO 19005-2, 6.4.1), no XFA (6.4.2), no actions on fields
             if (dict.ContainsKey(Fields))
             {
                 Writable().Remove(NeedAppearances);
@@ -1147,7 +1170,7 @@ public static partial class PdfWriter
             }
             if (dict.ContainsKey(FT) || dict.GetName(PdfName.Subtype)?.Value == "Widget") Writable().Remove(A);
 
-            // graphics state (6.2.5): no transfer functions or halftone phase, standard rendering intents and blend modes
+            // graphics state (ISO 19005-2, 6.2.5): no transfer functions or halftone phase, standard rendering intents and blend modes
             // (the /TR of a soft mask is another thing and allowed)
             if (dict.ContainsKey(PdfName.Get("TR")) && !PdfACheck.IsSoftMask(dict)) Writable().Remove(PdfName.Get("TR"));
             if (dict.Get(PdfName.Get("TR2")) is not (PdfNull or PdfName { Value: "Default" })) Writable().Set(PdfName.Get("TR2"), PdfName.Get("Default"));
@@ -1181,7 +1204,7 @@ public static partial class PdfWriter
                 if (dict.Get(PdfName.Get("BM")) is not (PdfNull or PdfName { Value: "Normal" or "Compatible" })) Writable().Set(PdfName.Get("BM"), PdfName.Get("Normal"));
             }
 
-            // images and forms (6.2.8, 6.2.9)
+            // images and forms (ISO 19005-2, 6.2.8, 6.2.9)
             var subtype = dict.GetName(PdfName.Subtype)?.Value;
             if (subtype == "Image")
             {
@@ -1192,7 +1215,7 @@ public static partial class PdfWriter
             }
             if (subtype is "Image" or "Form" && dict.ContainsKey(PdfName.Get("OPI"))) Writable().Remove(PdfName.Get("OPI"));
             if (subtype == "Form" && dict.ContainsKey(PdfName.Get("Ref"))) Writable().Remove(PdfName.Get("Ref"));   // a reference XObject draws its own content then
-            // a form with PostScript for printers: the display draws its content as an ordinary form, which it stays (6.2.9)
+            // a form with PostScript for printers: the display draws its content as an ordinary form, which it stays (ISO 19005-2, 6.2.9)
             if (subtype == "Form")
                 foreach (var key in (string[])["PS", "Subtype2"])
                     if (dict.ContainsKey(PdfName.Get(key))) Writable().Remove(PdfName.Get(key));
@@ -1206,8 +1229,8 @@ public static partial class PdfWriter
                         kept.Set(key, Portable(value, Look(xobjectsRaw, source).From, source));
                 Writable().Set(PdfName.Get("XObject"), kept);
             }
-            // font programs: a character set that may be incomplete is left out (6.2.11.4.2 allows that; PDF/A-1 asks subsets for one, 6.3.5:
-            // it stays, and rebuilt fonts get the one of their new program); the font name in UTF-8 (6.1.8)
+            // font programs: a character set that may be incomplete is left out (ISO 19005-2, 6.2.11.4.2 allows that; PDF/A-1 asks subsets for
+            // one, 6.3.5: it stays, and rebuilt fonts get the one of their new program); the font name in UTF-8 (ISO 19005-2, 6.1.8)
             if (dict.GetName(PdfName.Type)?.Value == "FontDescriptor" || dict.ContainsKey(PdfName.Get("FontFile2")) || dict.ContainsKey(PdfName.Get("FontFile3")) ||
                 dict.ContainsKey(PdfName.Get("FontFile")))
             {
@@ -1234,7 +1257,7 @@ public static partial class PdfWriter
                 else if (groupSpace.Value == "DeviceRGB" && state.Rgb is { } rgb) Writable().Set(PdfName.Get("CS"), rgb);
             }
 
-            // file specifications and embedded files (6.8; ISO 19005-4, 6.9)
+            // file specifications and embedded files (ISO 19005-2, 6.8; ISO 19005-4, 6.9)
             if (PdfACheck.IsFileSpec(dict))
             {
                 // an embedded file the part does not allow goes (PDF/A-2 and PDF/A-4 allow only files confirmed as PDF/A), the specification stays
@@ -1246,7 +1269,7 @@ public static partial class PdfWriter
                 var embedded = Current().Get(PdfName.Get("EF")) is PdfDictionary;
                 if (embedded)
                 {
-                    // both names of the file (6.8)
+                    // both names of the file (ISO 19005-2, 6.8)
                     var uf = dict.Get(PdfName.Get("UF"));
                     var f = dict.Get(F);
                     if (uf is PdfNull && f is PdfString name) Writable().Set(PdfName.Get("UF"), new PdfString(PdfTextEncoding.Encode(name.ToText())));
@@ -1279,7 +1302,7 @@ public static partial class PdfWriter
             {
                 var kept = new PdfArray();
                 var dropped = false;
-                for (var i = 0; i < associated.Count && i < 10_000; i++)
+                for (var i = 0; i < associated.Count && i < PdfLimits.MaxAssociatedFiles; i++)
                 {
                     if (Look(associated[i], associatedFrom) is (PdfDictionary spec, var specFrom) && PdfACheck.IsFileSpec(spec) && spec.Get(PdfName.Get("EF")) is PdfDictionary &&
                         !AllowedAttachments(spec, specFrom))
@@ -1297,7 +1320,7 @@ public static partial class PdfWriter
             {
                 var kept = new PdfArray();
                 var dropped = false;
-                for (var i = 0; i + 1 < pairs.Count && i < 200_000; i += 2)
+                for (var i = 0; i + 1 < pairs.Count && i < MaxAttachmentEntries; i += 2)
                 {
                     // the specification in the numbering of its source (the list here may already refer to the new file)
                     if (Look(pairs[i + 1], pairsFrom) is (PdfDictionary spec, var specFrom) && PdfACheck.IsFileSpec(spec) && spec.Get(PdfName.Get("EF")) is PdfDictionary &&
@@ -1317,9 +1340,9 @@ public static partial class PdfWriter
                 PdfAAnnotation(Current(), Writable, source, original);
             if (dict.GetName(PdfName.Type)?.Value == "Page") PdfAPage(Current(), Writable, source);
 
-            // what draws content gets the default colour spaces (6.2.4.3): pages, forms, tiling patterns, Type 3 fonts and appearances — one
-            // without resources of its own gets some (strict readers take default spaces only from the own resources; what it borrows by name
-            // is given to it already, ContentConformance)
+            // what draws content gets the default colour spaces (ISO 19005-2, 6.2.4.3): pages, forms, tiling patterns, Type 3 fonts and
+            // appearances — one without resources of its own gets some (strict readers take default spaces only from the own resources; what
+            // it borrows by name is given to it already, ContentConformance)
             var draws = subtype is "Form" or "Type3" || dict.GetInteger(PdfName.Get("PatternType")) == 1 || number > 0 && state.Appearances.Contains(number);
             if (draws) WithDefaultSpaces(Current(), Writable, source);
             // a resource dictionary of its own (several pages share one), and a colour space dictionary of one
@@ -1354,7 +1377,7 @@ public static partial class PdfWriter
 
         private static readonly PdfName BaseFont = PdfName.Get("BaseFont");
 
-        /// <summary>Layers missing in the order of a configuration are put at its end (6.9; readers compare them by name).</summary>
+        /// <summary>Layers missing in the order of a configuration are put at its end (ISO 19005-2, 6.9; readers compare them by name).</summary>
         private void CompleteLayerOrder(PdfDictionary properties, Func<PdfDictionary> writable, Source? source)
         {
             if (properties.GetRaw(PdfName.Get("OCGs")) is not { } groupsRaw || Look(groupsRaw, source) is not (PdfArray groups, var groupsFrom)) return;
@@ -1364,13 +1387,13 @@ public static partial class PdfWriter
                 var names = new HashSet<string>(StringComparer.Ordinal);
                 void Walk(PdfArray a, Source? f, int depth)
                 {
-                    for (var i = 0; i < a.Count && i < 100_000; i++)
+                    for (var i = 0; i < a.Count && i < PdfLimits.MaxLayerGroups; i++)
                         switch (Look(a[i], f))
                         {
                             case (PdfDictionary layer, _) when layer.GetName(PdfName.Type)?.Value == "OCG":
                                 names.Add(layer.GetString(PdfName.Get("Name"))?.ToText() ?? "");
                                 break;
-                            case (PdfArray inner, var innerFrom) when depth < 32:
+                            case (PdfArray inner, var innerFrom) when depth < PdfLimits.MaxLayerOrderDepth:
                                 Walk(inner, innerFrom, depth + 1);
                                 break;
                         }
@@ -1384,7 +1407,7 @@ public static partial class PdfWriter
                 var named = NamesIn(order, orderFrom);
                 var added = new PdfArray();
                 var names = new HashSet<string>(StringComparer.Ordinal);
-                for (var i = 0; i < groups.Count && i < 100_000; i++)
+                for (var i = 0; i < groups.Count && i < PdfLimits.MaxLayerGroups; i++)
                     if (PdfAResolve(groups[i], groupsFrom) is PdfDictionary layer && layer.GetString(PdfName.Get("Name"))?.ToText() is var name &&
                         !named.Contains(name ?? "") && names.Add(name ?? ""))
                         added.Add(Portable(groups[i], groupsFrom, source));
@@ -1409,7 +1432,7 @@ public static partial class PdfWriter
         private static bool AllowedHalftone(PdfObject? raw, string? colorant, int depth)
         {
             var halftone = raw switch { PdfStream stream => stream.Dictionary, PdfDictionary dict => dict, _ => null };
-            if (halftone is null || depth > 4) return false;
+            if (halftone is null || depth > PdfLimits.MaxHalftoneNesting) return false;
             var type = halftone.GetInteger(PdfName.Get("HalftoneType"));
             if (type is not (1 or 5) || halftone.ContainsKey(PdfName.Get("HalftoneName"))) return false;
             if (colorant != "Default" && (colorant is null or "Cyan" or "Magenta" or "Yellow" or "Black") == halftone.ContainsKey(PdfName.Get("TransferFunction")))

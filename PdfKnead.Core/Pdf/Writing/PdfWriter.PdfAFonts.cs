@@ -58,7 +58,7 @@ public static partial class PdfWriter
         /// program from the outlines (<see cref="RebuildFromOutlines"/>); a composite font gets a new program, CIDs PDF/A allows and an encoding
         /// CMap of its own where it needs one (<see cref="RebuildComposite"/>); a Type 3 font gets procedures where its glyphs break the rules
         /// (<see cref="CompleteType3"/>). Every shown font gets a /ToUnicode with what the display reads (<see cref="WriteToUnicode"/>). What
-        /// cannot be rebuilt stays as it is, and the check names it.
+        /// cannot be rebuilt stays as it is, and the check names it (S-B B22).
         /// </summary>
         private void RebuildFonts()
         {
@@ -69,7 +69,7 @@ public static partial class PdfWriter
                 if (source is null) continue;
                 try
                 {
-                    // a font without a program the display reads: embedded as its substitute (named in the result), otherwise rebuilt — a
+                    // a font without a program the display reads: embedded as its substitute (named in the result; S-B B24), otherwise rebuilt — a
                     // standard font the bundled one matches is embedded as such when it is written
                     var standard = dict.GetName(PdfName.Subtype)?.Value is "Type1" or "MMType1" or "TrueType" && StandardEmbedding(dict, source, dict) is not null;
                     if (!standard && Substitute(dict, doc, source, codes)) _substitutedNames.Add(dict.GetName(PdfName.Get("BaseFont"))?.Value ?? "?");
@@ -304,12 +304,13 @@ public static partial class PdfWriter
         }
 
         /// <summary>
-        /// A composite font anew from what the display draws (6.2.11): per shown code the CID the display read — CID 0 (.notdef, 6.2.11.8) and
-        /// CIDs beyond 65 535 (6.1.13) get free ones —, its glyph in a new program (the TrueType glyph data byte for byte where the display reads
-        /// a TrueType program under CIDFontType2, otherwise a CID-keyed CFF program from the outlines, also for a substitute), widths and vertical
-        /// metrics as the display sets them. The encoding stays where it is one of ISO 32000-1, Table 118 and the CIDs stay; otherwise — an
-        /// embedded CMap, an unknown name, changed CIDs — the font gets an encoding CMap of its own for the codes shown, in the writing mode the
-        /// display uses (<see cref="PdfACMaps.Encoding"/>; 6.2.11.3.3). CMap and CIDFont name the same character collection (6.2.11.3.1).
+        /// A composite font anew from what the display draws (ISO 19005-2, 6.2.11): per shown code the CID the display read — CID 0 (.notdef,
+        /// 6.2.11.8) and CIDs beyond 65 535 (6.1.13) get free ones —, its glyph in a new program (the TrueType glyph data byte for byte where the
+        /// display reads a TrueType program under CIDFontType2, otherwise a CID-keyed CFF program from the outlines, also for a substitute), widths
+        /// and vertical metrics as the display sets them. The encoding stays where it is one of ISO 32000-1, Table 118 and the CIDs stay;
+        /// otherwise — an embedded CMap, an unknown name, changed CIDs — the font gets an encoding CMap of its own for the codes shown, in the
+        /// writing mode the display uses (<see cref="PdfACMaps.Encoding"/>; ISO 19005-2, 6.2.11.3.3). CMap and CIDFont name the same character
+        /// collection (6.2.11.3.1).
         /// </summary>
         /// <returns>Whether the font was rebuilt.</returns>
         private bool RebuildComposite(PdfDictionary dict, PdfDocument doc, Source source, HashSet<(uint Code, int Length, bool Invisible)> codes, bool substitute)
@@ -462,8 +463,8 @@ public static partial class PdfWriter
         internal static PdfReal Exact(double value) => new(Math.Round(value, 9));
 
         /// <summary>
-        /// Widths for every code of a rebuilt simple font where the file gives none, too few, or none for a shown code (6.2.11.2, 6.2.11.5) —
-        /// those the display sets the codes with (an embedded font takes the program's width where the file gives none).
+        /// Widths for every code of a rebuilt simple font where the file gives none, too few, or none for a shown code (ISO 19005-2, 6.2.11.2,
+        /// 6.2.11.5) — those the display sets the codes with (an embedded font takes the program's width where the file gives none).
         /// </summary>
         private static void CompleteWidths(PdfDictionary result, PdfFont font, HashSet<(uint Code, int Length, bool Invisible)> codes)
         {
@@ -575,9 +576,9 @@ public static partial class PdfWriter
 
         /// <summary>
         /// A Type 3 font whose shown codes lack a glyph procedure, are named .notdef or set another width in their procedure than /Widths
-        /// gives (6.2.11.4.1, 6.2.11.8, 6.2.11.5): each such code gets a name of its own — with an empty procedure of its width where the display
-        /// draws nothing (also for a procedure it cannot read), otherwise the procedure it showed with the width of /Widths in its d0 or d1 (the
-        /// display places glyphs by /Widths).
+        /// gives (ISO 19005-2, 6.2.11.4.1, 6.2.11.8, 6.2.11.5): each such code gets a name of its own — with an empty procedure of its width where
+        /// the display draws nothing (also for a procedure it cannot read), otherwise the procedure it showed with the width of /Widths in its d0
+        /// or d1 (the display places glyphs by /Widths).
         /// </summary>
         private void CompleteType3(PdfDictionary dict, PdfDocument doc, HashSet<(uint Code, int Length, bool Invisible)> codes)
         {

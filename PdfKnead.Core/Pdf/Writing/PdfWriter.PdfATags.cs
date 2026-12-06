@@ -163,9 +163,9 @@ public static partial class PdfWriter
         }
 
         /// <summary>
-        /// Parts 2 and 3 forbid mapping a standard type (6.7.3.4). Removing the entry alone made the element literally what its name says — a
-        /// „Table“ meant as a box (<c>/RoleMap &lt;&lt; /Table /Div &gt;&gt;</c>) with paragraphs became a table holding paragraphs. Such types get an
-        /// own name mapped to the source's target instead (docs/FEHLERGEDAECHTNIS.md, No. 502). Null if there are none.
+        /// Parts 2 and 3 forbid mapping a standard type (ISO 19005-2, 6.7.3.4). Removing the entry alone made the element literally what its name
+        /// says — a „Table“ meant as a box (<c>/RoleMap &lt;&lt; /Table /Div &gt;&gt;</c>) with paragraphs became a table holding paragraphs. Such
+        /// types get an own name mapped to the source's target instead (docs/FEHLERGEDAECHTNIS.md, No. 502). Null if there are none.
         /// </summary>
         private static Dictionary<string, (string Renamed, string Target)>? RenamedTypes(PdfDictionary root, HashSet<string> types, int part)
         {
@@ -184,10 +184,10 @@ public static partial class PdfWriter
 
         /// <summary>
         /// The structure tree root of a tagged document for level a: a role map in which every type its elements use is standard or maps to one
-        /// — without a circle, and (parts 2 and 3) without mapping a standard type (6.7.3.4). A type that does not reach a standard one maps to
-        /// the nearest by its name (headings, paragraphs, figures, lists, tables, links, notes) that keeps the containment rules where it is used
-        /// (<see cref="ChooseRoles"/>, No. 507), otherwise to P where it holds content, else to NonStruct, which groups without meaning. Null where
-        /// nothing changes.
+        /// — without a circle, and (parts 2 and 3) without mapping a standard type (ISO 19005-2, 6.7.3.4). A type that does not reach a standard
+        /// one maps to the nearest by its name (headings, paragraphs, figures, lists, tables, links, notes) that keeps the containment rules where
+        /// it is used (<see cref="ChooseRoles"/>, No. 507), otherwise to P where it holds content, else to NonStruct, which groups without meaning.
+        /// Null where nothing changes.
         /// </summary>
         private PdfDictionary? FixedStructureRoot(PdfDictionary root, Func<PdfDictionary> writable)
         {
@@ -254,9 +254,9 @@ public static partial class PdfWriter
         }
 
         /// <summary>
-        /// Level a, a dictionary as it is written: /Lang made a language tag where it can be („de_DE“ → „de-DE“), else removed (6.7.4); a Figure
-        /// element of the document's own structure with the answer given for it — the alternative text, or decoration (the element groups
-        /// without meaning then); in a structure made for the copy, annotations lose their old place in a parent tree that no longer exists.
+        /// Level a, a dictionary as it is written: /Lang made a language tag where it can be („de_DE“ → „de-DE“), else removed (ISO 19005-2,
+        /// 6.7.4); a Figure element of the document's own structure with the answer given for it — the alternative text, or decoration (the element
+        /// groups without meaning then); in a structure made for the copy, annotations lose their old place in a parent tree that no longer exists.
         /// </summary>
         private void PdfALevelA(PdfDictionary dict, Func<PdfDictionary> writable, int number)
         {

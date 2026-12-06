@@ -34,7 +34,7 @@ public sealed partial class TextShaper
     ], StringComparer.Ordinal);
 
     /// <summary>
-    /// Whether the universal model shapes a run of one of its scripts in this font: unless the font's GSUB has no table for the script and
+    /// Whether the universal model shapes a run of one of its scripts in this font (S-A A233): unless the font's GSUB has no table for the script and
     /// offers its features under DFLT or latn (before dflt) instead — a font made for the default shaping keeps it, as with the reference shaper
     /// (a font without GSUB, or whose GSUB has the script or neither of those, takes the model).
     /// </summary>
@@ -87,10 +87,10 @@ public sealed partial class TextShaper
             case >= 0x1B6B and <= 0x1B73:
                 return SyllableData.PositionalOf(cp) == PositionalCategory.Bottom ? Use.SMBlw : Use.SMAbv;
             // Chakma maayyaa, the visible killer, stands before the vowel signs (doubled consonants: maayyaa and a vowel sign; The Unicode
-            // Standard, 13.13) — as the reference shaper classes it
+            // Standard, 13.13) — as the reference shaper classes it (S-A A236)
             case 0x11134:
                 return Use.CMAbv;
-            // the Kharoshthi double ring below follows the vowel signs like a vowel modifier, as the reference shaper has it
+            // the Kharoshthi double ring below follows the vowel signs like a vowel modifier, as the reference shaper has it (S-A A236)
             case 0x10A0D:
                 return Use.VMBlw;
             // Miao: letters and the nasalization letter are bases, the consonant modifier bar goes with its consonant, the vowel signs follow on
@@ -175,7 +175,7 @@ public sealed partial class TextShaper
     }
 
     /// <summary>
-    /// The Indic_Positional_Category of a character as the universal model places it: as the database gives it, except for a few vowel signs the
+    /// The Indic_Positional_Category of a character as the universal model places it (S-A A236): as the database gives it, except for a few vowel signs the
     /// reference shaper orders otherwise (measured with fonts built for it): Cham U+AA29 AA and the Kharoshthi vowel length mark U+10A0C after
     /// the other vowel signs, Buginese U+1A18 U, the
     /// Grantha anusvara and visarga U+11302, U+11303 and the Tirhuta visarga U+114C1 with the signs above, the Kharoshthi bar above U+10A38
@@ -246,7 +246,7 @@ public sealed partial class TextShaper
     }
 
     /// <summary>
-    /// The canonical forms the font can draw: a character with a canonical decomposition whose parts the font all has is taken apart (the first
+    /// The canonical forms the font can draw (S-A A235): a character with a canonical decomposition whose parts the font all has is taken apart (the first
     /// part keeps the text) — also where the font has the character itself, as the reference shaper does in this model (measured: Balinese,
     /// Kaithi, Chakma, Grantha, Tirhuta, Siddham, Dives Akuru vowels and consonants with nukta); then two characters that compose canonically
     /// are put together where the font has the composed character and either a mark follows a letter in a run that has marks (as the
@@ -475,6 +475,7 @@ public sealed partial class TextShaper
             return k;
         }
         int Middle(int k) => SakotBases(VowelModifiers(Vowels(Medials(ConsonantModifiers(k)))));
+        // S-A A259: finals follow every vowel sign — also the Sundanese pamaaeh, so a final after it forms no broken cluster, as the reference shaper sets it
         int Tail(int k)
         {
             k = Star(Star(Star(Middle(k), Use.FAbv), Use.FBlw), Use.FPst);
@@ -484,7 +485,7 @@ public sealed partial class TextShaper
         {
             if (C(k) is Use.R or Use.CS && C(k + 1) is Use.B or Use.GB) return k + 2;
             // a character of no class of its own (a space, punctuation, a symbol) carries the signs after it like a base, as with the reference
-            // shaper — no dotted circle after it
+            // shaper — no dotted circle after it (S-A A234)
             return C(k) is Use.B or Use.GB or Use.O ? k + 1 : -1;
         }
         int ViramaTail(int k)
@@ -531,6 +532,7 @@ public sealed partial class TextShaper
         if (C(i) is Use.O or Use.GB) Take(Math.Max(i + 1, SymbolTail(i + 1)), UseCluster.Symbol);
         if (C(i) == Use.FMPst) Take(i + 1, UseCluster.NonCluster, zwnj: false);
         var b = C(i) == Use.R ? i + 1 : i;
+        // S-A A238: a ZWNJ standing alone is such a broken cluster (any cluster may end with one), so it takes the dotted circle as its base
         Take(new[] { Tail(b), NumberJoinerTail(b), NumeralTail(b), SymbolTail(b), ViramaTail(b), SakotTail(b) }.Max(), UseCluster.Broken);
         Take(i + 1, UseCluster.NonCluster, zwnj: false);
         return (best.End - i, best.Kind);
@@ -614,7 +616,7 @@ public sealed partial class TextShaper
     /// moves towards the end — before the first glyph after the base (a vowel sign, medial, final, modifier or halant), else to the end —; then
     /// each pre-base vowel sign or vowel modifier (and the glyph pref formed; of glyphs a multiple substitution made only the first) moves to the
     /// front, behind the last halant or stacker before it that no ligature took. Pre-base medial consonants (Tai Tham U+1A55, Cham U+AA34,
-    /// Gurung Khema U+1612A) stay — the model leaves them to the font, as the reference shaper does.
+    /// Gurung Khema U+1612A) stay — the model leaves them to the font, as the reference shaper does (S-A A232).
     /// </summary>
     private static void ReorderUniversal(List<ShapedGlyph> run, int s, int e)
     {
@@ -640,7 +642,7 @@ public sealed partial class TextShaper
         && (run[i - 1].Formed & FormedMultiplied) != 0 && run[i - 1].Cluster == run[i].Cluster && string.IsNullOrEmpty(run[i].Text);
 
     /// <summary>
-    /// isol, init, medi and fina of the universal model by the place of each cluster in its word: a cluster after a cluster joins it (the first
+    /// isol, init, medi and fina of the universal model by the place of each cluster in its word (S-A A237): a cluster after a cluster joins it (the first
     /// becomes init, or medi after another, the last fina; a cluster alone isol); a character that forms no cluster (a final modifier alone) and
     /// the run's edges break the word. The lookups of the four features in LookupList order, each at the glyphs of its form.
     /// </summary>

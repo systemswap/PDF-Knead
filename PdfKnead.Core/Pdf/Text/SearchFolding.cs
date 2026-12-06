@@ -23,7 +23,7 @@ namespace PdfKnead.Core.Pdf.Text;
 /// Equivalent_Unified_Ideograph of the UCD 16.0.0, which for the Kangxi radicals is their compatibility decomposition) — producers write them
 /// into /ToUnicode for the ideograph they look like (No. 1194).</item>
 /// </list>
-/// The text read from the page is not changed — only what the search compares. Each folded character knows the place in the source it came
+/// The text read from the page is not changed — only what the search compares (S-A A241). Each folded character knows the place in the source it came
 /// from, so a hit marks exactly the glyphs whose folded text it covers.
 /// </summary>
 internal static partial class SearchFolding
@@ -132,7 +132,7 @@ internal static partial class SearchFolding
             if (n == 1 && char.IsSurrogate(text[i])) valid = false;
             i += n;
             if (i - n > start && Ignorable(cp)) continue;   // format characters within the unit (the first one is a kept joiner)
-            if (cp is 0x0F35 or 0x0F37) continue;            // Tibetan marks of emphasis, passed over in comparisons (13.4.1)
+            if (cp is 0x0F35 or 0x0F37) continue;            // Tibetan marks of emphasis, passed over in comparisons (Unicode 13.4.1)
             if (cp <= 0xFFFF && IsPresentationForm((char)cp))
                 piece.Append(Folded((char)cp));
             else if (Radical(cp) is var ideograph && ideograph > 0)
@@ -154,14 +154,14 @@ internal static partial class SearchFolding
             }
             result = Unicode16.Composed(result);
         }
-        // Balinese: surang as ra, cecek as nga, bisah as ha for searching (17.3.1)
+        // Balinese: surang as ra, cecek as nga, bisah as ha for searching (Unicode 17.3.1)
         if (result.AsSpan().IndexOfAnyInRange('\u1B02', '\u1B04') >= 0)
             result = result.Replace('\u1B02', 'ᬗ').Replace('\u1B03', 'ᬭ').Replace('\u1B04', 'ᬳ');
         return result;
     }
 
     /// <summary>
-    /// The spellings the standard asks to treat as the same, folded to one of them: Tamil shri with sha as with sa (12.6.3); the Malayalam
+    /// The spellings the standard asks to treat as the same, folded to one of them: Tamil shri with sha as with sa (Unicode 12.6.3); the Malayalam
     /// chillus of Unicode 5.0 (consonant, virama, ZWJ) as the atomic chillus U+0D7A–U+0D7E, ṉṯa written na, virama, rra as chillu-n, virama, rra
     /// (12.9.3); na, virama, ZWJ, rra is ambiguous (stacked or side by side) and stays.
     /// </summary>
@@ -225,7 +225,7 @@ internal static partial class SearchFolding
     internal static bool Ignorable(int cp) => Bidi.IsControl(cp) || cp is 0x00AD or 0x034F or 0x180E or >= 0x200B and <= 0x200D
         or >= 0x2060 and <= 0x2064 or >= 0x206A and <= 0x206F or 0xFEFF or >= 0x1BCA0 and <= 0x1BCA3 or 0xE0001 or >= 0xE0020 and <= 0xE007F;
 
-    /// <summary>ZWNJ and ZWJ after a virama or invisible stacker keep the distinction of the Indic orthographies (23.2.2).</summary>
+    /// <summary>ZWNJ and ZWJ after a virama or invisible stacker keep the distinction of the Indic orthographies (Unicode 23.2.2).</summary>
     private static bool KeptJoiner(int cp, int previous) => cp is 0x200C or 0x200D && IsVirama(previous);
 
     private static bool IsVirama(int cp) => cp > 0 && SyllableData.SyllabicOf(cp) is SyllabicCategory.Virama or SyllabicCategory.InvisibleStacker;
@@ -239,7 +239,7 @@ internal static partial class SearchFolding
     /// <summary>
     /// The unified ideograph a Kangxi radical or a CJK radical of the supplement is equivalent to (Equivalent_Unified_Ideograph, UCD 16.0.0;
     /// generated table <see cref="RadicalIdeographs"/>); 0 for any other character and for a radical without one (U+2E80). Only the search folds
-    /// them (The Unicode Standard 18.1.14: radicals and ideographs are different characters; the text read stays the radical; No. 1194).
+    /// them (The Unicode Standard 18.1.14: radicals and ideographs are different characters; the text read stays the radical; No. 1194; S-A A254).
     /// </summary>
     internal static int Radical(int cp) => cp is >= FirstRadical and <= LastRadical ? RadicalIdeographs[cp - FirstRadical] : 0;
 

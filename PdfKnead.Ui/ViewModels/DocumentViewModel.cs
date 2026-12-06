@@ -214,7 +214,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
 
     public string Folder => IsUntitled ? "" : System.IO.Path.GetDirectoryName(Path) ?? "";
 
-    public string PdfVersion => Document.Version;
+    public string PdfVersion => Document.Version.Text;
 
     /// <summary>Pages in their current order (a new list after large rearrangements).</summary>
     [ObservableProperty] public partial ObservableCollection<PageViewModel> Pages { get; private set; }

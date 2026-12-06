@@ -1,7 +1,7 @@
 namespace PdfKnead.Core.Pdf.Filters.Jpx;
 
 /// <summary>
-/// The Pixel Format box of ISO/IEC 15444-2, M.11.7.8 (Table M.35bis): how the bit pattern of a channel is read as a number. The reconstructed
+/// The Pixel Format box of ITU-T T.801, M.11.7.8 (Table M.35bis): how the bit pattern of a channel is read as a number. The reconstructed
 /// sample, as a two's complement integer of the channel's bit depth, is reinterpreted: as an integer (format 0, what the decoder does without
 /// the box), as a fixed point number with f fractional bits, as a floating point number with one sign bit, m mantissa bits and the remaining
 /// bits for the exponent, or as the mantissa and the exponent of a number split over two channels (V = mantissa · 2^(exponent − 136)). The
@@ -56,7 +56,7 @@ internal static class JpxPixelFormat
                 var negative = (pattern >> (bits - 1) & 1) != 0;
                 // the exponent field has up to 37 bits (a 38-bit channel without mantissa bits, Fits): field, bias and the all-ones value in
                 // 64 bits — in 32 bits the shifts wrapped from 32 exponent bits on, and bias, infinity and not a number came out wrong (M2,
-                // T.801 M.11.7.8, 23.11.2026)
+                // ITU-T T.801 M.11.7.8, 23.11.2026)
                 var exponent = pattern >> m & ((1L << e) - 1);
                 var mantissa = pattern & ((1L << m) - 1);
                 var bias = (1L << (e - 1)) - 1;
@@ -71,7 +71,8 @@ internal static class JpxPixelFormat
         }
     }
 
-    /// <summary>Whether a format makes the channel a fixed or floating point number, whose 1.0 is the full intensity (M.2.8, Table M.24bis).</summary>
+    /// <summary>Whether a format makes the channel a fixed or floating point number, whose 1.0 is the full intensity (ITU-T T.801, M.2.8,
+    /// Table M.24bis).</summary>
     public static bool IsNumber(int format) => Kind(format) is FixedPoint or FloatingPoint;
 
     /// <summary>A number split over a mantissa and an exponent channel (Table M.35bis): V = mantissa · 2^(exponent − 136).</summary>
@@ -82,7 +83,7 @@ internal static class JpxPixelFormat
         double.IsNaN(value) || value <= 0 ? (ushort)0 : value >= 1 ? (ushort)max : (ushort)Math.Round(value * max);
 
     /// <summary>
-    /// The number of a signed channel (ISO/IEC 15444-2, Table M.24bis: MAX 1.0 for signed fixed and floating point channels) as 16 bits in
+    /// The number of a signed channel (ITU-T T.801, Table M.24bis: MAX 1.0 for signed fixed and floating point channels) as 16 bits in
     /// the coding of a signed integer channel shifted by half its range: 32 768 + 32 767·x, so that x = (level − 2^15) / (2^15 − 1) — what
     /// the colour specifications read from signed channels. −1 … 1 is the range kept, beyond it clamped (M.2.8 leaves values out of range to
     /// the implementation), not a number is 0. Before the number was clamped to 0 … 1 like an unsigned one, and the negative half was lost

@@ -569,7 +569,7 @@ public sealed partial class DocumentViewModel
             MeasureText = current.Text;
             MeasureDetail = Detail(current);
         }
-        // the scale: that of the measurement, else the one at the pointer (12.9.1: the viewport of the first point decides)
+        // the scale: that of the measurement, else the one at the pointer (ISO 32000-2, 12.9.1: the viewport of the first point decides)
         string? scale = null;
         var known = true;
         if (current is not null) scale = current.Scale;

@@ -10,12 +10,15 @@ public static partial class PdfWriter
 {
     private sealed partial class Session
     {
+        /// <summary>The most entries of /Annots of one page that are read.</summary>
+        private const int MaxPageAnnotationsHere = 100_000;
+
         /// <summary>Where the marked content of a page of the copy lies, looked up once per page (index).</summary>
         private readonly Dictionary<int, IReadOnlyDictionary<int, RectD>> _markedGeometry = [];
 
         /// <summary>
         /// A new annotation on a page of the main file in a tagged copy gets an element of its own (docs/ABLAUFPLAN.md, 6.4 step 2; ISO 14289-1,
-        /// 7.18.1; ISO 14289-2, 8.9.2.1, 8.9.3.2; docs/FEHLERGEDAECHTNIS.md, No. 633): <paramref name="type"/> (Annot, or Form for a field) at the
+        /// 7.18.1; ISO 14289-2, 8.9.2.1, 8.9.3.2; docs/FEHLERGEDAECHTNIS.md, No. 633; S-B B27): <paramref name="type"/> (Annot, or Form for a field) at the
         /// place the containment rules allow next to the content it sits on — the element of the marked content at its anchor point (a note:
         /// its corner; others: their middle) — else beside the last element of the page; an object reference to it there, and its
         /// /StructParent the new key. Invisible annotations and widgets of size 0 stay out of the tree.
@@ -24,8 +27,8 @@ public static partial class PdfWriter
         private PdfObject? TagNewAnnotation(PdfDictionary annot, int number, PageItem item, int pageNumber, string type)
         {
             if (!ReferenceEquals(item.Source, _main) || StructureEdits() is not { } plan || PageIndexOf(pageNumber) is var page && page < 0) return null;
-            var flags = annot.GetInteger(PdfName.F) ?? 0;
-            if ((flags & 2) != 0 || (flags & 32) != 0 && (flags & 256) == 0) return null;
+            var flags = AnnotationFlagSet.Of(annot);
+            if (flags.Any(AnnotationFlags.Hidden) || flags.Any(AnnotationFlags.NoView) && !flags.Any(AnnotationFlags.ToggleNoView)) return null;
             if (Document.PdfRectangle.From(annot.Get(RectKey)) is not { } rect || rect.Width <= 0 || rect.Height <= 0) return null;
             var (x, y) = annot.GetName(PdfName.Subtype)?.Value == "Text" ? (rect.Left, rect.Top) : ((rect.Left + rect.Right) / 2, (rect.Bottom + rect.Top) / 2);
             if (!_markedGeometry.TryGetValue(page, out var geometry))
@@ -64,7 +67,7 @@ public static partial class PdfWriter
             if (!ReferenceEquals(item.Source, _main) || StructureEdits() is not { } plan || item.Page.Dictionary.Get(Annots) is not PdfArray annots) return;
             var own = ElementStore.For(item.Source, item.Page).Annotations;
             if (own.Count == 0) return;
-            for (var i = 0; i < annots.Count && i < 100_000; i++)
+            for (var i = 0; i < annots.Count && i < MaxPageAnnotationsHere; i++)
             {
                 if (annots[i] is not PdfReference reference || annots.Get(i) is not PdfDictionary annot || !own.Contains(annot) ||
                     NumberTree.KeyOf(annot.Get(StructParentKey)) is not { } key || plan.ElementForKey(key) is not { } element) continue;

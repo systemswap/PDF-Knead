@@ -41,14 +41,18 @@ public sealed partial class LocalizationTests : IDisposable
         var texts = new SortedSet<string>(StringComparer.Ordinal);
         var root = RepoRoot();
 
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "PdfKnead.Ui"), "*.axaml", SearchOption.AllDirectories))
+        // the FunktionManager is a program of its own beside PDF-Knead; its texts stand in the same table, so that a language file
+        // covers both programs
+        foreach (var project in new[] { "PdfKnead.Ui", "FunktionManager" })
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(root, project), "*.axaml", SearchOption.AllDirectories))
         {
+            if (file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")) continue;
             var xaml = File.ReadAllText(file);
             foreach (Match m in XamlAttribute().Matches(xaml)) texts.Add(WebUtility.HtmlDecode(m.Groups[1].Value));
             foreach (Match m in XamlElement().Matches(xaml)) texts.Add(WebUtility.HtmlDecode(m.Groups[1].Value));
         }
 
-        foreach (var project in new[] { "PdfKnead.Ui", "PdfKnead.Core", "PdfKnead.Rendering", "PdfKnead.Cli" })
+        foreach (var project in new[] { "PdfKnead.Ui", "PdfKnead.Core", "PdfKnead.Rendering", "PdfKnead.Cli", "FunktionManager" })
         foreach (var file in Directory.EnumerateFiles(Path.Combine(root, project), "*.cs", SearchOption.AllDirectories))
         {
             if (file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")) continue;
@@ -91,6 +95,61 @@ public sealed partial class LocalizationTests : IDisposable
         Assert.True(missing.Count == 0,
             $"{missing.Count} Texte ohne englische Übersetzung (in English.cs ergänzen):\n" +
             string.Join("\n", missing.Select(t => $"[{Quote(t)}] = {Quote(t)},")));
+    }
+
+    [GeneratedRegex(@"\b(Text|Content|PlaceholderText|Header|Watermark|ToolTip\.Tip)=""([^""{][^""]*)""")]
+    private static partial Regex FixedXamlText();
+
+    [GeneratedRegex(@"(Said\?\.Invoke\(|Say\(|Title\s*=\s*|Content\s*=\s*|Text\s*=\s*)\$?""[^""]*\p{L}")]
+    private static partial Regex FixedCodeText();
+
+    /// <summary>
+    /// The FunktionManager — the program for the IT of an organization, beside PDF-Knead — shows every text through the translation: no
+    /// view of it carries a fixed text with letters, and no message of its code is a fixed string. It had German texts only, in a
+    /// package whose main program speaks every language of the folder „languages“.
+    /// </summary>
+    [Fact]
+    public void FunctionManager_ShowsNoFixedText()
+    {
+        var folder = Path.Combine(RepoRoot(), "FunktionManager");
+        var breaches = new List<string>();
+        var translated = 0;
+        foreach (var file in Directory.EnumerateFiles(folder, "*.axaml"))
+        {
+            var lines = File.ReadAllLines(file);
+            for (var i = 0; i < lines.Length; i++)
+            {
+                translated += XamlAttribute().Matches(lines[i]).Count;
+                foreach (Match m in FixedXamlText().Matches(lines[i]))
+                    if (m.Groups[2].Value.Any(char.IsLetter)) breaches.Add($"{Path.GetFileName(file)}:{i + 1} {m.Value}");
+            }
+        }
+        foreach (var file in Directory.EnumerateFiles(folder, "*.cs"))
+        {
+            var lines = File.ReadAllLines(file);
+            for (var i = 0; i < lines.Length; i++)
+            {
+                translated += CsCall().Matches(lines[i]).Count;
+                if (FixedCodeText().IsMatch(lines[i])) breaches.Add($"{Path.GetFileName(file)}:{i + 1} {lines[i].Trim()}");
+            }
+        }
+        Assert.True(breaches.Count == 0, "fester Text im FunktionManager:\n" + string.Join("\n", breaches));
+        Assert.True(translated >= 30, $"nur {translated} übersetzte Texte gefunden — Muster passt nicht mehr");
+    }
+
+    /// <summary>
+    /// One German word with two meanings needs two texts: „Länge“ is the length a measurement shows and was also the longitude of a
+    /// place in a code — English showed the kind of measurement „Longitude“ (docs/FEHLERGEDAECHTNIS.md, No. 1318). The place of a
+    /// code names its two numbers with their own texts.
+    /// </summary>
+    [Fact]
+    public void English_LengthOfAMeasurement_IsNotTheLongitudeOfAPlace()
+    {
+        Assert.Equal("Length", English.Texts["Länge"]);
+        Assert.Equal("Longitude", English.Texts["Geografische Länge"]);
+        Assert.Equal("Latitude", English.Texts["Geografische Breite"]);
+        var place = PdfKnead.Core.Barcodes.BarcodeInterpreter.Interpret(PdfKnead.Core.Barcodes.BarcodeFormat.Qr, "geo:52.5,13.4");
+        Assert.Equal([Tr.T("Geografische Breite"), Tr.T("Geografische Länge")], place.Rows.Select(r => r.Label));
     }
 
     /// <summary>

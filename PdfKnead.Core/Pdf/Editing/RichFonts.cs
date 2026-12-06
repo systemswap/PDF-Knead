@@ -233,7 +233,7 @@ public static class RichFonts
         if (os2.Length < 64) return (false, false);
         var weight = BinaryPrimitives.ReadUInt16BigEndian(os2[4..]);
         var selection = BinaryPrimitives.ReadUInt16BigEndian(os2[62..]);
-        // bit 9 (oblique) from version 4 (31.2.20: versions 0–3 ignore bits 7–15; before always, No. 1152)
+        // bit 9 (oblique) from version 4 (OpenType 31.2.20: versions 0–3 ignore bits 7–15; before always, No. 1152)
         var oblique = BinaryPrimitives.ReadUInt16BigEndian(os2) >= 4 && (selection & 0x200) != 0;
         return (weight >= 600 || (selection & 0x20) != 0, (selection & 0x01) != 0 || oblique);
     }

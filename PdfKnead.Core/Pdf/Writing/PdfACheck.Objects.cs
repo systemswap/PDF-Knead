@@ -14,6 +14,11 @@ public static partial class PdfACheck
     /// <summary>The rules on every object reachable from the trailer: limits, streams, dictionaries wherever they are.</summary>
     private sealed partial class Run
     {
+        /// <summary>
+        /// The deepest nesting of dictionaries and arrays that a general walk through an object follows; anything deeper is not looked at.
+        /// </summary>
+        private const int MaxObjectDepth = 64;
+
         // ------------------------------------------------------------ All objects reachable from the trailer
 
         private void Objects()
@@ -22,7 +27,7 @@ public static partial class PdfACheck
             var seen = new HashSet<int>();
             void Refs(PdfObject obj, int depth)
             {
-                if (depth > 64) return;
+                if (depth > MaxObjectDepth) return;
                 switch (obj)
                 {
                     case PdfReference r:
@@ -58,7 +63,7 @@ public static partial class PdfACheck
                         break;
                 }
             }
-            if (seen.Count > 8_388_607) Add(PdfARules.ObjectCount, Tr.T("Die Datei hat mehr als 8 388 607 Objekte."));
+            if (seen.Count > PdfLimits.MaxObjectNumber) Add(PdfARules.ObjectCount, Tr.T("Die Datei hat mehr als 8 388 607 Objekte."));
             // objects nothing refers to are in the file all the same: the rules on syntax, values and filters hold for every object in it
             // (strict validators read each one, docs/FEHLERGEDAECHTNIS.md, No. 340)
             var size = (int)Math.Clamp(doc.Trailer.GetInteger(PdfName.Size) ?? 0, 0, MaxObjects);
@@ -80,7 +85,8 @@ public static partial class PdfACheck
             }
         }
 
-        /// <summary>What every stream must meet, used or not (6.1.7): its data in the file, packed only with filters the part allows.</summary>
+        /// <summary>What every stream must meet, used or not (ISO 19005-2, 6.1.7): its data in the file, packed only with filters the part
+        /// allows.</summary>
         private void StreamSyntax(PdfStream stream)
         {
             var dict = stream.Dictionary;
@@ -99,7 +105,7 @@ public static partial class PdfACheck
         private void Values(PdfObject obj, int depth)
         {
             // PDF/A-4 has no such limits; the dictionaries inside are still checked
-            if (depth > 64) return;
+            if (depth > MaxObjectDepth) return;
             var limits = _part.Limits();
             switch (obj)
             {
@@ -173,7 +179,7 @@ public static partial class PdfACheck
         }
 
         /// <summary>
-        /// The rules on a form or PostScript XObject the content draws (6.2.9; ISO 19005-1, 6.2.5–6.2.7): one only named in resources is not
+        /// The rules on a form or PostScript XObject the content draws (ISO 19005-2, 6.2.9; ISO 19005-1, 6.2.5–6.2.7): one only named in resources is not
         /// drawn and not judged.
         /// </summary>
         private void DrawnXObject(PdfDictionary dict)
@@ -238,10 +244,11 @@ public static partial class PdfACheck
                 Action(dict);
             // the action of an annotation or an outline item without a type (/S): an action of no allowed type (docs/FEHLERGEDAECHTNIS.md, No. 340)
             if (HoldsAction(dict) && dict.Get(PdfName.Get("A")) is PdfDictionary untyped && !untyped.ContainsKey(PdfName.Get("S"))) Action(untyped);
-            // font names are UTF-8 (6.1.8; part 4: 6.1.7) — every font in the file, also one no page shows (docs/FEHLERGEDAECHTNIS.md, No. 519)
+            // font names are UTF-8 (ISO 19005-2, 6.1.8; part 4: 6.1.7) — every font in the file, also one no page shows
+            // (docs/FEHLERGEDAECHTNIS.md, No. 519)
             if (dict.GetName(PdfName.Type)?.Value == "Font" && dict.GetName(PdfName.Get("BaseFont")) is { } fontName && !Utf8(fontName.Value))
                 Add(PdfARules.NamesUtf8, Tr.T("Der Name einer Schrift (/BaseFont) ist kein gültiges UTF-8."));
-            // structure type names are UTF-8 (6.1.8): of structure elements and in the role map
+            // structure type names are UTF-8 (ISO 19005-2, 6.1.8): of structure elements and in the role map
             if (dict.GetName(PdfName.Type)?.Value == "StructElem" && dict.GetName(PdfName.Get("S")) is { } structureType && !Utf8(structureType.Value))
                 Add(PdfARules.NamesUtf8, Tr.T("Der Name eines Strukturtyps ist kein gültiges UTF-8."));
             if (dict.GetDictionary(PdfName.Get("RoleMap")) is { } roles &&
@@ -265,11 +272,11 @@ public static partial class PdfACheck
                 _fileSpecs.Add(dict);
             }
             if (dict.Get(PdfName.Get("AF")) is PdfArray associated)
-                for (var i = 0; i < associated.Count && i < 10_000; i++)
+                for (var i = 0; i < associated.Count && i < PdfLimits.MaxAssociatedFiles; i++)
                     if (associated.Get(i) is PdfDictionary spec) _associated.Add(spec);
         }
 
-        /// <summary>An embedded file (6.8; ISO 19005-4, 6.9): in PDF/A-2 and PDF/A-4 a confirmed PDF/A file; its kind as a MIME type.</summary>
+        /// <summary>An embedded file (ISO 19005-2, 6.8; ISO 19005-4, 6.9): in PDF/A-2 and PDF/A-4 a confirmed PDF/A file; its kind as a MIME type.</summary>
         private void EmbeddedFile(PdfStream file)
         {
             if (PdfARules.AttachmentIsPdfA.Id(_part) is not null && !AllowedAttachment(StreamData(file), _part, Depth))
@@ -311,12 +318,12 @@ public static partial class PdfACheck
 
         /// <summary>The device space a transparency group's colour space stands for (ICC-based by its components, calibrated by kind).</summary>
         /// <summary>
-        /// A halftone (6.2.5): of type 1 or 5, without a name; a /TransferFunction only where ISO 32000 asks for it — for colourants other than the
-        /// primaries in a type 5 halftone, never for the primaries or a halftone of its own (<paramref name="colorant"/> null).
+        /// A halftone (ISO 19005-2, 6.2.5): of type 1 or 5, without a name; a /TransferFunction only where ISO 32000 asks for it — for colourants
+        /// other than the primaries in a type 5 halftone, never for the primaries or a halftone of its own (<paramref name="colorant"/> null).
         /// </summary>
         private void Halftone(PdfDictionary halftone, string? colorant, int depth)
         {
-            if (depth > 4) return;
+            if (depth > PdfLimits.MaxHalftoneNesting) return;
             var type = halftone.GetInteger(PdfName.Get("HalftoneType"));
             if (type is not (1 or 5)) Add(PdfARules.HalftoneType, Tr.T("Ein Grafikzustand hat ein Raster anderer Art als 1 oder 5 (/HalftoneType)."));
             if (halftone.ContainsKey(PdfName.Get("HalftoneName"))) Add(PdfARules.HalftoneName, Tr.T("Ein Raster nennt einen Rasternamen (/HalftoneName)."));

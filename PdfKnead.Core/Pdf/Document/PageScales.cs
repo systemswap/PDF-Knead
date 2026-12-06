@@ -33,7 +33,7 @@ public sealed record NumberFormat(string Unit, double Factor, char Fraction = 'D
             Text("RT", ","), Text("RD", "") is { Length: > 0 } rd ? rd : ".", Text("PS", " "), Text("SS", " "), dict.GetName(PdfName.Get("O"))?.Value == "P");
     }
 
-    /// <summary>As a number format dictionary (Table 268); entries with their default value are left out (Ablaufplan 7.6 f).</summary>
+    /// <summary>As a number format dictionary (ISO 32000-2, Table 268); entries with their default value are left out (Ablaufplan 7.6 f).</summary>
     public PdfDictionary ToDictionary()
     {
         static PdfString Text(string s) => new(PdfTextEncoding.Encode(s));
@@ -53,7 +53,8 @@ public sealed record NumberFormat(string Unit, double Factor, char Fraction = 'D
     }
 }
 
-/// <summary>A number format array: units in descending order of granularity (12.9, Table 267/268), with the formatting of 12.9.2.</summary>
+/// <summary>A number format array: units in descending order of granularity (ISO 32000-2, 12.9, Table 267/268), with the formatting of
+/// 12.9.2.</summary>
 /// <param name="Units">The units, the largest first.</param>
 public sealed record NumberFormats(IReadOnlyList<NumberFormat> Units)
 {
@@ -73,7 +74,7 @@ public sealed record NumberFormats(IReadOnlyList<NumberFormat> Units)
     /// <summary>The factor of the first unit (/C), applied to what the referring entry measures.</summary>
     public double Factor => Units[0].Factor;
 
-    /// <summary>As a number format array (Table 267).</summary>
+    /// <summary>As a number format array (ISO 32000-2, Table 267).</summary>
     public PdfArray ToArray() => new(Units.Select(u => (PdfObject)u.ToDictionary()));
 
     /// <summary>
@@ -234,8 +235,8 @@ public sealed record RectilinearMeasure(string Ratio, NumberFormats X, NumberFor
     }
 
     /// <summary>
-    /// A change in default user space in units of x (12.9, Table 267): x by the first factor of /X, y by that of /Y and /CYX; null where /Y is
-    /// given without /CYX (then distances and areas are not defined).
+    /// A change in default user space in units of x (ISO 32000-2, 12.9, Table 267): x by the first factor of /X, y by that of /Y and /CYX; null
+    /// where /Y is given without /CYX (then distances and areas are not defined).
     /// </summary>
     public (double X, double Y)? ToUnits(double dx, double dy)
     {
@@ -243,7 +244,7 @@ public sealed record RectilinearMeasure(string Ratio, NumberFormats X, NumberFor
         return YToX is { } cyx && double.IsFinite(cyx) ? (dx * X.Factor, dy * Y.Factor * cyx) : null;
     }
 
-    /// <summary>The length of a polyline in units of x (the sum of its pieces, 12.9.1); null if not defined.</summary>
+    /// <summary>The length of a polyline in units of x (the sum of its pieces, ISO 32000-2, 12.9.1); null if not defined.</summary>
     public double? Length(IReadOnlyList<(double X, double Y)> points)
     {
         double total = 0;
@@ -365,8 +366,8 @@ public static class PageScales
     }
 
     /// <summary>
-    /// The viewport that applies at a point: the last in drawing order whose /BBox contains it (12.9.1); for a measurement over several points,
-    /// that of the first point. Null if none contains it.
+    /// The viewport that applies at a point: the last in drawing order whose /BBox contains it (ISO 32000-2, 12.9.1); for a measurement over
+    /// several points, that of the first point. Null if none contains it.
     /// </summary>
     public static Viewport? At(IReadOnlyList<Viewport> viewports, double x, double y)
     {

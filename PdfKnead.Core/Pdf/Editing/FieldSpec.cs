@@ -1,10 +1,11 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using PdfKnead.Core.Pdf.Document;
 using PdfKnead.Core.Pdf.Objects;
 
 namespace PdfKnead.Core.Pdf.Editing;
 
-/// <summary>Visibility of a field (/F of the widget, Table 167).</summary>
+/// <summary>Visibility of a field (/F of the widget, ISO 32000-2, Table 167).</summary>
 public enum FieldVisibility
 {
     /// <summary>Visible and printed (Print).</summary>
@@ -20,7 +21,7 @@ public enum FieldVisibility
     PrintOnly,
 }
 
-/// <summary>Border style (/BS /S, Table 168).</summary>
+/// <summary>Border style (/BS /S, ISO 32000-2, Table 168).</summary>
 public enum FieldBorderStyle
 {
     /// <summary>Solid line (/S).</summary>
@@ -132,7 +133,7 @@ public sealed record FieldCalculation(CalcOperation Operation, IReadOnlyList<str
 }
 
 /// <summary>
-/// All properties of a form field and its widget that PDF Knead edits: read from the standard entries (12.7, 12.5.6.19) — also
+/// All properties of a form field and its widget that PDF Knead edits: read from the standard entries (ISO 32000-2, 12.7, 12.5.6.19) — also
 /// for fields of other programs — and written back there. Whatever PDF Knead does not know (custom scripts, further flags)
 /// stays as it was when writing back.
 /// </summary>
@@ -279,7 +280,7 @@ public sealed partial record FieldSpec
 
     /// <summary>
     /// Code field („QR-Feld“, „Barcode-Feld“): a text field whose value is drawn as this code. In the file it is read-only, so other
-    /// readers show the code saved last instead of letting the value be typed over as plain text; PDF Knead fills it in unless
+    /// readers show the code saved last instead of letting the value be typed over as plain text (S-B B17); PDF Knead fills it in unless
     /// <see cref="ReadOnly"/> is set (stored with the look). Null for every other field.
     /// </summary>
     public CodeLook? Code { get; init; }
@@ -340,16 +341,15 @@ public sealed partial record FieldSpec
     /// <param name="widget">The widget annotation dictionary; other /F bits stay.</param>
     public void WriteVisibility(PdfDictionary widget)
     {
-        var f = widget.GetInteger(F) ?? 0;
-        f &= ~(2L | 4 | 32);
-        f |= Visibility switch
+        var flags = AnnotationFlagSet.Of(widget) & ~(AnnotationFlags.Hidden | AnnotationFlags.Print | AnnotationFlags.NoView);
+        flags |= Visibility switch
         {
-            FieldVisibility.Hidden => 2L,
-            FieldVisibility.NoPrint => 0L,
-            FieldVisibility.PrintOnly => 32L | 4,
-            _ => 4L,
+            FieldVisibility.Hidden => AnnotationFlags.Hidden,
+            FieldVisibility.NoPrint => AnnotationFlags.None,
+            FieldVisibility.PrintOnly => AnnotationFlags.NoView | AnnotationFlags.Print,
+            _ => AnnotationFlags.Print,
         };
-        widget.Set(F, PdfInteger.Of(f));
+        widget.Set(F, flags.ToPdf());
     }
 
     /// <summary>Whether the field shows text (font, size and alignment apply).</summary>
@@ -377,7 +377,7 @@ public sealed partial record FieldSpec
         get
         {
             var f = OtherFlags & ~Managed(Kind);
-            // a code field is read-only for other readers whatever PDF Knead's own setting; its content may span lines (GiroCode)
+            // a code field is read-only for other readers whatever PDF Knead's own setting (S-B B17); its content may span lines (GiroCode)
             if (ReadOnly || Code is not null) f |= FlagReadOnly;
             if (Code is not null && Kind == FormFieldKind.Text) f |= FlagMultiline;
             if (Required) f |= FlagRequired;
@@ -445,10 +445,10 @@ public sealed partial record FieldSpec
             "U" => FieldBorderStyle.Underline,
             _ => FieldBorderStyle.Solid,
         };
-        var annotationFlags = widget.GetInteger(F) ?? 0;
-        var visibility = (annotationFlags & 2) != 0 ? FieldVisibility.Hidden
-            : (annotationFlags & 32) != 0 ? FieldVisibility.PrintOnly
-            : (annotationFlags & 4) == 0 ? FieldVisibility.NoPrint
+        var annotationFlags = AnnotationFlagSet.Of(widget);
+        var visibility = annotationFlags.Any(AnnotationFlags.Hidden) ? FieldVisibility.Hidden
+            : annotationFlags.Any(AnnotationFlags.NoView) ? FieldVisibility.PrintOnly
+            : !annotationFlags.Any(AnnotationFlags.Print) ? FieldVisibility.NoPrint
             : FieldVisibility.Visible;
         var caption = mk?.GetString(CA)?.ToText() ?? "";
         var formatScript = Script(field.Widget, F) ?? Script(field.Field, F);

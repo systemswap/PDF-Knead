@@ -157,7 +157,7 @@ internal sealed class IccTransform
     /// <summary>
     /// The black point of a source profile for black point compensation, as ISO 18619 detects it (the procedure published for it; the PDF
     /// Association's AN001 only states the aim — the darkest colour of the source onto the darkest of the destination — and names ISO 18619;
-    /// docs/FEHLERGEDAECHTNIS.md, No. 1129):
+    /// docs/FEHLERGEDAECHTNIS.md, No. 1129; S-B B03):
     /// <list type="bullet">
     /// <item>DeviceLink, abstract and named colour profiles and absolute colorimetric: none;</item>
     /// <item>version 4 or later, perceptual or saturation: the black of the perceptual reference medium (its tables are made for it), for a

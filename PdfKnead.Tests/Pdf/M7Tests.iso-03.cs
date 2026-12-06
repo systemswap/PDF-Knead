@@ -667,7 +667,7 @@ public sealed partial class M7NormTests
     }
 
     /// <summary>
-    /// 9.7.5.4 sentence 5 (reader, special rule A198): the norm has a code whose CID has no glyph take the notdef CID of its code — code 05h
+    /// 9.7.5.4 sentence 5 (reader, S-A A198): the norm has a code whose CID has no glyph take the notdef CID of its code — code 05h
     /// maps to CID 7, which the embedded CID-keyed CFF lacks, its notdef range gives CID 100. Two of three reference readers draw nothing for
     /// a CID without a glyph (probes K7/K8, 25.11.2026), and so does PDF-Knead: otherwise subsets without a space glyph showed boxes where
     /// those readers show nothing.

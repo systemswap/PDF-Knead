@@ -278,8 +278,8 @@ public static class BarcodeInterpreter
         if (parts.Length >= 2 && double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var lat)
             && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var lon) && Math.Abs(lat) <= 90 && Math.Abs(lon) <= 180)
         {
-            rows.Add((Tr.T("Breite"), lat.ToString("0.######", Tr.Culture) + "°"));
-            rows.Add((Tr.T("Länge"), lon.ToString("0.######", Tr.Culture) + "°"));
+            rows.Add((Tr.T("Geografische Breite"), lat.ToString("0.######", Tr.Culture) + "°"));
+            rows.Add((Tr.T("Geografische Länge"), lon.ToString("0.######", Tr.Culture) + "°"));
         }
         else rows.Add((Tr.T("Inhalt"), text));
         return Make(Tr.T("Ort"), rows);

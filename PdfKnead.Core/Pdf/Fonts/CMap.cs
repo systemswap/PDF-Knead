@@ -81,6 +81,8 @@ public sealed class CMap
         var cmap = new CMap();
         var tokens = new Tokenizer(data);
         var operands = new List<Token>();
+        // S-A A199, S-A A216: the braces of a procedure are passed over and the mappings in its body count; mappings before the codespace
+        // and blocks of more than 100 entries are read as well — as most common readers read them
         while (tokens.Next() is { } token)
         {
             if (token.Kind != TokenKind.Keyword)
@@ -181,7 +183,7 @@ public sealed class CMap
 
     /// <summary>
     /// Reads the next code starting at <paramref name="pos"/> (ISO 32000-2, 9.7.6.2): as many bytes as needed until the code lies in
-    /// a codespace range of that length.
+    /// a codespace range of that length (S-A A217).
     /// </summary>
     /// <param name="s">The string bytes.</param>
     /// <param name="pos">Start position; must be inside <paramref name="s"/>.</param>
@@ -203,7 +205,7 @@ public sealed class CMap
             foreach (var index in candidates)
                 if (_codespace[index] is var range && range.Bytes == n && Prefix(range, s, pos, n) == n) return n;
         }
-        // no range matches (9.7.6.3): the length of the range with the longest partial match — the most leading bytes within its bounds,
+        // no range matches (ISO 32000-2, 9.7.6.3): the length of the range with the longest partial match — the most leading bytes within its bounds,
         // of equal ones the shortest codes; if the first byte starts no range, the shortest range. Before, always the shortest range: a
         // broken two-byte code was split, and its second byte read as a code of its own (docs/FEHLERGEDAECHTNIS.md, No. 771)
         // (only the ranges the first byte can start can match a byte at all)
@@ -238,7 +240,7 @@ public sealed class CMap
 
     /// <summary>
     /// How many of the first <paramref name="count"/> bytes from <paramref name="pos"/> lie within the bounds of <paramref name="range"/>, byte
-    /// by byte (9.7.6.2: each byte between the corresponding bytes of the lower and upper bound — not the code as a number).
+    /// by byte (ISO 32000-2, 9.7.6.2: each byte between the corresponding bytes of the lower and upper bound — not the code as a number).
     /// </summary>
     private static int Prefix((int Bytes, uint Low, uint High) range, ReadOnlySpan<byte> s, int pos, int count)
     {
@@ -275,6 +277,8 @@ public sealed class CMap
     /// <returns>The CID; 0 if the code is not mapped.</returns>
     public int ToCid(uint code, int length)
     {
+        // S-A A193: a code outside every codespace range is not set to CID 0 — it keeps the CID its mapping gives, as two of three common
+        // readers show it
         // of a single mapping and the ranges the later one in the file (Adobe TN 5014, 5.2; measured: all three reference readers take the
         // later of two ranges, two of them a range after a single mapping) — before, single mappings always and of the ranges the first
         // (docs/FEHLERGEDAECHTNIS.md, No. 1141)
@@ -282,9 +286,10 @@ public sealed class CMap
         _cidIndex ??= RangeIndex.Build(_cidRanges.Select(r => (r.Bytes, r.Low, r.High)).ToList(), last: true);
         if (_cidIndex.Find(length, code) is var i and >= 0 && _cidRanges[i].Order > single.Order) return _cidRanges[i].Cid + (int)(code - _cidRanges[i].Low);
         if (single.Order >= 0) return single.Cid;
+        // S-A A215: the CMap named by usecmap comes after the own mappings, wherever usecmap stands in the file
         if (_base?.ToCid(code, length) is > 0 and var inherited) return inherited;
         if (_identity) return (int)code;
-        // encoding CMap written in ToUnicode notation (bfchar/bfrange instead of cidchar/cidrange, bug920426): target taken as the CID, as in other readers
+        // encoding CMap written in ToUnicode notation (bfchar/bfrange instead of cidchar/cidrange, bug920426): target taken as the CID, as in other readers (S-A A35)
         if (_base is null && _cidSingles.Count == 0 && _cidRanges.Count == 0 && ToUnicode(code, length) is { Length: 1 } bf) return bf[0];
         return NotdefCid(code, length);
     }
@@ -354,7 +359,7 @@ public sealed class CMap
             }
             return Utf16(dst);
         }
-        // some ToUnicode CMaps give codes with a different length than the font uses: search leniently
+        // some ToUnicode CMaps give codes with a different length than the font uses: search leniently (S-A A36)
         // (look up directly per length instead of iterating over all entries)
         for (var bytes = 1; bytes <= 4; bytes++)
             if (bytes != length && _unicodeSingles.TryGetValue((bytes, code), out text)) return text;

@@ -1,11 +1,12 @@
 using System.Globalization;
 using System.Text;
+using PdfKnead.Core.Pdf.Document;
 using PdfKnead.Core.Pdf.Objects;
 
 namespace PdfKnead.Core.Pdf.Content;
 
 /// <summary>
-/// Builds an appearance for annotations without /AP, as common PDF readers do: Square, Circle, Line,
+/// Builds an appearance for annotations without /AP, as common PDF readers do (S-A A49): Square, Circle, Line,
 /// PolyLine, Polygon, Ink, the text markups Highlight, Underline, StrikeOut and Squiggly, the icon of a Text note and of a file attachment — from /Rect,
 /// /C, /IC, /BS or /Border, /CA, /L, /LE, /Vertices, /InkList and /QuadPoints. The result is a form XObject in page space
 /// (BBox = /Rect, extended to the points where necessary) that is drawn like a stored appearance; line endings (/LE) follow widely used readers.
@@ -56,9 +57,9 @@ internal static class AnnotationAppearance
                 break;
             case "FileAttachment":
             {
-                // File attachment without an appearance (test file example_041): the icon its /Name asks for (12.5.6.15 Table 187: PushPin, the default,
-                // Paperclip, Graph, Tag; readers should provide them, two of the three reference readers draw one), square in the top-left corner
-                // of /Rect, 20 pt where /Rect has no area; colour /C, otherwise light grey (docs/FEHLERGEDAECHTNIS.md, No. 893).
+                // File attachment without an appearance (test file example_041): the icon its /Name asks for (ISO 32000-2, 12.5.6.15 Table 187:
+                // PushPin, the default, Paperclip, Graph, Tag; readers should provide them, two of the three reference readers draw one), square in
+                // the top-left corner of /Rect, 20 pt where /Rect has no area; colour /C, otherwise light grey (docs/FEHLERGEDAECHTNIS.md, No. 893).
                 var side = rect.Width >= 1 && rect.Height >= 1 ? Math.Min(rect.Width, rect.Height) : NoteSize;
                 rect = new Document.PdfRectangle(rect.Left, rect.Top - side, rect.Left + side, rect.Top);
                 AttachmentIcon(sb, annot.GetName(PdfName.Get("Name"))?.Value, Color(annot.GetArray(PdfName.Get("C")), stroking: false) ?? AttachmentFill, rect);
@@ -133,7 +134,7 @@ internal static class AnnotationAppearance
         }
         // If the points lie outside /Rect (test file issue13447: /Rect written by another program that had rotated the page),
         // the other readers still draw them completely, so the box encloses them as well. Otherwise it stays /Rect.
-        // An empty /Rect (only a position, see RectOf) adds nothing: the box is that of the points.
+        // An empty /Rect (only a position, see RectOf) adds nothing: the box is that of the points (S-A A50).
         var box = rect;
         if (bounds.Valid)
         {
@@ -218,7 +219,7 @@ internal static class AnnotationAppearance
         if (normal is null or PdfNull && annot.GetName(PdfName.Subtype)?.Value is not ("Widget" or "FreeText") && Build(annot, rect) is { } generated &&
             Document.PdfRectangle.From(generated.Dictionary.Get(PdfName.Get("BBox"))) is { } built)
             box = built;
-        if (((annot.GetInteger(PdfName.Get("F")) ?? 0) & 16) == 0 || pageRotate % 360 == 0) return box;
+        if (!AnnotationFlagSet.Of(annot).Any(AnnotationFlags.NoRotate) || pageRotate % 360 == 0) return box;
         var turn = Graphics.Matrix.Translate(-rect.Left, -rect.Top) * Graphics.Matrix.Rotate(pageRotate) * Graphics.Matrix.Translate(rect.Left, rect.Top);
         var turned = turn.TransformBounds(Graphics.RectD.FromLtrb(box.Left, box.Bottom, box.Right, box.Top));
         return new Document.PdfRectangle(Math.Min(box.Left, turned.Left), Math.Min(box.Bottom, turned.Top), Math.Max(box.Right, turned.Right), Math.Max(box.Top, turned.Bottom));
@@ -228,7 +229,7 @@ internal static class AnnotationAppearance
     /// Returns the /Rect of an annotation. For a note (Text) an empty /Rect (test file rc_annotation: [50 50 50 50]) is accepted
     /// as well, because its icon only needs the top-left corner; so it is for lines, polylines, polygons and ink, which are drawn from
     /// their points when they have no appearance of their own (test file annotation-line-without-appearance-empty-Rect: [0 0 0 0]; other
-    /// readers draw the line; docs/FEHLERGEDAECHTNIS.md, No. 244). Null if there is no usable rectangle.
+    /// readers draw the line; docs/FEHLERGEDAECHTNIS.md, No. 244; S-A A50). Null if there is no usable rectangle.
     /// </summary>
     public static Document.PdfRectangle? RectOf(PdfDictionary annot)
     {
@@ -335,7 +336,7 @@ internal static class AnnotationAppearance
     }
 
     /// <summary>
-    /// Draws the line endings /LE [start end] of Line and PolyLine (other readers draw them): arrows, square, circle,
+    /// Draws the line endings /LE [start end] of Line and PolyLine (other readers draw them; S-A A51): arrows, square, circle,
     /// diamond, butt and slash, scaled with the stroke width as in widely used readers. Closed shapes are filled with /IC.
     /// (x0, y0) is the start, (x1, y1) the point after it; (x2, y2) the end, (x3, y3) the point before it.
     /// </summary>

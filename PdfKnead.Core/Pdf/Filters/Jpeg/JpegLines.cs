@@ -126,7 +126,7 @@ internal static class JpegLines
             parts[i] = (components[c].H, components[c].V);
         }
         int hMax = components.Max(c => c.H), vMax = components.Max(c => c.V);
-        // one component alone is coded block by block (T.81, A.2.2), several in MCUs of their sampling factors
+        // one component alone is coded block by block (ITU-T T.81, A.2.2), several in MCUs of their sampling factors
         var single = ns == 1;
         int mcuWidth = single ? 8 * hMax / parts[0].H : 8 * hMax, mcuHeight = single ? 8 * vMax / parts[0].V : 8 * vMax;
         int mcusWide = (width + mcuWidth - 1) / mcuWidth, mcusHigh = (height + mcuHeight - 1) / mcuHeight;

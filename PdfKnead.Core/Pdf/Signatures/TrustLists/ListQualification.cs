@@ -120,7 +120,7 @@ public sealed record QualifierCriteria(string Assert, IReadOnlyList<IReadOnlyDic
 }
 
 /// <summary>
-/// What the EU trusted lists say about a certificate, at its issuance and at the time of signing (ETSI TS 119 615; EN 319 102-1, 5.2.4):
+/// What the EU trusted lists say about a certificate, at its issuance and at the time of signing (ETSI TS 119 615; ETSI EN 319 102-1, 5.2.4):
 /// qualified or not, of which kind, on a qualified device or not — the list's qualifiers taking precedence over the certificate's own
 /// statements (docs/FEHLERGEDAECHTNIS.md, No. 484).
 /// </summary>

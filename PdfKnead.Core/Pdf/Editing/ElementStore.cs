@@ -13,6 +13,9 @@ namespace PdfKnead.Core.Pdf.Editing;
 /// </summary>
 public static class ElementStore
 {
+    /// <summary>The most partial areas of a stored redaction mark that are read; areas beyond it are not read.</summary>
+    private const int MaxRedactionAreas = 10_000;
+
     /// <summary>Annotation entry holding the kind and settings of the element.</summary>
     public static readonly PdfName Key = PdfName.Get("PDFK_Element");
 
@@ -41,7 +44,7 @@ public static class ElementStore
         Groesse = PdfName.Get("Groesse"), Farbe = PdfName.Get("Farbe"), Ausrichtung = PdfName.Get("Ausrichtung"),
         Umbruch = PdfName.Get("Umbruch"), Drehung = PdfName.Get("Drehung"), Bild = PdfName.Get("Bild"), ZeilenhoeheSchrift = PdfName.Get("ZeilenhoeheSchrift"),
         Beschriftung = PdfName.Get("Beschriftung"), Bereiche = PdfName.Get("Bereiche"), Rect = PdfName.Get("Rect"), V = PdfName.Get("V"), T = PdfName.Get("T"),
-        Annots = PdfName.Get("Annots"), Parent = PdfName.Get("Parent"), Fuer = PdfName.Get("Fuer"), FuerZustand = PdfName.Get("FuerZustand"),
+        Annots = PdfName.Get("Annots"), Fuer = PdfName.Get("Fuer"), FuerZustand = PdfName.Get("FuerZustand"),
         Formart = PdfName.Get("Formart"), Rand = PdfName.Get("Rand"), Fuellung = PdfName.Get("Fuellung"), Breite = PdfName.Get("Breite"),
         Gestrichelt = PdfName.Get("Gestrichelt"), Deckkraft = PdfName.Get("Deckkraft"), Anfang = PdfName.Get("Anfang"), Ende = PdfName.Get("Ende"),
         Kette = PdfName.Get("Kette"), Verborgen = PdfName.Get("Verborgen"), Grund = PdfName.Get("Grund"), GrundCode = PdfName.Get("GrundCode"), GrundGrundlage = PdfName.Get("GrundGrundlage"),
@@ -160,7 +163,7 @@ public static class ElementStore
                 // Partial areas relative to the rectangle (0 to 1); without them the whole rectangle applies
                 var areas = new List<PdfRectangle>();
                 if (data.GetArray(Bereiche) is { } list)
-                    for (var i = 0; i < list.Count && i < 10_000; i++)
+                    for (var i = 0; i < list.Count && i < MaxRedactionAreas; i++)
                         if (PdfRectangle.From(list.Get(i)) is { } a && UnitArea(a) is { } unit) areas.Add(unit);
                 return new RedactionElement
                 {
@@ -318,17 +321,8 @@ public static class ElementStore
             ? new PdfRectangle(Math.Clamp(a.Left, 0, 1), Math.Clamp(a.Bottom, 0, 1), Math.Clamp(a.Right, 0, 1), Math.Clamp(a.Top, 0, 1))
             : null;
 
-    /// <summary>Field property from the widget or inherited from a parent field (depth limited).</summary>
-    private static PdfObject? Field(PdfDictionary widget, PdfName key)
-    {
-        var current = widget;
-        for (var depth = 0; depth < 8 && current is not null; depth++)
-        {
-            if (current.Get(key) is not PdfNull and var value) return value;
-            current = current.GetDictionary(Parent);
-        }
-        return null;
-    }
+    /// <summary>Field property from the widget or inherited from a parent field.</summary>
+    private static PdfObject? Field(PdfDictionary widget, PdfName key) => ParentChain.Value(widget, key);
 
     /// <summary>Converts an image as PDF Knead writes it (RGB, 8 bit, alpha as /SMask grey 8 bit) back into pixels.</summary>
     private static Imaging.RgbaImage? ReadImage(PdfDocument doc, PdfStream stream)

@@ -10,7 +10,7 @@ namespace PdfKnead.Core.Fonts;
 /// <remarks>Every offset is checked against its table: a damaged or prepared font only loses images and never reads outside the file.</remarks>
 internal static class BitmapLocation
 {
-    /// <summary>Length of a BitmapSize record (14.1).</summary>
+    /// <summary>Length of a BitmapSize record (OpenType 14.1).</summary>
     internal const int BitmapSizeLength = 48;
 
     /// <summary>Strikes read at most (numSizes is a uint32).</summary>
@@ -71,7 +71,7 @@ internal static class BitmapLocation
     }
 
     /// <summary>
-    /// The image data of <paramref name="glyph"/> in a strike: the first IndexSubtableRecord whose range holds it decides (14.2; a later one
+    /// The image data of <paramref name="glyph"/> in a strike: the first IndexSubtableRecord whose range holds it decides (OpenType 14.2; a later one
     /// is not searched when it has no image); null if no record holds it or its index subtable gives no image data inside the data table.
     /// </summary>
     internal static Located? Find(in Tables tables, in Strike strike, int glyph)
@@ -88,7 +88,7 @@ internal static class BitmapLocation
     }
 
     /// <summary>
-    /// The image data of a glyph through one index subtable (14.3): <paramref name="index"/> is its place in the range of the record
+    /// The image data of a glyph through one index subtable (OpenType 14.3): <paramref name="index"/> is its place in the range of the record
     /// (glyph − firstGlyphIndex), used by formats 1–3; formats 4 and 5 search <paramref name="glyph"/> in their list, starting at
     /// <paramref name="known"/> when it is the glyph's place there (the scrubber reads each list once).
     /// </summary>

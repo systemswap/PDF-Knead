@@ -16,18 +16,25 @@ namespace PdfKnead.Core.Pdf.Writing;
 /// </summary>
 internal static class HiddenContent
 {
+    /// <summary>The most entries of the /Annots array of a page that are looked at.</summary>
+    private const int MaxPageAnnotationsHere = 100_000;
+
+    /// <summary>The most entries of /Fields or of the /Kids of a field that are looked at; entries beyond it are not looked at.</summary>
+    private const int MaxFieldKidsHere = 100_000;
+
+    /// <summary>The most targets of a hide action (/T as an array) that are read; targets beyond it are not read.</summary>
+    private const int MaxHideTargets = 10_000;
+
     /// <summary>Stays although invisible: name (field name or annotation type) and the localised reason.</summary>
     internal sealed record Kept(PdfDictionary Annotation, string Name, string Reason, bool ByScript);
 
     internal sealed record AnnotationScan(List<PdfDictionary> Unseen, List<Kept> Kept);
 
-    private static readonly PdfName F = PdfName.Get("F"), Rect = PdfName.Get("Rect"), T = PdfName.Get("T"), Parent = PdfName.Get("Parent"),
+    private static readonly PdfName Rect = PdfName.Get("Rect"), T = PdfName.Get("T"),
         Ft = PdfName.Get("FT"), Annots = PdfName.Get("Annots"), S = PdfName.Get("S"), A = PdfName.Get("A"), AA = PdfName.Get("AA"),
         Js = PdfName.Get("JS"), H = PdfName.Get("H"), Next = PdfName.Get("Next"), Names = PdfName.Get("Names"), JavaScript = PdfName.Get("JavaScript"),
         OpenAction = PdfName.Get("OpenAction"), AcroForm = PdfName.Get("AcroForm"), Xfa = PdfName.Get("XFA"), Fields = PdfName.Get("Fields"),
         Outlines = PdfName.Get("Outlines"), First = PdfName.Get("First"), Kids = PdfName.Get("Kids");
-
-    private const int Hidden = 2, Print = 4, NoZoom = 8, NoView = 32;
 
     /// <summary>
     /// Visible area for "lies beside the page": the crop box, unless it does not meet the media box at all (a broken value;
@@ -48,7 +55,7 @@ internal static class HiddenContent
         var scan = new AnnotationScan([], []);
         if (page.Dictionary.Get(Annots) is not PdfArray annots) return scan;
         var crop = VisibleBox(page);
-        for (var i = 0; i < annots.Count && i < 100_000; i++)
+        for (var i = 0; i < annots.Count && i < MaxPageAnnotationsHere; i++)
         {
             if (annots.Get(i) is not PdfDictionary annot || annot.GetName(PdfName.Subtype)?.Value is "Popup" || !Unseen(annot, crop)) continue;
             if (ElementStore.IsOwn(doc, page, annot)) continue;
@@ -61,13 +68,13 @@ internal static class HiddenContent
     /// <summary>
     /// Hidden (Hidden; NoView without Print, because printed it would be visible), without area (except note icons, which
     /// appear at a fixed size) or entirely beside the visible page. Without an appearance of its own, an annotation counts where the
-    /// display draws it — a line from its points even with an empty /Rect, as other readers draw it too (docs/FEHLERGEDAECHTNIS.md, No. 244).
+    /// display draws it — a line from its points even with an empty /Rect, as other readers draw it too (docs/FEHLERGEDAECHTNIS.md, No. 244; S-A A53).
     /// </summary>
     private static bool Unseen(PdfDictionary annot, PdfRectangle crop)
     {
-        var flags = (int)(annot.GetInteger(F) ?? 0);
-        if ((flags & Hidden) != 0 || (flags & NoView) != 0 && (flags & Print) == 0) return true;
-        var icon = annot.GetName(PdfName.Subtype)?.Value == "Text" || (flags & NoZoom) != 0;
+        var flags = AnnotationFlagSet.Of(annot);
+        if (flags.Any(AnnotationFlags.Hidden) || flags.Any(AnnotationFlags.NoView) && !flags.Any(AnnotationFlags.Print)) return true;
+        var icon = annot.GetName(PdfName.Subtype)?.Value == "Text" || flags.Any(AnnotationFlags.NoZoom);
         if (annot.GetDictionary(PdfName.Get("AP"))?.Get(PdfName.N) is null or PdfNull &&
             Content.AnnotationAppearance.DrawnBounds(annot, 0) is { Width: >= 0.01, Height: >= 0.01 } drawn)
             return drawn.Right <= crop.Left || drawn.Left >= crop.Right || drawn.Top <= crop.Bottom || drawn.Bottom >= crop.Top;
@@ -83,8 +90,7 @@ internal static class HiddenContent
         var deps = DependenciesOf(doc);
         var widget = annot.GetName(PdfName.Subtype)?.Value == "Widget";
         // The field and its parents: an action or a script can refer to any of them
-        var chain = new List<PdfDictionary>();
-        for (PdfDictionary? d = annot; d is not null && chain.Count < 32; d = d.Get(Parent) as PdfDictionary) chain.Add(d);
+        var chain = ParentChain.Of(annot).ToList();
         if (widget && chain.Any(d => d.GetName(Ft)?.Value == "Sig")) return (Tr.T("Unterschriftsfeld"), false);
         if (chain.Any(deps.ShownByAction.Contains)) return (Tr.T("eine Aktion kann es zeigen"), false);
         var names = widget ? FieldNames(chain) : [];
@@ -116,8 +122,7 @@ internal static class HiddenContent
 
     private static string NameOf(PdfDictionary annot)
     {
-        var chain = new List<PdfDictionary>();
-        for (PdfDictionary? d = annot; d is not null && chain.Count < 32; d = d.Get(Parent) as PdfDictionary) chain.Add(d);
+        var chain = ParentChain.Of(annot).ToList();
         return FieldNames(chain).FirstOrDefault() ?? annot.GetName(PdfName.Subtype)?.Value ?? "?";
     }
 
@@ -151,7 +156,8 @@ internal static class HiddenContent
         {
             Action(catalog.Get(OpenAction));
             Triggers(catalog);
-            if (catalog.GetDictionary(Names)?.GetDictionary(JavaScript) is { } tree) NameTree(tree, 0);
+            if (catalog.GetDictionary(Names)?.GetDictionary(JavaScript) is { } tree)
+                foreach (var (_, script) in NameTree.Entries(tree)) Action(script);
             if (catalog.GetDictionary(AcroForm) is { } form)
             {
                 deps.Xfa = form.ContainsKey(Xfa);
@@ -163,7 +169,7 @@ internal static class HiddenContent
         {
             Triggers(page.Dictionary);
             if (page.Dictionary.Get(Annots) is not PdfArray annots) continue;
-            for (var i = 0; i < annots.Count && i < 100_000; i++)
+            for (var i = 0; i < annots.Count && i < MaxPageAnnotationsHere; i++)
                 if (annots.Get(i) is PdfDictionary annot)
                 {
                     Action(annot.Get(A));
@@ -183,20 +189,10 @@ internal static class HiddenContent
                 foreach (var (key, _) in triggers.Entries) Action(triggers.Get(key));
         }
 
-        void NameTree(PdfDictionary node, int depth)
-        {
-            if (depth > 32 || !seen.Add(node)) return;
-            if (node.GetArray(Names) is { } pairs)
-                for (var i = 1; i < pairs.Count; i += 2) Action(pairs.Get(i));
-            if (node.GetArray(Kids) is { } kids)
-                for (var i = 0; i < kids.Count; i++)
-                    if (kids.Get(i) is PdfDictionary kid) NameTree(kid, depth + 1);
-        }
-
         void FieldTree(PdfArray fields, int depth)
         {
-            if (depth > 32) return;
-            for (var i = 0; i < fields.Count && i < 100_000; i++)
+            if (depth > PdfLimits.MaxFieldTreeDepth) return;
+            for (var i = 0; i < fields.Count && i < MaxFieldKidsHere; i++)
                 if (fields.Get(i) is PdfDictionary field && seen.Add(field))
                 {
                     Action(field.Get(A));
@@ -224,7 +220,7 @@ internal static class HiddenContent
 
         void Action(PdfObject? value, int depth = 0)
         {
-            if (depth > 8 || value?.AsDictionary() is not { } action || !seen.Add(action) || ++deps.Actions > 100_000) return;
+            if (depth > PdfLimits.MaxActionChain || value?.AsDictionary() is not { } action || !seen.Add(action) || ++deps.Actions > 100_000) return;
             switch (action.GetName(S)?.Value)
             {
                 case "JavaScript" when deps.ScriptChars < 16 << 20:
@@ -266,7 +262,7 @@ internal static class HiddenContent
                     deps.ShownByAction.Add(dict);
                     break;
                 case PdfArray list when depth == 0:
-                    for (var i = 0; i < list.Count && i < 10_000; i++) Targets(list.Get(i), 1);
+                    for (var i = 0; i < list.Count && i < MaxHideTargets; i++) Targets(list.Get(i), 1);
                     break;
             }
         }

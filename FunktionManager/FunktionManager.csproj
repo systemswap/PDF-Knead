@@ -32,6 +32,11 @@
         </ItemGroup>
     </Target>
 
+    <!-- texts of the user interface are translated as in the main program: the same markup extension, compiled in from its source -->
+    <ItemGroup>
+        <Compile Include="..\PdfKnead.Ui\Localization\T.cs" Link="Localization\T.cs" />
+    </ItemGroup>
+
     <ItemGroup>
         <AvaloniaResource Include="..\PdfKnead.Ui\Assets\Icon.png" Link="Assets\Icon.png" />
         <AvaloniaResource Include="..\PdfKnead.Ui\Assets\app.ico" Link="Assets\app.ico" />

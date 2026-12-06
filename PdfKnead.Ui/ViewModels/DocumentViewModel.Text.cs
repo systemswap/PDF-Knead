@@ -234,7 +234,7 @@ public sealed partial class DocumentViewModel
     [ObservableProperty] public partial ViewTool Tool { get; set; } = ViewTool.SelectText;
 
     /// <summary>Whether the document permits copying text (permissions of a protected file; the owner may do everything).</summary>
-    public bool CopyAllowed => HasAllRights || Document.Security!.Permissions.HasFlag(PdfPermissions.Copy);
+    public bool CopyAllowed => Allowed.Copy;
 
     // ------------------------------------------------------------ Search
 

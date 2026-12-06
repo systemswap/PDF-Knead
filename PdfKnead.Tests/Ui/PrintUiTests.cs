@@ -477,6 +477,8 @@ public sealed class PrintUiTests
                     Assert.False(saved.WasRepaired);
                     Assert.Equal(2, saved.PageCount);
                     Assert.Equal(PageFormat.Millimeters("A5")!.Value.Width * PageFormat.PointsPerMillimeter, saved.Pages[0].Width, 1);
+                    // a file for the user comes from the main writer: it carries a file identifier (the sheets alone have none)
+                    Assert.Equal(2, saved.Trailer.GetArray(Core.Pdf.Objects.PdfName.Get("ID"))?.Count);
                 }
 
                 // remembered: layout and paper for "Save as PDF"

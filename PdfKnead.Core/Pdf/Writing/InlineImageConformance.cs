@@ -6,7 +6,7 @@ namespace PdfKnead.Core.Pdf.Writing;
 
 /// <summary>
 /// Inline images the display reads only with a tolerance, written as image XObjects when a copy is saved — without loss, the image data as
-/// stored (decided on 20.11.2026; docs/normabgleich/sonderregeln.md, S-A A12, A13, A86, A110; docs/FEHLERGEDAECHTNIS.md, No. 993):
+/// stored (decided on 20.11.2026; docs/normabgleich/sonderregeln.md, S-A A12, S-A A13, S-A A86, S-A A110; docs/FEHLERGEDAECHTNIS.md, No. 993):
 /// <list type="bullet">
 /// <item>with /JPXDecode or /JBIG2Decode, which ISO 32000-2 does not allow in an inline image (7.4.9, 7.4.7);</item>
 /// <item>ASCII85 data without its end „~>“ (7.4.3: the end of the data);</item>
@@ -27,7 +27,7 @@ internal static class InlineImageConformance
     /// <summary>
     /// Whether a content may hold an inline image at all (cheap test before parsing): „BI“ as a word of its own — the parser of the display
     /// reads an operator from a letter up to the next white-space or delimiter, so an inline image begins only there. A content in parts is
-    /// joined with a line end between them (7.8.2), so the operator lies wholly in one part: testing the parts one by one finds it.
+    /// joined with a line end between them (ISO 32000-2, 7.8.2), so the operator lies wholly in one part: testing the parts one by one finds it.
     /// </summary>
     public static bool MayHold(ReadOnlySpan<byte> content)
     {
@@ -43,7 +43,7 @@ internal static class InlineImageConformance
         return false;
     }
 
-    /// <summary>The most bytes of data an inline image of PDF 2.0 should have (8.9.7: a larger image goes as an image XObject).</summary>
+    /// <summary>The most bytes of data an inline image of PDF 2.0 should have (ISO 32000-2, 8.9.7: a larger image goes as an image XObject).</summary>
     public const int MaxInlineData = 4096;
 
     /// <summary>Whether the inline image is one to write as an XObject (see the class).</summary>
@@ -54,9 +54,9 @@ internal static class InlineImageConformance
     {
         if (pdf20 && image.Data.Length > MaxInlineData) return true;
         var filters = Filters(image.AsXObjectDictionary());
-        // Crypt is not allowed inline either (8.9.7; before, such an image stayed inline — docs/FEHLERGEDAECHTNIS.md, No. 1128)
+        // Crypt is not allowed inline either (ISO 32000-2, 8.9.7; before, such an image stayed inline — docs/FEHLERGEDAECHTNIS.md, No. 1128)
         if (filters.Any(f => f is "JPXDecode" or "JBIG2Decode" or "Crypt")) return true;
-        // a depth between the allowed ones (8.9.5.1, Table 87; read leniently, S-A A192): as an XObject with 8 or 16 bits
+        // a depth between the allowed ones (ISO 32000-2, 8.9.5.1, Table 87; read leniently, S-A A192): as an XObject with 8 or 16 bits
         // (docs/FEHLERGEDAECHTNIS.md, No. 1134)
         if (Graphics.ImageDepth.Odd(image.AsXObjectDictionary())) return true;
         var data = image.Data.AsSpan();

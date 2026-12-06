@@ -129,6 +129,8 @@ public sealed class Type1Font
         }
 
         var (charStrings, subrs, order) = ReadPrivate(priv);
+        // S-A A219: a synthetic font, whose CharStrings come from a copy of its base font run by PostScript, has none of its own and is not
+        // read — the substitute draws, as most common readers draw it
         if (charStrings.Count == 0) throw new FontFormatException("Type 1 ohne CharStrings");
         return new Type1Font(name, fontMatrix, encoding, charStrings, subrs, order);
     }
@@ -182,7 +184,7 @@ public sealed class Type1Font
             else if (token == "/Subrs")
             {
                 // "/Subrs n array dup i len RD <bytes> NP …" up to the CharStrings. A second /Subrs (the "hires" branch of some
-                // fonts, e.g. the test file issue18548: only empty subroutines) does not overwrite the first, as in common PDF readers
+                // fonts, e.g. the test file issue18548: only empty subroutines) does not overwrite the first, as in common PDF readers (S-A A33)
                 var target = subrs.Count == 0 ? subrs : [];
                 while (s.Next() is { } t)
                 {
@@ -204,7 +206,7 @@ public sealed class Type1Font
             {
                 // "/CharStrings n dict dup begin /name len RD <bytes> ND … end". A hybrid font (Type 1 Font Format 9.2) has a second group for
                 // high resolution: it is read over, the glyphs come with the subroutines from the first set — before its entries overwrote
-                // those of the first group, and a glyph of one set ran the subroutines of the other (docs/FEHLERGEDAECHTNIS.md, No. 1164)
+                // those of the first group, and a glyph of one set ran the subroutines of the other (docs/FEHLERGEDAECHTNIS.md, No. 1164; S-A A220)
                 var take = charStrings.Count == 0;
                 while (s.Next() is { } t)
                 {

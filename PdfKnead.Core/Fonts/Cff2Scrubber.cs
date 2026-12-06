@@ -4,7 +4,7 @@ namespace PdfKnead.Core.Fonts;
 /// Scrubs the "CFF2" table of an OpenType font (OpenType 8) down to the glyphs still shown, for redaction (docs/FEHLERGEDAECHTNIS.md,
 /// No. 1158): it is written as a static CFF2 table — the default instance the display draws, without VariationStore, blend and vsindex,
 /// without subroutines (the kept glyphs written out, <see cref="CffFont.StaticCharString"/>), every other glyph an empty charstring at its
-/// number (8.10.2) and with the first Font DICT. The Private DICTs keep their hint values in the default instance. So no delta, subroutine
+/// number (OpenType 8.10.2) and with the first Font DICT. The Private DICTs keep their hint values in the default instance. So no delta, subroutine
 /// or Font DICT choice tells of a removed glyph.
 /// </summary>
 /// <remarks>
@@ -56,7 +56,7 @@ internal static class Cff2Scrubber
         if (fdMap.Count == 0) fdMap[0] = 0;
         var privates = fdMap.OrderBy(m => m.Value).Select(m => PrivateDict(font.PrivateSource(m.Key))).ToList();
 
-        // Layout: header, Top DICT, (empty) GlobalSubrINDEX, CharStringINDEX, FontDICTSelect (only with more than one Font DICT: 8.7.2),
+        // Layout: header, Top DICT, (empty) GlobalSubrINDEX, CharStringINDEX, FontDICTSelect (only with more than one Font DICT: OpenType 8.7.2),
         // FontDICTINDEX, Private DICTs. Offsets as 5-byte numbers, so the size of the Top DICT is known before the positions
         var withSelect = privates.Count > 1;
         byte[] TopDict(int charStringsAt, int fontDictsAt, int fdSelectAt)
@@ -86,7 +86,7 @@ internal static class Cff2Scrubber
             {
                 var d = new List<byte>();
                 CffSubsetter.Fixed(d, p.Length);
-                CffSubsetter.Fixed(d, p.Length == 0 ? 0 : at);   // an empty Private DICT: size and offset 0 (8.8.4)
+                CffSubsetter.Fixed(d, p.Length == 0 ? 0 : at);   // an empty Private DICT: size and offset 0 (OpenType 8.8.4)
                 CffSubsetter.Op(d, 18);
                 result.Add([.. d]);
                 at += p.Length;

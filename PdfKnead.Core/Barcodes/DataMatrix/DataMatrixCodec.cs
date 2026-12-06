@@ -96,7 +96,7 @@ public static class DataMatrixCodec
 
     private static bool HasFinder(BitMatrix m)
     {
-        // most modules of the left column and the bottom row dark (damage tolerated)
+        // most modules of the left column and the bottom row dark (damage tolerated, S-A A62)
         var dark = 0;
         for (var y = 0; y < m.Height; y++) if (m[0, y]) dark++;
         for (var x = 0; x < m.Width; x++) if (m[x, m.Height - 1]) dark++;
@@ -115,7 +115,7 @@ public static class DataMatrixCodec
             if (chr == 0 || chr > total || !mapping[i]) continue;
             codewords[chr - 1] |= (byte)(0x80 >> (bit - 1));
         }
-        // de-interleave: codeword i belongs to block i mod blocks (5.7.2)
+        // de-interleave: codeword i belongs to block i mod blocks (ISO/IEC 16022:2006, 5.7.2)
         var blocks = s.Blocks;
         var checkPer = s.CheckCodewords / blocks;
         var data = new byte[s.DataCodewords];
@@ -138,7 +138,7 @@ public static class DataMatrixCodec
 
     private static readonly string C40Shift2 = "!\"#$%&'()*+,-./:;<=>?@[\\]^_";
 
-    /// <summary>The data codewords in their encodation schemes (5.2).</summary>
+    /// <summary>The data codewords in their encodation schemes (ISO/IEC 16022:2006, 5.2).</summary>
     private static DataMatrixContent? Interpret(byte[] data)
     {
         var bytes = new List<byte>();   // characters as bytes (for the character set), GS = 0x1D
@@ -243,7 +243,7 @@ public static class DataMatrixCodec
                 case 240:   // EDIFACT: four 6-bit values per three codewords
                 {
                     // 011111 returns to ASCII from the next codeword on (the rest of the one it ends in is padding); with fewer than three
-                    // codewords left in the symbol, EDIFACT ends without it and the rest is ASCII (5.2.8.2)
+                    // codewords left in the symbol, EDIFACT ends without it and the rest is ASCII (ISO/IEC 16022:2006, 5.2.8.2)
                     Scheme("EDIFACT");
                     var done = false;
                     while (!done && i + 3 <= data.Length)
@@ -300,7 +300,7 @@ public static class DataMatrixCodec
                     macro = c == 236 ? "05" : "06";
                     Add('['); Add(')'); Add('>'); Add(0x1E); Add('0'); Add(c == 236 ? '5' : '6'); Add(0x1D);
                     break;
-                case 241:   // ECI: 1 … 3 codewords (5.4.1)
+                case 241:   // ECI: 1 … 3 codewords (ISO/IEC 16022:2006, 5.4.1)
                 {
                     if (i >= data.Length) return null;
                     int a = data[i++], number;
@@ -377,7 +377,7 @@ public static class DataMatrixCodec
             .Where(s => shape == DataMatrixShape.Any || s.Square == (shape == DataMatrixShape.Square))
             .Where(s => s.DataCodewords >= codewords.Count)
             .MinBy(s => s.DataCodewords) ?? throw new ArgumentException(Tr.T("Der Inhalt passt in keinen Data-Matrix-Code dieser Form."));
-        // padding: 129, then randomised 253-state values (5.2.3)
+        // padding: 129, then randomised 253-state values (ISO/IEC 16022:2006, 5.2.3)
         if (codewords.Count < symbol.DataCodewords) codewords.Add(129);
         while (codewords.Count < symbol.DataCodewords)
         {

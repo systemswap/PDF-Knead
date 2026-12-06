@@ -13,9 +13,12 @@ namespace PdfKnead.Core.Pdf.Writing;
 /// <summary>Options for saving.</summary>
 public sealed record PdfSaveOptions
 {
-    /// <summary>PDF version of the new file ("1.4", "1.7", "2.0" …). From 1.5 with object and cross-reference streams.</summary>
+    /// <summary>
+    /// PDF version of the new file (one of <see cref="PdfWriter.Versions"/>; anything else is written as 1.7, <see cref="PdfWriter.Selectable"/>).
+    /// From 1.5 with object and cross-reference streams.
+    /// </summary>
     /// <remarks>Encryption can require a higher version; see <see cref="PdfSaveResult.VersionRaised"/>.</remarks>
-    public string Version { get; init; } = "1.7";
+    public PdfVersion Version { get; init; } = PdfVersion.V17;
 
     /// <summary>Keep the encryption of the document (same passwords and permissions).</summary>
     public bool KeepEncryption { get; init; } = true;
@@ -52,7 +55,7 @@ public sealed record PdfSaveOptions
     public bool Flatten { get; init; }
 
     /// <summary>
-    /// For printing (with <see cref="Flatten"/>): only what is printed, that is, annotations with the Print flag (12.5.3), no
+    /// For printing (with <see cref="Flatten"/>): only what is printed, that is, annotations with the Print flag (ISO 32000-2, 12.5.3), no
     /// fields "do not print" or "hidden"; "print only" (invisible on screen) is included.
     /// </summary>
     public bool ForPrint { get; init; }
@@ -249,8 +252,8 @@ public sealed record PdfProtection(string UserPassword, string OwnerPassword, Pd
     /// <summary>Method per version: up to PDF 1.5 RC4 128 bit, 1.6 AES-128, from 1.7 AES-256.</summary>
     /// <param name="version">The PDF version.</param>
     /// <returns>The cipher.</returns>
-    public static PdfCipher CipherFor(string version) =>
-        PdfWriter.CompareVersions(version, "1.6") < 0 ? PdfCipher.Rc4 : PdfWriter.CompareVersions(version, "1.7") < 0 ? PdfCipher.Aes128 : PdfCipher.Aes256;
+    public static PdfCipher CipherFor(PdfVersion version) =>
+        version < PdfVersion.V16 ? PdfCipher.Rc4 : version < PdfVersion.V17 ? PdfCipher.Aes128 : PdfCipher.Aes256;
 }
 
 /// <summary>
@@ -262,7 +265,7 @@ public sealed record PdfProtection(string UserPassword, string OwnerPassword, Pd
 /// <param name="VersionRaised">True if the version was raised above the requested one.</param>
 /// <param name="Security">The key with which the file was encrypted (null = unencrypted); with it, a trial run can be opened
 /// without a password.</param>
-public sealed record PdfSaveResult(string Version, long Length, int Objects, bool VersionRaised, StandardSecurityHandler? Security = null)
+public sealed record PdfSaveResult(PdfVersion Version, long Length, int Objects, bool VersionRaised, StandardSecurityHandler? Security = null)
 {
     /// <summary>
     /// Redacted pages still to be checked in the written file (<see cref="Redactor.CheckWritten"/>): by <see cref="PdfWriter.Write(PdfDocument,
@@ -374,7 +377,20 @@ public sealed record PdfSaveResult(string Version, long Length, int Objects, boo
 public static partial class PdfWriter
 {
     /// <summary>Selectable versions.</summary>
-    public static readonly IReadOnlyList<string> Versions = ["1.4", "1.5", "1.6", "1.7", "2.0"];
+    public static readonly IReadOnlyList<PdfVersion> Versions = [PdfVersion.V14, PdfVersion.V15, PdfVersion.V16, PdfVersion.V17, PdfVersion.V20];
+
+    /// <summary>
+    /// The version a file is written in for a requested one: the requested version where it is one of <see cref="Versions"/> (named exactly
+    /// so), else 1.7.
+    /// </summary>
+    /// <param name="requested">The version asked for.</param>
+    /// <returns>One of <see cref="Versions"/>.</returns>
+    public static PdfVersion Selectable(PdfVersion requested)
+    {
+        foreach (var version in Versions)
+            if (version.Text == requested.Text) return version;
+        return PdfVersion.V17;
+    }
 
     /// <summary>Writes pages to a stream as a new PDF file.</summary>
     /// <param name="main">The main document (catalogue, bookmarks, form, metadata, encryption).</param>
@@ -422,40 +438,14 @@ public static partial class PdfWriter
         Write(doc, PageItem.From(doc), output, options, cancel);
 
     /// <summary>
-    /// Compares versions such as "1.7" and "2.0": a version is two integers, major and minor (ISO 32000-2, I.2; 7.12.5 for BaseVersion), so
-    /// „1.10“ comes after „1.9“ — before both were compared as decimal fractions (M3, Annex I; M5, 7.12.5; 23.11.2026). Texts that are no such
-    /// version are compared as numbers, else ordinally.
-    /// </summary>
-    /// <param name="a">The first version.</param>
-    /// <param name="b">The second version.</param>
-    /// <returns>Negative, zero or positive, as for <see cref="IComparer{T}.Compare"/>.</returns>
-    public static int CompareVersions(string a, string b)
-    {
-        if (VersionParts(a) is { } x && VersionParts(b) is { } y) return x.CompareTo(y);
-        return double.TryParse(a, CultureInfo.InvariantCulture, out var p) && double.TryParse(b, CultureInfo.InvariantCulture, out var q)
-            ? p.CompareTo(q)
-            : string.CompareOrdinal(a, b);
-    }
-
-    /// <summary>Major and minor of a version „M.m“ (digits only); null for anything else.</summary>
-    internal static (int Major, int Minor)? VersionParts(string version)
-    {
-        var dot = version.IndexOf('.');
-        return dot > 0 && int.TryParse(version.AsSpan(0, dot), NumberStyles.None, CultureInfo.InvariantCulture, out var major) &&
-               int.TryParse(version.AsSpan(dot + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var minor)
-            ? (major, minor) : null;
-    }
-
-    /// <summary>
     /// The newest of the versions of the files whose pages are saved together: a document with pages inserted from another file is saved in
     /// the more recent of the two versions by default (ISO 32000-2, I.2, sentence 17; docs/FEHLERGEDAECHTNIS.md, No. 1000). Only version numbers
     /// count — a /Version that is no number raises nothing.
     /// </summary>
     /// <param name="versions">The versions (<see cref="PdfDocument.Version"/> of each file).</param>
-    /// <returns>The newest; "1.0" if none is a number.</returns>
-    public static string NewestVersion(IEnumerable<string> versions) =>
-        versions.Where(v => double.TryParse(v, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _))
-            .Aggregate("1.0", (newest, v) => CompareVersions(v, newest) > 0 ? v : newest);
+    /// <returns>The newest; 1.0 if none is a number.</returns>
+    public static PdfVersion NewestVersion(IEnumerable<PdfVersion> versions) =>
+        versions.Where(v => v.IsNumber).Aggregate(PdfVersion.V10, PdfVersion.Max);
 
     /// <summary>
     /// The version a merge of whole files is written in without a chosen one (command line `zusammenfuegen`): 2.0 where one of the files is
@@ -463,16 +453,16 @@ public static partial class PdfWriter
     /// otherwise 1.7, which holds every feature of the 1.x files (I.2, sentence 17; docs/FEHLERGEDAECHTNIS.md, No. 1000).
     /// </summary>
     /// <param name="versions">The versions of the files merged.</param>
-    public static string MergeVersion(IEnumerable<string> versions) => CompareVersions(NewestVersion(versions), "2.0") >= 0 ? "2.0" : "1.7";
+    public static PdfVersion MergeVersion(IEnumerable<PdfVersion> versions) => NewestVersion(versions) >= PdfVersion.V20 ? PdfVersion.V20 : PdfVersion.V17;
 
     /// <summary>Minimum version for an encryption.</summary>
-    internal static string RequiredVersion(StandardSecurityHandler security) => security.Revision >= 7 ? "2.0" : security.StreamCipher switch
+    internal static PdfVersion RequiredVersion(StandardSecurityHandler security) => security.Revision >= 7 ? PdfVersion.V20 : security.StreamCipher switch
     {
-        PdfCipher.Aes256Gcm => "2.0",
-        PdfCipher.Aes256 => "1.7",
-        PdfCipher.Aes128 => "1.6",
-        PdfCipher.Rc4 when security.KeyBits > 40 => "1.4",
-        _ => "1.1",
+        PdfCipher.Aes256Gcm => PdfVersion.V20,
+        PdfCipher.Aes256 => PdfVersion.V17,
+        PdfCipher.Aes128 => PdfVersion.V16,
+        PdfCipher.Rc4 when security.KeyBits > 40 => PdfVersion.V14,
+        _ => PdfVersion.V11,
     };
 
     private static readonly PdfName ProducerKey = PdfName.Get("Producer");
@@ -591,6 +581,31 @@ public static partial class PdfWriter
 
     private sealed partial class Session
     {
+        /// <summary>Entries of /CO (the calculation order of the form) taken over when the form is written; entries beyond it are left out.</summary>
+        private const int MaxCalculationOrder = 10_000;
+
+        /// <summary>Entries of /OCGs of /OCProperties (the layers of the document) that are looked at; entries beyond it are not looked at.</summary>
+        private const int MaxLayerGroupsHere = 10_000;
+
+        /// <summary>
+        /// The deepest nesting of the lists of /OCProperties from which dropped layers are taken out; lists nested deeper are written as they are.
+        /// </summary>
+        private const int MaxLayerListDepth = 16;
+
+        /// <summary>Kids (/K) of one structure element that are looked at; kids beyond it are not looked at.</summary>
+        private const int MaxStructureKidsHere = 10_000;
+
+        /// <summary>
+        /// The deepest nesting of the direct parts of an object searched for Type 3 fonts that borrow resources; a font nested deeper is written
+        /// without them.
+        /// </summary>
+        private const int MaxLentResourcesDepth = 8;
+
+        /// <summary>
+        /// Entries of an array that a walk through all objects looks into; entries beyond it are kept as they are, without being looked into.
+        /// </summary>
+        private const int MaxArrayItemsHere = 10_000;
+
         private const int ObjectStreamLimit = 200;
         private const int ObjectStreamBytes = 512 * 1024;
 
@@ -618,7 +633,7 @@ public static partial class PdfWriter
         private int _encryptNumber = -1;
         // the encryption dictionary written directly into the cross-reference stream (No. 811); null: an object of its own or none
         private PdfObject? _encryptInline;
-        private string _version = "1.7";
+        private PdfVersion _version = PdfVersion.V17;
         private bool _objectStreams;
         private int _catalogNumber;
 
@@ -695,28 +710,28 @@ public static partial class PdfWriter
             return result;
         }
 
-        private string WrittenVersion()
+        private PdfVersion WrittenVersion()
         {
-            var version = PdfWriter.Versions.Contains(_options.Version) ? _options.Version : "1.7";
+            var version = PdfWriter.Selectable(_options.Version);
             var encryptionSource = _options.EncryptionFrom ?? _main;
             // for recipients: 256-bit AES, from PDF 1.7 (with the extension declared, as for the standard handler)
             if (_options.Recipients is { Count: > 0 })
             {
-                if (CompareVersions(version, "1.7") < 0) version = "1.7";
+                if (version < PdfVersion.V17) version = PdfVersion.V17;
             }
             else if (_options.Protection is { } protection)
             {
                 if (PdfProtection.CipherFor(version) != PdfCipher.Aes256 &&
                     !(StandardSecurityHandler.FitsLegacyPassword(protection.UserPassword) && StandardSecurityHandler.FitsLegacyPassword(protection.OwnerPassword)))
-                    version = "1.7";
+                    version = PdfVersion.V17;
             }
             else if (_options.KeepEncryption && encryptionSource.Security is { } security && encryptionSource.EncryptDictionary is not null)
             {
                 var required = RequiredVersion(security);
-                if (CompareVersions(required, version) > 0) version = required;
+                if (required > version) version = required;
                 // revisions 2 to 4 are deprecated in 2.0 (No. 371), and revision 5 never belonged to it (ISO 32000-2, 7.6.4.2, Table 21: it shall
                 // not be used) — a kept revision 5 went into a 2.0 file (docs/FEHLERGEDAECHTNIS.md, No. 1098)
-                if (security.Revision <= 5 && CompareVersions(version, "2.0") >= 0) version = "1.7";
+                if (security.Revision <= 5 && version >= PdfVersion.V20) version = PdfVersion.V17;
             }
             return version;
         }
@@ -732,7 +747,7 @@ public static partial class PdfWriter
             if (_pages.Count == 0) throw new PdfException(Tr.T("Ein PDF braucht mindestens eine Seite."));
 
             // Version (decided before anything is written, see WrittenVersion) and encryption
-            var requested = PdfWriter.Versions.Contains(_options.Version) ? _options.Version : "1.7";
+            var requested = PdfWriter.Selectable(_options.Version);
             _version = WrittenVersion();
             var encryptionSource = _options.EncryptionFrom ?? _main;
             // New identifier if nothing should link the copy to the original any more (redacted, sanitised, saved as image; see
@@ -787,14 +802,14 @@ public static partial class PdfWriter
                 // a file asking for a MAC per revision (ISO/TS 32004): PDF Knead writes none yet — the copy no longer asks for one, its rights
                 // and passwords stay exactly (not unlocked; docs/ABLAUFPLAN.md, 5.2; docs/FEHLERGEDAECHTNIS.md, No. 546)
                 // with a fresh MAC where it can be written (5.5 b): revision 6 or 7, PDF 2.0 written (also where revision 7 raised it from
-                // 1.7; before No. 878 the MAC was decided by the version asked for), not PDF/A, the salt there (No. 557)
+                // 1.7; before No. 878 the MAC was decided by the version asked for), not PDF/A, the salt there (No. 557; S-B B11)
                 _writeMac = _options.WriteMac && !_options.GrantAllPermissions && _pdfA is null && Pdf20 && security.Revision >= 6 && security.HasFileKey
                             && SourceHadMac(encryptionSource) && encrypt.GetString(PdfName.Get("KDFSalt"))?.Bytes is { Length: 32 };
                 // without the file key (only the attachments encrypted, locked) nothing can be sealed anew: /Encrypt stays as it is (No. 560)
                 if (!_options.GrantAllPermissions && SourceHadMac(encryptionSource) && !_writeMac && _security.HasFileKey)
                     (_encryptDict, _security) = _security.WithoutMacRequirement(_encryptDict);
                 // a crypt filter of the standard handler with its /Length in bits (128, 256 — so No. 753 wrote it in 2.0) is written in
-                // bytes, as Table 25 with the resolution of pdf-issues 184 asks; the key does not depend on it (No. 1096)
+                // bytes, as ISO 32000-2, Table 25 with the resolution of pdf-issues 184 asks; the key does not depend on it (No. 1096)
                 // (not for a public-key handler: its crypt filters count bits, and its dictionary stays exactly — the key depends on the
                 // recipient objects, not on /ID; docs/FEHLERGEDAECHTNIS.md, No. 1117)
                 if (!security.IsPublicKey) _encryptDict = CryptFilterLengthInBytes(_encryptDict);
@@ -803,7 +818,7 @@ public static partial class PdfWriter
             }
             // whatever the way (kept, new or no encryption): the integrity protection of such a source is not in the copy — said after saving
             _integrityDropped = SourceHadMac(encryptionSource) && !_writeMac;
-            _objectStreams = CompareVersions(_version, "1.5") >= 0 && _options.ObjectStreams;
+            _objectStreams = _version >= PdfVersion.V15 && _options.ObjectStreams;
 
             // the places that stay, by page as given (the passes below keep the order of the pages)
             if (_options.KeepPlaces is { Count: > 0 } keepPlaces)
@@ -915,7 +930,7 @@ public static partial class PdfWriter
             _pageNumbers = pageNumbers;
             // the document parts for pages deleted, reordered, taken twice or added: built anew (No. 790)
             PlanDocumentParts(pageNumbers);
-            // attachments under the name of their file (7.7.4, sentence 47; No. 909)
+            // attachments under the name of their file (ISO 32000-2, 7.7.4, sentence 47; No. 909)
             PlanAttachmentRenames();
             // marked content left empty by redacting or editing: its elements go when nothing else is left in them (6.6 b, No. 649)
             EmptiedMarkedContent();
@@ -977,7 +992,7 @@ public static partial class PdfWriter
                     if (ownerSource.TryGetValue(owner, out var doc) && _sources.TryGetValue(doc, out var ownerSrc)) PlanResourceVariants(owner, all, ownerSrc);
                     else if (ambiguous.Contains(owner)) _borrowed.Remove(owner);
             }
-            // the content streams whose numbers are written as 7.3.3 allows (No. 930); PDF/A writes its content anew anyway
+            // the content streams whose numbers are written as ISO 32000-2, 7.3.3 allows (No. 930); PDF/A writes its content anew anyway
             if (_pdfA is null)
                 foreach (var item in _pages)
                 {
@@ -1013,7 +1028,7 @@ public static partial class PdfWriter
             WriteXRef();
             if (_writeMac) FinishMac();
             _output.Flush();
-            return new PdfSaveResult(_version, _position, objects, CompareVersions(_version, requested) > 0, _security) { PdfAClaimRemovedFor = _pdfAClaimRemovedFor, AccessibilityClaimRemoved = _accessibilityClaimRemoved, AccessibilityBreaks = [.. _accessibilityBreaks], DeclarationsLeftOut = [.. _declarationsLeftOut], RaisedFor = CompareVersions(_version, requested) > 0 && _contentVersion == _version ? _contentReason : null, IntegrityProtectionDropped = _integrityDropped, XmpNotUpdated = _xmpNotUpdated, IdleHiddenMarks = _idleHidden, LengthsPartlyShown = _partlyShown, BarExtensions = _barExtensions, DroppedExtensions = _droppedExtensions, DocumentPartsDropped = _documentPartsDropped, TabOrderByStructure = _tabOrderByStructure, ImagePartsKept = _imagePartsKept, FormsWithoutResources = _unresourcedWritten.Count, SubstitutedFonts = [.. _substitutedNames], LicenceKeptFonts = [.. _licenceKept],
+            return new PdfSaveResult(_version, _position, objects, _version > requested, _security) { PdfAClaimRemovedFor = _pdfAClaimRemovedFor, AccessibilityClaimRemoved = _accessibilityClaimRemoved, AccessibilityBreaks = [.. _accessibilityBreaks], DeclarationsLeftOut = [.. _declarationsLeftOut], RaisedFor = _version > requested && _contentVersion == _version ? _contentReason : null, IntegrityProtectionDropped = _integrityDropped, XmpNotUpdated = _xmpNotUpdated, IdleHiddenMarks = _idleHidden, LengthsPartlyShown = _partlyShown, BarExtensions = _barExtensions, DroppedExtensions = _droppedExtensions, DocumentPartsDropped = _documentPartsDropped, TabOrderByStructure = _tabOrderByStructure, ImagePartsKept = _imagePartsKept, FormsWithoutResources = _unresourcedWritten.Count, SubstitutedFonts = [.. _substitutedNames], LicenceKeptFonts = [.. _licenceKept],
                 // what else changes the content of the pages on saving makes the characters outside the bars differ by intent
                 RedactionChecks = _writtenChecks.Count > 0
                     ? (_writtenChecks, _options.Cleanup == CleanupItems.None && _options.ScopedCleanup is null && _pdfA is null && !_options.Flatten)
@@ -1221,7 +1236,7 @@ public static partial class PdfWriter
                 if (source.StructKeyOffset is { } keyOffset) obj = WithStructKeysShifted(obj, keyOffset);
                 // a new tree for the files merged into an untagged copy: a key the main file's objects kept would name its parts (6.5 c)
                 else if (source.IsMain && _newTreePlan is not null) obj = WithStructKeysShifted(obj, null);
-                // the structure tree root: its parent tree and ID tree as 7.9.6 and 7.9.7 ask (No. 779)
+                // the structure tree root: its parent tree and ID tree as ISO 32000-2, 7.9.6 and 7.9.7 ask (No. 779)
                 if (source.IsMain && old == StructureRootNumber && obj is PdfDictionary structureRoot) obj = WithStructureTreesAsWritten(structureRoot);
                 WriteObject(number, obj, source);
             }
@@ -1323,7 +1338,7 @@ public static partial class PdfWriter
         /// which follows what draws with the page's resources for want of its own): a category's names nothing invokes go, a category left
         /// empty goes; the default colour spaces (/DefaultGray, /DefaultRGB, /DefaultCMYK) stay — device colours use them without naming them —
         /// as do /ProcSet and categories of other programs. Pages keeping the same of the same resources share one object. Null if nothing goes
-        /// or the use cannot be told for certain (then every resource stays) (docs/FEHLERGEDAECHTNIS.md, No. 788).
+        /// or the use cannot be told for certain (then every resource stays) (docs/FEHLERGEDAECHTNIS.md, No. 788; S-B B49).
         /// </summary>
         private OutputReference? UsedResources(PageItem item, PdfDictionary original, Source source)
         {
@@ -1373,7 +1388,7 @@ public static partial class PdfWriter
         private static void WithoutStructureKeys(Source source, PdfDictionary page)
         {
             if (page.Get(Annots) is not PdfArray annots) return;
-            for (var i = 0; i < annots.Count && i < 10_000; i++)
+            for (var i = 0; i < annots.Count && i < PdfLimits.MaxPageAnnotations; i++)
             {
                 if (annots[i] is not PdfReference reference) continue;
                 var current = source.Overrides.TryGetValue(reference.Id.Number, out var o) ? o : source.Doc.Resolve(reference.Id);
@@ -1432,7 +1447,7 @@ public static partial class PdfWriter
                 dict.Set(key, Rebase(value, source));
             }
             if (own.Count > 0 || flattenAnnots || owned.Count > 0 || foreignChanged || layer || added) AddElements(dict, item, source, self);
-            // the leaf of the document parts built anew whose range holds this page (14.12.3; No. 790)
+            // the leaf of the document parts built anew whose range holds this page (ISO 32000-2, 14.12.3; No. 790)
             if (_parts is { } partsPlan && partsPlan.LeafOfPage.TryGetValue(self, out var leaf)) dict.Set(DPartKey, new OutputReference(leaf));
             // a page that had no key into the parent tree and got tagged content through the plan (docs/ABLAUFPLAN.md, 6.2 step 4)
             if ((source.IsMain || _imagePageMarks.ContainsKey(self)) && (_structurePlan ?? _newTreePlan)?.NewPageKey(self) is { } newKey) dict.Set(StructParents, PdfInteger.Of(newKey));
@@ -1458,10 +1473,10 @@ public static partial class PdfWriter
                 }
                 dict.Set(key, Rebase(value, source));
             }
-            // 7.8.3 sentences 13 and 15: the page names only the resources its content uses (decided on 12.11.2026) — not where the
+            // ISO 32000-2, 7.8.3 sentences 13 and 15: the page names only the resources its content uses (decided on 12.11.2026) — not where the
             // writer writes the content anew itself (flattened, overlaid, PDF/A: those resources are its own) (docs/FEHLERGEDAECHTNIS.md, No. 788)
             // an inline image the display reads only with a tolerance (JPEG 2000 or JBIG2 inline, ASCII85 without its end, „EI“ in the data):
-            // an image XObject in the page's resources, the content otherwise byte for byte (decided on 20.11.2026; S-A A12, A13,
+            // an image XObject in the page's resources, the content otherwise byte for byte (decided on 20.11.2026; S-A A12, S-A A13,
             // A86, A110; docs/FEHLERGEDAECHTNIS.md, No. 993) — its resources keep only what is used, as below
             if (inline is var (inlineContents, inlineResources))
             {
@@ -1554,12 +1569,8 @@ public static partial class PdfWriter
 
         private static PdfObject? InheritedValue(PdfDictionary page, PdfName key)
         {
-            var node = page.GetDictionary(PdfName.Parent);
-            for (var depth = 0; node is not null && depth < PdfLimits.MaxPageTreeDepth; depth++)
-            {
+            foreach (var node in ParentChain.Of(page).Skip(1))
                 if (Present(node, key)) return node.GetRaw(key);   // a node naming the void passes the value of its ancestor on (No. 798)
-                node = node.GetDictionary(PdfName.Parent);
-            }
             return null;
         }
 
@@ -1689,7 +1700,7 @@ public static partial class PdfWriter
                     if (_options.Flatten && (key == AcroForm || key == NeedsRendering)) continue;
                     // New fields: the form is assembled anew below
                     if (RewriteForm && (key == AcroForm || key == NeedsRendering)) continue;
-                    // Redacted: the XFA data of a form go (docs/RECHERCHE-VERSTECKEN.md, B-7) — a second copy of the field values beside the
+                    // Redacted: the XFA data of a form go (docs/RECHERCHE-VERSTECKEN.md, B-7; S-B B18) — a second copy of the field values beside the
                     // fields, often holding just what was redacted, and some readers show the form from it instead of the redacted page
                     if (_anyRedaction && key == NeedsRendering) continue;
                     if (_anyRedaction && key == AcroForm && original.Get(AcroForm) is PdfDictionary withXfa && withXfa.ContainsKey(Xfa))
@@ -1700,8 +1711,9 @@ public static partial class PdfWriter
                         catalog.Set(key, withoutXfa);
                         continue;
                     }
-                    // name trees, page labels and a structure tree root given directly as 7.9.6 and 7.9.7 ask: a tree the copy cannot write as it
-                    // stands is built anew (docs/FEHLERGEDAECHTNIS.md, No. 779); the root as an object of its own: when it is written (Drain)
+                    // name trees, page labels and a structure tree root given directly as ISO 32000-2, 7.9.6 and 7.9.7 ask: a tree the copy
+                    // cannot write as it stands is built anew (docs/FEHLERGEDAECHTNIS.md, No. 779); the root as an object of its own: when it is
+                    // written (Drain)
                     if (key == NamesKey && original.Get(key) is PdfDictionary plainNames && NamesWritten(plainNames) is { } namesInOrder)
                     {
                         if (namesInOrder.Count > 0) catalog.Set(key, namesInOrder);
@@ -1727,7 +1739,7 @@ public static partial class PdfWriter
             // ISO/TS 32004 (MAC) is not written (yet): its declaration goes, also in a PDF/A copy (No. 546)
             if (_writeMac) ExtensionDeclarations.Raise(extensions, "ISO_", "2.0", 32004, _version, "https://www.iso.org/standard/45877.html", ":2024");
             else ExtensionDeclarations.Remove(extensions, "ISO_", 32004);
-            if (_security?.StreamCipher == PdfCipher.Aes256 && _version == "1.7") ExtensionDeclarations.Raise(extensions, "ADBE", "1.7", 8, _version);
+            if (_security?.StreamCipher == PdfCipher.Aes256 && _version == PdfVersion.V17) ExtensionDeclarations.Raise(extensions, "ADBE", "1.7", 8, _version);
             // AES-GCM (ISO/TS 32003, chapter 4): declared where the copy keeps it, gone where the encryption went or changed (No. 555)
             if (UsesGcm) ExtensionDeclarations.Raise(extensions, "ISO_", "2.0", 32003, _version, "https://www.iso.org/standard/45876.html", ":2023");
             else ExtensionDeclarations.Remove(extensions, "ISO_", 32003);
@@ -1785,9 +1797,10 @@ public static partial class PdfWriter
             // Initial view on a page that no longer exists: leave it out
             if (catalog.Get(OpenAction) is PdfArray { Count: > 0 } open && open[0] is PdfNull) catalog.Remove(OpenAction);
             if (_pdfA is not null) catalog = PdfACatalog(catalog);
-            if (Present(catalog, OCProperties)) Needs("1.5", Tr.T("Ebenen"));
-            // locked layers (8.11.4.3) are of PDF 1.6, in the default configuration or one of /Configs (docs/FEHLERGEDAECHTNIS.md, No. 1124)
-            if (_pdfA is null && catalog.Get(OCProperties) is PdfDictionary layers && LockedLayers(layers)) Needs("1.6", Tr.T("Ebenen (Sichtbarkeitsausdrücke, gesperrte Ebenen)"));
+            if (Present(catalog, OCProperties)) Needs(PdfVersion.V15, Tr.T("Ebenen"));
+            // locked layers (ISO 32000-2, 8.11.4.3) are of PDF 1.6, in the default configuration or one of /Configs
+            // (docs/FEHLERGEDAECHTNIS.md, No. 1124)
+            if (_pdfA is null && catalog.Get(OCProperties) is PdfDictionary layers && LockedLayers(layers)) Needs(PdfVersion.V16, Tr.T("Ebenen (Sichtbarkeitsausdrücke, gesperrte Ebenen)"));
             _catalog = catalog;
         }
 
@@ -1795,7 +1808,7 @@ public static partial class PdfWriter
         {
             if (layers.Get(D) is PdfDictionary standard && standard.Get(PdfName.Get("Locked")) is PdfArray { Count: > 0 }) return true;
             if (layers.Get(PdfName.Get("Configs")) is not PdfArray configs) return false;
-            for (var i = 0; i < configs.Count && i < 1000; i++)
+            for (var i = 0; i < configs.Count && i < PdfLimits.MaxLayerConfigs; i++)
                 if (configs.Get(i) is PdfDictionary config && config.Get(PdfName.Get("Locked")) is PdfArray { Count: > 0 }) return true;
             return false;
         }
@@ -1813,13 +1826,13 @@ public static partial class PdfWriter
         {
             if (_catalog is not { } catalog) return;
             _catalog = null;
-            if (_contentVersion is { } needed && CompareVersions(needed, _version) > 0)
+            if (_contentVersion is { } needed && needed > _version)
             {
-                catalog.Set(PdfName.Version, PdfName.Get(needed));
+                catalog.Set(PdfName.Version, PdfName.Get(needed.Text));
                 _version = needed;
             }
             if (_pdfA is not null) AssociatedCatalog(catalog);
-            DeclareOwnExtension(catalog);   // PDF-Knead's own keys declared (Annex E.2, sentence 17; No. 793)
+            DeclareOwnExtension(catalog);   // PDF-Knead's own keys declared (ISO 32000-2, Annex E.2, sentence 17; No. 793)
             // entries the standard wants as indirect references (ISO 32000-2, 7.7.2, Table 29): a source that had them direct keeps their
             // content, written as an object of its own (docs/FEHLERGEDAECHTNIS.md, No. 754)
             foreach (var key in IndirectCatalogEntries)
@@ -1836,12 +1849,13 @@ public static partial class PdfWriter
         private static readonly PdfName[] IndirectCatalogEntries = [PdfName.Get("Dests"), PdfName.Get("Outlines"), PdfName.Get("Threads")];
 
         /// <summary>The lowest version the content written needs, if above the header's, and what needs it; see <see cref="Needs"/>.</summary>
-        private string? _contentVersion, _contentReason;
+        private PdfVersion? _contentVersion;
+        private string? _contentReason;
 
         /// <summary>Notes that the content written needs <paramref name="version"/> (only below 2.0 and not for PDF/A, whose version is fixed).</summary>
-        private void Needs(string version, string reason)
+        private void Needs(PdfVersion version, string reason)
         {
-            if (Pdf20 || _pdfA is not null || CompareVersions(version, _contentVersion ?? _version) <= 0) return;
+            if (Pdf20 || _pdfA is not null || version <= (_contentVersion ?? _version)) return;
             (_contentVersion, _contentReason) = (version, reason);
         }
 
@@ -1865,6 +1879,8 @@ public static partial class PdfWriter
             return labelled ? result : null;
         }
 
+        // S-B B47: /Info is written in PDF 2.0 as well, where it is deprecated — with the source's entries, the date of the change and the origin
+        // records of the signatures
         private void WriteInfo()
         {
             var info = new PdfDictionary();
@@ -1961,8 +1977,8 @@ public static partial class PdfWriter
                 .Any(word => word.Length >= 3 && text.Contains(word, StringComparison.OrdinalIgnoreCase));
         }
 
-        /// <summary>Date according to 7.9.4, in the form of the version written (2.0: without the closing apostrophe).</summary>
-        internal string PdfDate(DateTimeOffset time) => Document.PdfDate.Format(time, CompareVersions(_version, "2.0") >= 0);
+        /// <summary>Date according to ISO 32000-2, 7.9.4, in the form of the version written (2.0: without the closing apostrophe).</summary>
+        internal string PdfDate(DateTimeOffset time) => Document.PdfDate.Format(time, _version >= PdfVersion.V20);
 
         // ------------------------------------------------------------ Bookmarks
 
@@ -2035,8 +2051,8 @@ public static partial class PdfWriter
         private List<OutlineNode> CollectOutline(Source source, PdfDictionary parent, HashSet<PdfDictionary> visited, int depth, ref int count)
         {
             var result = new List<OutlineNode>();
-            if (depth > 32) return result;
-            for (var item = parent.GetDictionary(PdfName.First); item is not null && count < 100_000; item = item.GetDictionary(Next))
+            if (depth > PdfLimits.MaxOutlineDepth) return result;
+            for (var item = parent.GetDictionary(PdfName.First); item is not null && count < PdfLimits.MaxOutlineItems; item = item.GetDictionary(Next))
             {
                 if (!visited.Add(item)) break;
                 count++;
@@ -2060,7 +2076,7 @@ public static partial class PdfWriter
                 // a GoTo with a structure destination keeps it where its element is written (PDF 2.0; ISO 32000-2, 12.3.2.3; 6.5 e, No. 643) —
                 // before, every GoTo became a plain /Dest
                 var structureDest = isGoTo && dest is not null ? StructureDestination(source, action!) : null;
-                // what else the bookmark has stays: its structure element where the copy writes it (/SE, Table 151), keys of other programs —
+                // what else the bookmark has stays: its structure element where the copy writes it (/SE, ISO 32000-2, Table 151), keys of other programs —
                 // they went with every save that builds the bookmarks anew (docs/FEHLERGEDAECHTNIS.md, No. 880)
                 PdfDictionary? rest = null;
                 foreach (var (key, value) in item.Entries)
@@ -2093,7 +2109,7 @@ public static partial class PdfWriter
         /// </summary>
         private static bool DestinationGone(Source source, PdfObject? value)
         {
-            for (var depth = 0; depth < 4 && value is not null; depth++)
+            for (var depth = 0; depth < PdfLimits.MaxDestinationChain && value is not null; depth++)
                 switch (value)
                 {
                     case PdfReference r:
@@ -2122,7 +2138,7 @@ public static partial class PdfWriter
                 if (item.Page.Dictionary.Get(Annots) is not PdfArray annots) continue;
                 var source = _sources[item.Source];
                 if (source.TreeNodes.Count == 0) continue;
-                for (var i = 0; i < annots.Count && i < 10_000; i++)
+                for (var i = 0; i < annots.Count && i < PdfLimits.MaxPageAnnotations; i++)
                 {
                     if (annots[i] is not PdfReference reference) continue;
                     var current = source.Overrides.TryGetValue(reference.Id.Number, out var o) ? o : source.Doc.Resolve(reference.Id);
@@ -2222,7 +2238,7 @@ public static partial class PdfWriter
                 if (source.IsMain && result is not null && form.Get(CalculationOrder) is PdfArray order)
                 {
                     var co = new PdfArray();
-                    for (var i = 0; i < order.Count && i < 10_000; i++)
+                    for (var i = 0; i < order.Count && i < MaxCalculationOrder; i++)
                         if (order[i] is PdfReference calculated && HasWidget(source.Doc, calculated.Id.Number, widgets, 0, [])) co.Add(Rebase(order[i], source));
                     result.Set(CalculationOrder, co);
                 }
@@ -2284,7 +2300,7 @@ public static partial class PdfWriter
             var seen = new HashSet<int>();
             void Push(PdfReference reference, HashSet<PdfName> named, string? type, int depth)
             {
-                if (depth > 32 || !seen.Add(reference.Id.Number)) return;
+                if (depth > PdfLimits.MaxFieldTreeDepth || !seen.Add(reference.Id.Number)) return;
                 if ((source.Overrides.GetValueOrDefault(reference.Id.Number) ?? source.Doc.GetObject(reference.Id.Number)) is not PdfDictionary field) return;
                 type = field.GetName(FtKey)?.Value ?? type;
                 var own = new HashSet<PdfName>(named);
@@ -2293,7 +2309,7 @@ public static partial class PdfWriter
                 // kids that are fields (with a name) go on; kids that are widgets only (no /T) make this field terminal
                 var fieldKids = new List<PdfReference>();
                 if (field.Get(KidsKey) is PdfArray kids)
-                    for (var i = 0; i < kids.Count && i < 10_000; i++)
+                    for (var i = 0; i < kids.Count && i < PdfLimits.MaxFieldKids; i++)
                         if (kids[i] is PdfReference kid && kids.Get(i) is PdfDictionary kidDict && kidDict.ContainsKey(T)) fieldKids.Add(kid);
                 if (fieldKids.Count > 0)
                 {
@@ -2307,7 +2323,7 @@ public static partial class PdfWriter
                 foreach (var (key, value) in missing) copy.Set(key, value);
                 source.Overrides[reference.Id.Number] = copy;
             }
-            for (var i = 0; i < list.Count && i < 100_000; i++)
+            for (var i = 0; i < list.Count && i < MaxFieldKidsHere; i++)
                 if (list[i] is PdfReference top) Push(top, [], null, 0);
         }
 
@@ -2347,7 +2363,7 @@ public static partial class PdfWriter
                 {
                     // without fields that were dropped (under a redaction, deleted); they would otherwise appear as null in it
                     var co = new PdfArray();
-                    for (var i = 0; i < order.Count && i < 10_000; i++)
+                    for (var i = 0; i < order.Count && i < MaxCalculationOrder; i++)
                         if (!(order[i] is PdfReference r && main.Removed.Contains(r.Id.Number))) co.Add(Rebase(order[i], main));
                     result.Set(key, co);
                 }
@@ -2385,7 +2401,7 @@ public static partial class PdfWriter
             if (!form.ContainsKey(Da)) form.Set(Da, new PdfString("/Helv 0 Tf 0 g"u8.ToArray()));
             // Calculation order (/CO, ISO 32000-2, 12.7.3, Table 224): without an entry, widely used readers do not calculate a field. The
             // existing order first, then the calculations set or changed here — fields of the file and new ones together, each after the
-            // fields it reads (docs/FEHLERGEDAECHTNIS.md, No. 578); a calculation of the file that was not in /CO stays out, as in the file.
+            // fields it reads (docs/FEHLERGEDAECHTNIS.md, No. 578; S-B B14); a calculation of the file that was not in /CO stays out, as in the file.
             // A field of the file whose calculation changed leaves its old place and comes with the others, after what it reads — as the
             // program has calculated it (No. 588)
             if (_newCalculated.Count > 0 || _calculatedForeign.Count > 0)
@@ -2413,7 +2429,7 @@ public static partial class PdfWriter
         private static bool HasWidget(PdfDocument doc, int number, HashSet<int> widgets, int depth, HashSet<int> visited)
         {
             if (widgets.Contains(number)) return true;
-            if (depth > 32 || !visited.Add(number)) return false;
+            if (depth > PdfLimits.MaxFieldTreeDepth || !visited.Add(number)) return false;
             if (doc.GetObject(number) is not PdfDictionary dict || dict.GetArray(PdfName.Kids) is not { } kids) return false;
             for (var i = 0; i < kids.Count; i++)
                 if (kids[i] is PdfReference kid && HasWidget(doc, kid.Id.Number, widgets, depth + 1, visited)) return true;
@@ -2440,7 +2456,7 @@ public static partial class PdfWriter
             {
                 if (source.Doc.Catalog?.GetDictionary(OCProperties)?.GetArray(Ocgs) is not { } groups) continue;
                 HashSet<PdfDictionary>? inExpressions = null;
-                for (var i = 0; i < groups.Count && i < 10_000; i++)
+                for (var i = 0; i < groups.Count && i < MaxLayerGroupsHere; i++)
                     if (groups[i] is PdfReference reference && groups.Get(i) is PdfDictionary group && source.NeverShownContent.IsHidden(group, null)
                         && !(inExpressions ??= DocumentCleanup.LayersInExpressions(source.Doc)).Contains(group))
                         source.Removed.Add(reference.Id.Number);
@@ -2452,12 +2468,12 @@ public static partial class PdfWriter
         {
             switch (obj)
             {
-                case PdfArray array when depth < 16:
+                case PdfArray array when depth < MaxLayerListDepth:
                     var kept = new PdfArray();
                     for (var i = 0; i < array.Count; i++)
                         if (array[i] is not PdfNull) kept.Add(WithoutNulls(array[i], depth + 1));
                     return kept;
-                case PdfDictionary dict when depth < 16:
+                case PdfDictionary dict when depth < MaxLayerListDepth:
                     var copy = new PdfDictionary(dict.Count);
                     foreach (var (key, value) in dict.Entries) copy.Set(key, WithoutNulls(value, depth + 1));
                     return copy;
@@ -2506,7 +2522,7 @@ public static partial class PdfWriter
                 result.Set(D, config);
                 // each inserted layer keeps the state it had in its file (its /BaseState, /ON, /OFF and /AS): in /ON where the merged
                 // configuration starts from OFF, in /OFF where it starts from ON — before, only /OFF went over, and the layers a file hides
-                // under /BaseState /OFF were visible after merging (8.11.4.3; docs/FEHLERGEDAECHTNIS.md, No. 1125)
+                // under /BaseState /OFF were visible after merging (ISO 32000-2, 8.11.4.3; docs/FEHLERGEDAECHTNIS.md, No. 1125)
                 var states = Content.OptionalContent.For(source.Doc);
                 var baseOff = config.GetName(PdfName.Get("BaseState"))?.Value == "OFF";
                 if (oc.GetArray(Ocgs) is { } list)
@@ -2552,7 +2568,7 @@ public static partial class PdfWriter
             if (layers.Get(D) is PdfDictionary standard) all.Add(standard);
             // the configurations of /Configs are copies of their own here (taken over resolved, OptionalContentMerged)
             if (layers.Get(configsKey) is PdfArray configs)
-                for (var i = 0; i < configs.Count && i < 1000; i++)
+                for (var i = 0; i < configs.Count && i < PdfLimits.MaxLayerConfigs; i++)
                     if (configs.Get(i) is PdfDictionary config) all.Add(config);
             foreach (var config in all)
                 if (Named(config)) taken.Add(config.GetString(PdfName.Name)!.ToText().Trim());
@@ -3183,7 +3199,7 @@ public static partial class PdfWriter
         /// a version outside the part (part 1 above 1.4, parts 2 and 3 as 2.0, part 4 below 2.0): the identification is removed, it would be a
         /// false claim, and that is said after saving (ISO 19005, identification; docs/ABLAUFPLAN.md, 5.3 g; docs/FEHLERGEDAECHTNIS.md,
         /// No. 554). Likewise a digital signature of the source: the file is written anew, so its byte ranges no longer cover the file
-        /// (ISO 19005-2 and -3, 6.4.3; phase 9.1, No. 709). Other breaks need a check after saving (open, OFFENE-PUNKTE).
+        /// (ISO 19005-2 and -3, 6.4.3; phase 9.1, No. 709). Other breaks need a check after saving (open, OFFENE-PUNKTE; S-B B25).
         /// </summary>
         private void PdfAClaimOff()
         {
@@ -3191,7 +3207,7 @@ public static partial class PdfWriter
             var part = declared.Part();
             var reason = _security is not null ? Tr.T("Passwortschutz")
                 : _options.Compression?.Brotli == true ? Tr.T("Brotli-Packverfahren")
-                : part == 1 && CompareVersions(_version, "1.4") > 0 || part is 2 or 3 && Pdf20 || part == 4 && !Pdf20 ? Tr.T("PDF {0}", _version)
+                : part == 1 && _version > PdfVersion.V14 || part is 2 or 3 && Pdf20 || part == 4 && !Pdf20 ? Tr.T("PDF {0}", _version)
                 : Signatures.DigitalSignatures.Find(_main).Count > 0 ? Tr.T("einer ungültig gewordenen digitalen Signatur")
                 : null;
             if (reason is not null && EditXmp(packet => XmpEditor.RemoveNamespace(packet, XmpSchemas.PdfAId)) == true) _pdfAClaimRemovedFor = reason;
@@ -3240,12 +3256,12 @@ public static partial class PdfWriter
             // No. 680; the language of the inserted file is not set for all of it — its content may be in another)
             if (uaPart == 1 && _main.Catalog?.Get(PdfName.Get("Lang")) is not PdfString && _sourceOrder.Any(InsertsWithoutLanguage))
                 Break(Tr.T("Lesezeichen oder Felder einer eingefügten Datei ohne Sprache (die Datei nennt keine)"));
-            // the repair „Kennung entfernen“ (6.7 step 7): also for an untagged file claiming PDF/UA
+            // the repair „Kennung entfernen“ (docs/ABLAUFPLAN.md, 6.7 step 7): also for an untagged file claiming PDF/UA
             if (_options.RemoveAccessibilityClaim) Break(Tr.T("Kennung auf Wunsch entfernt"));
             if (!Tagged()) return;
             // bars alone break nothing any more (docs/ABLAUFPLAN.md, 6.3 step 7; docs/FEHLERGEDAECHTNIS.md, No. 660): they are artifacts (inline
-            // ones in the tree, No. 659), emptied elements go (No. 649), descriptions are neutral (6.3 step 3) — what still breaks it after a
-            // redaction is named by itself below (formula without MathML, private use characters, no tagged content left)
+            // ones in the tree, No. 659), emptied elements go (No. 649), descriptions are neutral (docs/ABLAUFPLAN.md, 6.3 step 3) — what still
+            // breaks it after a redaction is named by itself below (formula without MathML, private use characters, no tagged content left)
             // a formula on a redacted page loses its MathML (associated file, No. 444): for PDF/UA-2 often the only allowed way of showing it
             // (docs/ABLAUFPLAN.md, 6.3 step 4)
             if (_bars && uaPart >= 2 && FormulaWithSourceRedacted()) Break(Tr.T("Formel ohne MathML nach Schwärzen"));
@@ -3314,15 +3330,16 @@ public static partial class PdfWriter
                 return true;
             foreach (var item in source.Items.Take(10_000))
                 if (item.Page.Dictionary.Get(Annots) is PdfArray annots)
-                    for (var i = 0; i < annots.Count && i < 10_000; i++)
+                    for (var i = 0; i < annots.Count && i < PdfLimits.MaxPageAnnotations; i++)
                         if (annots.Get(i) is PdfDictionary annot && annot.GetName(PdfName.Subtype)?.Value == "Widget" && Tooltip(annot) is not null)
                             return true;
             return false;
 
             static PdfObject? Tooltip(PdfDictionary? field)
             {
-                for (var level = 0; level < 32 && field is not null; level++, field = field.Get(PdfName.Get("Parent")) as PdfDictionary)
-                    if (field.Get(PdfName.Get("TU")) is PdfString tu) return tu;
+                if (field is null) return null;
+                foreach (var node in ParentChain.Of(field))
+                    if (node.Get(PdfName.Get("TU")) is PdfString tu) return tu;
                 return null;
             }
         }
@@ -3510,7 +3527,7 @@ public static partial class PdfWriter
             foreach (var widget in dropped.ToList())
             {
                 var child = widget;
-                for (var depth = 0; depth < 32 && child.GetRaw(PdfName.Parent) is PdfReference parentRef &&
+                for (var depth = 0; depth < PdfLimits.MaxFieldTreeDepth && child.GetRaw(PdfName.Parent) is PdfReference parentRef &&
                                     source.Doc.GetObject(parentRef.Id.Number) is PdfDictionary parent; depth++)
                 {
                     var current = source.Overrides.TryGetValue(parentRef.Id.Number, out var o) && o is PdfDictionary od ? od : parent;
@@ -3703,7 +3720,7 @@ public static partial class PdfWriter
                     if (!ElementAppearance.NeedsNewLook(element)) _filledForms.Add((copy, appearance));   // otherwise already done in ApplySpec
                     _filledText[element.Original] = appearance;
                     copy.Remove(AS);
-                    // List box with multiple selection: several values as an array (12.7.5.4)
+                    // List box with multiple selection: several values as an array (ISO 32000-2, 12.7.5.4)
                     fieldValue = (element.Spec?.MultiSelect ?? field.MultiSelect) && value.Contains('\n')
                         ? new PdfArray([.. value.Split('\n').Take(10_000).Select(v => (PdfObject)new PdfString(PdfTextEncoding.Encode(v)))])
                         : new PdfString(PdfTextEncoding.Encode(value));
@@ -3846,7 +3863,7 @@ public static partial class PdfWriter
         /// Structure element of a redacted or edited page: replacement texts (/ActualText, /Alt, /E) can contain the removed text, so they are
         /// dropped. On a redacted page also what describes the element's content in another form — its XMP and associated files (ISO 32000-2,
         /// 14.13.6: the LaTeX or MathML source of a formula, the data of a figure; docs/FEHLERGEDAECHTNIS.md, No. 444); editing keeps those.
-        /// An element over several pages loses them as soon as one of its pages is redacted (on purpose). On a redacted page also its title (/T)
+        /// An element over several pages loses them as soon as one of its pages is redacted (on purpose; S-B B20). On a redacted page also its title (/T)
         /// and a table summary in its attributes (/Summary): text about the content as much as a replacement text (docs/FEHLERGEDAECHTNIS.md,
         /// No. 694 — before they stayed and named what the bar took).
         /// </summary>
@@ -3956,17 +3973,11 @@ public static partial class PdfWriter
         }
 
         /// <summary>
-        /// An entry of a field, from the widget or the field above it (inherited through /Parent, a few levels). A level without the entry reads
+        /// An entry of a field, from the widget or the field above it (inherited through /Parent). A level without the entry reads
         /// it as the null object: before, the search ended there, and /FT, /Ff and /TU on the parent field — the usual place — were never found
         /// (docs/FEHLERGEDAECHTNIS.md, No. 1004).
         /// </summary>
-        private static PdfObject? FieldValue(PdfDictionary widget, PdfName key)
-        {
-            var d = widget;
-            for (var level = 0; d is not null && level < 32; level++, d = d.GetDictionary(PdfName.Get("Parent")))
-                if (d.Get(key) is { } value and not PdfNull) return value;
-            return null;
-        }
+        private static PdfObject? FieldValue(PdfDictionary widget, PdfName key) => ParentChain.Value(widget, key);
 
         /// <summary>
         /// Whether a formula of the structure (standard type Formula) with an associated file or metadata stream lies on a redacted page: it loses
@@ -3984,7 +3995,7 @@ public static partial class PdfWriter
                 switch (item)
                 {
                     case PdfArray kids:
-                        for (var i = 0; i < kids.Count && i < 100_000; i++) stack.Push(kids.Get(i));
+                        for (var i = 0; i < kids.Count && i < PdfLimits.MaxStructureKids; i++) stack.Push(kids.Get(i));
                         break;
                     case PdfDictionary element when element.ContainsKey(PdfName.Get("S")) && seen.Add(element):
                         if ((element.ContainsKey(PdfName.Get("AF")) || element.ContainsKey(PdfName.Metadata)) &&
@@ -4031,12 +4042,12 @@ public static partial class PdfWriter
             bool Redacted(int? page) => page is { } p && source.RedactedPages.Contains(p);
             int? page = element.GetRaw(Pg) is PdfReference own ? own.Id.Number : null;
             var parent = element.GetDictionary(StructParent);
-            for (var level = 0; page is null && parent is not null && level < 64; level++, parent = parent.GetDictionary(StructParent))
+            for (var level = 0; page is null && parent is not null && level < PdfLimits.MaxStructureDepth; level++, parent = parent.GetDictionary(StructParent))
                 if (parent.GetRaw(Pg) is PdfReference inherited) page = inherited.Id.Number;
             bool Kid(PdfObject? kid) => kid switch
             {
                 PdfDictionary child when child.ContainsKey(PdfName.Get("S")) =>
-                    depth >= 64 || source.RedactedCover.Count >= 200_000 || OnRedactedPage(source, child, depth + 1),
+                    depth >= PdfLimits.MaxStructureDepth || source.RedactedCover.Count >= 200_000 || OnRedactedPage(source, child, depth + 1),
                 // a marked-content or object reference: on its own page, else on that of the element
                 PdfDictionary reference => Redacted(reference.GetRaw(Pg) is PdfReference p ? p.Id.Number : page),
                 _ => false,   // a marked-content identifier lies on the element's page, looked at before
@@ -4046,7 +4057,7 @@ public static partial class PdfWriter
             {
                 case PdfArray kids:
                     covers |= kids.Count > 10_000;
-                    for (var i = 0; i < kids.Count && i < 10_000 && !covers; i++) covers = Kid(kids.Get(i));
+                    for (var i = 0; i < kids.Count && i < MaxStructureKidsHere && !covers; i++) covers = Kid(kids.Get(i));
                     break;
                 case var single when !covers:
                     covers = Kid(single);
@@ -4068,7 +4079,7 @@ public static partial class PdfWriter
             source.EditedCover[element] = false;   // cycles in broken trees end here
             int? Page(PdfDictionary? d)
             {
-                for (var level = 0; d is not null && level < 64; level++, d = d.GetDictionary(StructParent))
+                for (var level = 0; d is not null && level < PdfLimits.MaxStructureDepth; level++, d = d.GetDictionary(StructParent))
                     if (d.GetRaw(Pg) is PdfReference p) return p.Id.Number;
                 return null;
             }
@@ -4082,14 +4093,14 @@ public static partial class PdfWriter
                     source.EditedForms.Contains(stm.Id.Number),
                 PdfDictionary mcr when !mcr.ContainsKey(PdfName.Get("S")) =>
                     Hit(mcr.GetRaw(Pg) is PdfReference p ? p.Id.Number : own, mcr.GetInteger(PdfName.Get("MCID"))),
-                PdfDictionary child when depth < 64 && source.EditedCover.Count < 200_000 => CoversEditedText(source, child, depth + 1),
+                PdfDictionary child when depth < PdfLimits.MaxStructureDepth && source.EditedCover.Count < 200_000 => CoversEditedText(source, child, depth + 1),
                 _ => false,
             };
             var covers = false;
             switch (element.Get(StructKids))
             {
                 case PdfArray kids:
-                    for (var i = 0; i < kids.Count && i < 10_000 && !covers; i++) covers = Kid(kids.Get(i));
+                    for (var i = 0; i < kids.Count && i < MaxStructureKidsHere && !covers; i++) covers = Kid(kids.Get(i));
                     break;
                 case var single:
                     covers = Kid(single);
@@ -4569,8 +4580,8 @@ public static partial class PdfWriter
             return new OutputReference(number);
         }
 
-        /// <summary>When printing (12.5.3): only with the Print flag and not Hidden; "print only" (NoView) is included.</summary>
-        private static bool Printed(PdfDictionary annot) => ((annot.GetInteger(PdfName.F) ?? 0) & (2 | 4)) == 4;
+        /// <summary>When printing (ISO 32000-2, 12.5.3): only with the Print flag and not Hidden; "print only" (NoView) is included.</summary>
+        private static bool Printed(PdfDictionary annot) => AnnotationFlagSet.Of(annot).Printed();
 
         /// <summary>Own element for printing: fields "hidden" and "do not print" are dropped.</summary>
         private bool Printed(PageElement element) =>
@@ -4615,12 +4626,12 @@ public static partial class PdfWriter
         private const int PdfAListLimit = 8191;
 
         private bool HiddenAnnotation(PdfDictionary annot, Source source) =>
-            (_options.ForPrint ? !Printed(annot) : ((annot.GetInteger(PdfName.F) ?? 0) & (2 | 32)) != 0) || annot.GetName(PdfName.Subtype)?.Value == "Popup" ||
+            (_options.ForPrint ? !Printed(annot) : AnnotationFlagSet.Of(annot).HiddenOnScreen()) || annot.GetName(PdfName.Subtype)?.Value == "Popup" ||
             (_options.ForPrint ? source.PrintOptionalContent : source.OptionalContent).IsHidden(annot.Get(PdfName.Get("OC")), null);
 
         /// <summary>
         /// Annotation for flattening: reference to its appearance (/AP /N; with states, the current one) and the mapping onto its
-        /// /Rect (12.5.5, as when drawing). Null: hidden, without appearance, or a pop-up; it is then dropped.
+        /// /Rect (ISO 32000-2, 12.5.5, as when drawing). Null: hidden, without appearance, or a pop-up; it is then dropped.
         /// </summary>
         private (PdfObject Form, Graphics.Matrix ToPage)? FlatAnnotation(PdfDictionary annot, Source source, int pageRotate)
         {
@@ -4650,7 +4661,7 @@ public static partial class PdfWriter
             var a = Graphics.Matrix.Translate(-t.Left, -t.Top) * Graphics.Matrix.Scale(rect.Width / t.Width, rect.Height / t.Height)
                     * Graphics.Matrix.Translate(rect.Left, rect.Bottom);
             // NoRotate on a rotated page: upright as in the display
-            if (((annot.GetInteger(PdfName.Get("F")) ?? 0) & 16) != 0 && pageRotate != 0)
+            if (AnnotationFlagSet.Of(annot).Any(AnnotationFlags.NoRotate) && pageRotate != 0)
                 a = a * Graphics.Matrix.Translate(-rect.Left, -rect.Top) * Graphics.Matrix.Rotate(pageRotate) * Graphics.Matrix.Translate(rect.Left, rect.Top);
             // As a form XObject the stream needs /Subtype /Form (many programs omit it for annotations)
             if (raw is PdfReference reference && stream.Dictionary.GetName(PdfName.Subtype)?.Value != "Form")
@@ -4667,7 +4678,7 @@ public static partial class PdfWriter
         private string? DocumentLanguage => _options.DocumentLanguage is { Length: > 0 } given ? given : _main.Catalog?.GetString(LangKey)?.ToText() ?? InheritedLanguage();
 
         /// <summary>
-        /// Text or image as a stamp annotation (12.5.6.12) with a finished appearance: every program shows and prints it as it
+        /// Text or image as a stamp annotation (ISO 32000-2, 12.5.6.12) with a finished appearance: every program shows and prints it as it
         /// would fixed content; PDF Knead recognises it again by <see cref="ElementStore.Key"/>. Every kind says what it is in /Contents (text,
         /// code, note, dimension: their text; image: its alternative text; shape: its kind; redaction mark: so and its reason; docs/ABLAUFPLAN.md,
         /// 6.4 step 3) — in the document's language, without names of persons.
@@ -4680,7 +4691,7 @@ public static partial class PdfWriter
             annot.Set(PdfName.Get("P"), new OutputReference(page));
             if (appearance.Element is RedactionElement redaction)
             {
-                // Redaction mark (12.5.6.23): common PDF editors recognise it and can apply it themselves
+                // Redaction mark (ISO 32000-2, 12.5.6.23): common PDF editors recognise it and can apply it themselves
                 annot.Set(PdfName.Subtype, PdfName.Get("Redact"));
                 var quads = new PdfArray();
                 foreach (var a in redaction.PageAreas)
@@ -4689,13 +4700,13 @@ public static partial class PdfWriter
                 annot.Set(PdfName.Get("QuadPoints"), quads);
                 annot.Set(PdfName.Get("IC"), new PdfArray([PdfInteger.Of(0), PdfInteger.Of(0), PdfInteger.Of(0)]));
                 // the code (or own reason) as the text other editors write into the bar when they apply it, the reason in full as its
-                // contents (12.5.6.23; wish of 4.11.2026)
+                // contents (ISO 32000-2, 12.5.6.23; wish of 4.11.2026)
                 if (redaction.BarText is { Length: > 0 } overlay)
                 {
                     annot.Set(PdfName.Get("OverlayText"), new PdfString(PdfTextEncoding.Encode(overlay)));
                     annot.Set(PdfName.Get("DA"), new PdfString(System.Text.Encoding.ASCII.GetBytes("/Helv 0 Tf 1 1 1 rg")));
                 }
-                // what it is, and the reason in full (12.5.6.23; wish of 4.11.2026) — screen readers read it (docs/ABLAUFPLAN.md, 6.4 step 3)
+                // what it is, and the reason in full (ISO 32000-2, 12.5.6.23; wish of 4.11.2026) — screen readers read it (docs/ABLAUFPLAN.md, 6.4 step 3)
                 var reason = redaction.Reason is { Length: > 0 } why ? redaction.ReasonCode is { } c ? $"{c} — {why}" : why : null;
                 annot.Set(PdfName.Contents, new PdfString(PdfTextEncoding.Encode(Accessibility.FixedTexts.RedactionMark(reason, DocumentLanguage))));
             }
@@ -4707,13 +4718,13 @@ public static partial class PdfWriter
             if (appearance.Element is DimensionElement dimension) DimensionAnnotation(annot, dimension, Pdf20);
             if (appearance.Element is NoteElement note)
             {
-                // a note (12.5.6.4): other readers list and open it; not printed with the page, keeps its size when zooming
+                // a note (ISO 32000-2, 12.5.6.4): other readers list and open it; not printed with the page, keeps its size when zooming
                 annot.Set(PdfName.Subtype, PdfName.Get("Text"));
                 annot.Set(PdfName.Contents, new PdfString(PdfTextEncoding.Encode(note.Text)));
                 if (note.Author.Length > 0) annot.Set(T, new PdfString(PdfTextEncoding.Encode(note.Author)));
                 annot.Set(PdfName.Get("M"), new PdfString(System.Text.Encoding.ASCII.GetBytes(PdfDate(note.Modified))));
                 annot.Set(PdfName.Get("Name"), PdfName.Get("Comment"));
-                annot.Set(PdfName.Get("F"), PdfInteger.Of(8 | 16));
+                annot.Set(PdfName.Get("F"), (AnnotationFlags.NoZoom | AnnotationFlags.NoRotate).ToPdf());
                 annot.Set(PdfName.Get("C"), new PdfArray([new PdfReal(Math.Round(((note.Color >> 16) & 0xFF) / 255.0, 4)),
                     new PdfReal(Math.Round(((note.Color >> 8) & 0xFF) / 255.0, 4)), new PdfReal(Math.Round((note.Color & 0xFF) / 255.0, 4))]));
             }
@@ -4723,8 +4734,8 @@ public static partial class PdfWriter
                 annot.Set(PdfName.Contents, new PdfString(PdfTextEncoding.Encode(ElementAppearance.CodeAltText(code))));   // read by screen readers
             if (appearance.Element is ImageElement described)
             {
-                // without /Contents screen readers announce a stamp by its default name „Draft“ (12.5.6.12; ISO 14289-1, 7.18.1); a stamp that
-                // is an image says so from 2.0 on (/IT /StampImage)
+                // without /Contents screen readers announce a stamp by its default name „Draft“ (ISO 32000-2, 12.5.6.12; ISO 14289-1, 7.18.1);
+                // a stamp that is an image says so from 2.0 on (/IT /StampImage)
                 annot.Set(PdfName.Contents, new PdfString(PdfTextEncoding.Encode(Accessibility.FixedTexts.Image(described, DocumentLanguage))));
                 if (Pdf20) annot.Set(PdfName.Get("IT"), PdfName.Get("StampImage"));
             }
@@ -4829,7 +4840,7 @@ public static partial class PdfWriter
                     annot.Set(PdfName.Get("IC"), Color(d.Color));
                     annot.Set(PdfName.Get("Cap"), PdfBoolean.Of(true));
                     annot.Set(PdfName.Get("CP"), PdfName.Get("Top"));
-                    // a caption the user moved: its offset from where it sits by itself (/CO, 12.5.6.7; No. 703) — other programs that lay the
+                    // a caption the user moved: its offset from where it sits by itself (/CO, ISO 32000-2, 12.5.6.7; No. 703) — other programs that lay the
                     // caption themselves put it there as well
                     if (d.PageLabelAt is { } label)
                     {
@@ -4913,7 +4924,7 @@ public static partial class PdfWriter
         private HashSet<PdfDictionary>? _owned;
 
         /// <summary>
-        /// Field and widget in one (12.7.4.3): text field with value and default appearance for programs that redraw it;
+        /// Field and widget in one (ISO 32000-2, 12.7.4.3): text field with value and default appearance for programs that redraw it;
         /// signature field (/Sig) empty, so that other programs offer signing there.
         /// </summary>
         private PdfDictionary Widget(ElementAppearance appearance, int page)
@@ -5318,7 +5329,7 @@ public static partial class PdfWriter
         private static readonly PdfName CidToGidMapKey = PdfName.Get("CIDToGIDMap");
 
         /// <summary>The file is written as PDF 2.0 (or later).</summary>
-        private bool Pdf20 => CompareVersions(_version, "2.0") >= 0;
+        private bool Pdf20 => _version >= PdfVersion.V20;
 
         /// <summary>Every annotation of some area needs an appearance: PDF/A (ISO 19005-2, 6.3.3) and PDF 2.0 (ISO 32000-2, 12.5.5).</summary>
         private bool AppearancesRequired => _pdfA is not null || Pdf20;
@@ -5364,7 +5375,7 @@ public static partial class PdfWriter
             {
                 Drain();
                 DrainMemory();
-                // direct file specifications and collection items taken out of their objects (Table 43), with the source of those objects
+                // direct file specifications and collection items taken out of their objects (ISO 32000-2, Table 43), with the source of those objects
                 while (_liftedQueue.TryDequeue(out var lifted)) WriteObject(lifted.Number, lifted.Dict, lifted.Source);
                 while (_sourcedQueue.TryDequeue(out var entry))
                 {
@@ -5397,7 +5408,7 @@ public static partial class PdfWriter
         /// </summary>
         private PdfObject WithLentResources(PdfObject obj, Source? source, int depth)
         {
-            if (depth > 8) return obj;
+            if (depth > MaxLentResourcesDepth) return obj;
             switch (obj)
             {
                 case PdfDictionary dict:
@@ -5426,7 +5437,7 @@ public static partial class PdfWriter
                 case PdfArray array:
                 {
                     List<PdfObject>? items = null;
-                    for (var i = 0; i < array.Count && i < 10_000; i++)
+                    for (var i = 0; i < array.Count && i < MaxArrayItemsHere; i++)
                     {
                         if (array[i] is not (PdfDictionary or PdfArray)) continue;
                         var walked = WithLentResources(array[i], source, depth + 1);
@@ -5818,9 +5829,10 @@ public static partial class PdfWriter
                 WriteStreamData(number, plain.Dict, plain.Compress ? Compress(plain.Data) : plain.Data, plain.Compress, encrypt, source, cipher);
                 return;
             }
-            // a content stream with numbers not written as 7.3.3 allows („--24“, „1.2.3“) or an array or dictionary an operator ends: those
+            // a content stream with numbers not written as ISO 32000-2, 7.3.3 allows („--24“, „1.2.3“) or an array or dictionary an operator ends: those
             // parts as the display reads them, the rest byte for byte — the copy is well-formed, and other readers show what PDF-Knead showed
-            // (S-A A01, A02; No. 930, 931)
+            // (S-A A01, S-A A02; No. 930, 931). A content stream naming an external file (/F) is not rewritten here: its bytes stay as read
+            // (S-A A66)
             var intact = false;
             // a glyph procedure of a Type 3 font as planned for 2.0: its inline images as image XObjects of the font (PlanType3InlineImages; No. 1131)
             if (_pdfA is null && !_options.ContentAsStored && !identityCrypt && !original.ContainsKey(PdfName.Get("F")) && GlyphPlanOf(doc, asReadStream ?? stream) is { Content: { } glyphContent })
@@ -5861,8 +5873,8 @@ public static partial class PdfWriter
                 WriteStreamData(number, font.Dict, font.Data, compressed: false, encrypt, source, cipher);
                 return;
             }
-            // an image of a depth between the allowed ones (8.9.5.1, Table 87; read leniently, S-A A192): written with 8 or 16 bits, the values
-            // scaled, the indices of an Indexed space kept — the same appearance (docs/FEHLERGEDAECHTNIS.md, No. 1134)
+            // an image of a depth between the allowed ones (ISO 32000-2, 8.9.5.1, Table 87; read leniently, S-A A192): written with 8 or 16
+            // bits, the values scaled, the indices of an Indexed space kept — the same appearance (docs/FEHLERGEDAECHTNIS.md, No. 1134)
             if (_pdfA is null && !identityCrypt && !original.ContainsKey(PdfName.F) && Graphics.ImageDepth.Odd(original) &&
                 Graphics.ImageDepth.Conforming(dict, raw.ToArray()) is { } widened)
             {
@@ -5899,7 +5911,7 @@ public static partial class PdfWriter
                 return;
             }
             // an image the display reads only with a tolerance — bytes before the JPEG start, a bare JPEG 2000 codestream, /Width and /Height not
-            // those of the JPEG 2000 data: written as ISO 32000-2 asks, nothing lost (decided on 20.11.2026; S-A A14, A75, A76;
+            // those of the JPEG 2000 data: written as ISO 32000-2 asks, nothing lost (decided on 20.11.2026; S-A A14, S-A A75, S-A A76;
             // docs/FEHLERGEDAECHTNIS.md, No. 992) — the opacity channel /SMaskInData announces for a bare codestream named in the wrapper (No. 996)
             if (_pdfA is null && !identityCrypt && !original.ContainsKey(PdfName.F) && original.GetName(PdfName.Subtype)?.Value == "Image" &&
                 ImageDataConformance.Repair(dict, raw, ImageDataConformance.BareOpacity(original, raw, source?.Doc)) is { } conformingImage)
@@ -5970,15 +5982,15 @@ public static partial class PdfWriter
                 dict.Remove(PdfName.DecodeParms);
             }
             // what needs a later version than 1.4 (No. 553): JPEG 2000 and crypt filters of their own (1.5), OpenType fonts (1.6)
-            if (!Pdf20 && _pdfA is null && CompareVersions(_version, "1.6") < 0)
+            if (!Pdf20 && _pdfA is null && _version < PdfVersion.V16)
             {
                 foreach (var (filter, _) in StreamFilters.Chain(dict))
-                    if (filter == "JPXDecode") Needs("1.5", Tr.T("JPEG 2000"));
-                    else if (filter == "Crypt") Needs("1.5", Tr.T("eigene Kryptfilter"));
-                if (dict.GetName(PdfName.Subtype)?.Value == "OpenType") Needs("1.6", Tr.T("OpenType-Schriften"));
+                    if (filter == "JPXDecode") Needs(PdfVersion.V15, Tr.T("JPEG 2000"));
+                    else if (filter == "Crypt") Needs(PdfVersion.V15, Tr.T("eigene Kryptfilter"));
+                if (dict.GetName(PdfName.Subtype)?.Value == "OpenType") Needs(PdfVersion.V16, Tr.T("OpenType-Schriften"));
                 // 16 bits per value, in the image and in the predictor (ISO 32000-2, 8.9.5.1 and 7.4.4.3, Table 8: PDF 1.5;
                 // docs/FEHLERGEDAECHTNIS.md, No. 943)
-                if (dict.GetInteger(Bpc) == 16 || StreamFilters.Chain(dict).Any(f => f.Parms?.GetInteger(Bpc) == 16)) Needs("1.5", Tr.T("16-Bit-Bilder"));
+                if (dict.GetInteger(Bpc) == 16 || StreamFilters.Chain(dict).Any(f => f.Parms?.GetInteger(Bpc) == 16)) Needs(PdfVersion.V15, Tr.T("16-Bit-Bilder"));
             }
             // a stream whose contents are an external file (/F) is not encrypted — they are not part of the PDF file (ISO 32000-2, 7.6.2;
             // docs/FEHLERGEDAECHTNIS.md, No. 751)

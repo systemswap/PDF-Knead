@@ -3,13 +3,13 @@ using PdfKnead.Core.Pdf.Graphics.Icc;
 namespace PdfKnead.Core.Pdf.Filters.Jpx;
 
 /// <summary>
-/// The Parameterized colour specification (METH 5; ISO/IEC 15444-2, M.11.7.2, M.11.7.3.4, Table M.28bis): COLPRIMS, TRANSFC and MATCOEFFS
+/// The Parameterized colour specification (METH 5; ITU-T T.801, M.11.7.2, M.11.7.3.4, Table M.28bis): COLPRIMS, TRANSFC and MATCOEFFS
 /// (16 bits each) and VIDFRNG (the top bit of the seventh byte) carry ColourPrimaries, TransferCharacteristics, MatrixCoefficients and
 /// VideoFullRangeFlag of ITU-T H.273. The samples are read back to linear light of the indicated primaries in double precision — the
-/// quantization of H.273, 8.3 undone (full or limited range at the bit depth of each component), the matrix inverted, the transfer
+/// quantization of ITU-T H.273, 8.3 undone (full or limited range at the bit depth of each component), the matrix inverted, the transfer
 /// characteristic inverted as Table 3 gives it — and written once, at the end, as 8 bits with the sRGB tone curve; the image carries an ICC
 /// profile made of the primaries and that curve (primaries 1 are those of sRGB: plain RGB). One component is luma alone: drawn as grey with
-/// the luminance of the pixel. A code that is unspecified or reserved (H.273, 3.6 and 3.8) makes the whole specification not applicable: the
+/// the luminance of the pixel. A code that is unspecified or reserved (ITU-T H.273, 3.6 and 3.8) makes the whole specification not applicable: the
 /// next one counts, as for any colour specification that is not supported (docs/FEHLERGEDAECHTNIS.md, No. 1044).
 /// <para>
 /// PQ and HLG (TransferCharacteristics 16 and 18) carry light above the reference white of an SDR picture: it is brought onto the page with
@@ -24,7 +24,7 @@ namespace PdfKnead.Core.Pdf.Filters.Jpx;
 /// </summary>
 internal sealed class JpxParameterized
 {
-    /// <summary>ColourPrimaries (H.273, Table 2): x, y of red, green, blue and white. 2 is unspecified; 0, 3, 13–21, 23–255 are reserved.</summary>
+    /// <summary>ColourPrimaries (ITU-T H.273, Table 2): x, y of red, green, blue and white. 2 is unspecified; 0, 3, 13–21, 23–255 are reserved.</summary>
     private static readonly Dictionary<int, (double X, double Y)[]> PrimaryTable = new()
     {
         [1] = [(0.640, 0.330), (0.300, 0.600), (0.150, 0.060), (0.3127, 0.3290)],
@@ -41,24 +41,24 @@ internal sealed class JpxParameterized
         [22] = [(0.630, 0.340), (0.295, 0.605), (0.155, 0.077), (0.3127, 0.3290)],
     };
 
-    /// <summary>TransferCharacteristics read (H.273, Table 3). Passed over: 0, 3, 19–255 reserved, 2 unspecified.</summary>
+    /// <summary>TransferCharacteristics read (ITU-T H.273, Table 3). Passed over: 0, 3, 19–255 reserved, 2 unspecified.</summary>
     private static readonly HashSet<int> Transfers = [1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
 
-    /// <summary>MatrixCoefficients read (H.273, Table 4, equations 23–87). Passed over: 3, 18–255 reserved, 2 unspecified.</summary>
+    /// <summary>MatrixCoefficients read (ITU-T H.273, Table 4, equations 23–87). Passed over: 3, 18–255 reserved, 2 unspecified.</summary>
     private static readonly HashSet<int> Matrices = [0, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
 
-    // Segment constants of Table 3, derived as 8.2 defines them: α and β give continuity of value and slope where the segments meet
+    // Segment constants of ITU-T H.273, Table 3, derived as 8.2 defines them: α and β give continuity of value and slope where the segments meet
     private static readonly (double Alpha, double Beta) Bt709 = Continuous(4.5, 0.45);
     private static readonly (double Alpha, double Beta) Smpte240 = Continuous(4.0, 0.45);
     private static readonly (double Alpha, double Beta) Srgb = Continuous(12.92, 1 / 2.4);
 
-    // PQ (H.273, Table 3, value 16; ITU-R BT.2100): the constants as the table gives them
+    // PQ (ITU-T H.273, Table 3, value 16; ITU-R BT.2100): the constants as the table gives them
     private const double PqC1 = 107.0 / 128, PqC2 = 2413.0 / 128, PqC3 = 2392.0 / 128, PqM = 2523.0 / 32, PqN = 1305.0 / 8192;
 
-    // HLG (H.273, Table 3, value 18)
+    // HLG (ITU-T H.273, Table 3, value 18)
     private const double HlgA = 0.17883277, HlgB = 0.28466892, HlgC = 0.55991073;
 
-    /// <summary>PQ: Lo = 1 is 10 000 cd/m² (H.273, Table 3, value 16).</summary>
+    /// <summary>PQ: Lo = 1 is 10 000 cd/m² (ITU-T H.273, Table 3, value 16).</summary>
     private const double PqPeak = 10000;
 
     /// <summary>
@@ -69,18 +69,18 @@ internal sealed class JpxParameterized
 
     /// <summary>
     /// The common peak luminance of PQ and HLG, 1 000 cd/m² (ITU-R BT.2408, 6.2: the industry consensus for converting between them). HLG is
-    /// displayed at this nominal peak (BT.2408, 2.1 defines the reference white for it); PQ light above it is first rolled off to it as 6.4,
+    /// displayed at this nominal peak (ITU-R BT.2408, 2.1 defines the reference white for it); PQ light above it is first rolled off to it as 6.4,
     /// method 2 describes (a static EETF), so that PQ and HLG of the same picture come onto the page alike.
     /// </summary>
     private const double ReferencePeak = 1000;
 
     /// <summary>
     /// The system gamma of the HLG OOTF at the nominal peak of 1 000 cd/m²: γ = 1.2 + 0.42·log10(LW / 1 000) = 1.2 (ITU-R BT.2390, 6.2;
-    /// ITU-R BT.2408, 3.2, Table 3), for the reference viewing environment (no surround adjustment, BT.2408 Table 5: grading suite 0.00).
+    /// ITU-R BT.2408, 3.2, Table 3), for the reference viewing environment (no surround adjustment, ITU-R BT.2408 Table 5: grading suite 0.00).
     /// </summary>
     private const double HlgGamma = 1.2;
 
-    // The PQ values of the luminances the roll-off works with (EOTF⁻¹ of BT.2408, Annex 5; black LB = 0 for both stages, 6.2 and Annex 5)
+    // The PQ values of the luminances the roll-off works with (EOTF⁻¹ of ITU-R BT.2408, Annex 5; black LB = 0 for both stages, 6.2 and Annex 5)
     private static readonly double PqBlack = PqSignal(0);
     private static readonly double PqFull = PqSignal(PqPeak);
     private static readonly double PqReferencePeak = PqSignal(ReferencePeak);
@@ -96,10 +96,10 @@ internal sealed class JpxParameterized
     private static readonly double GamutLow = -0.5 / 255 / 12.92, GamutHigh = Math.Pow((255.5 / 255 + 0.055) / 1.055, 2.4);
 
     /// <summary>
-    /// The wide working space: the primaries of ITU-R BT.2020 (H.273, Table 2, value 9) under D65, with the sRGB tone curve. Chosen over
+    /// The wide working space: the primaries of ITU-R BT.2020 (ITU-T H.273, Table 2, value 9) under D65, with the sRGB tone curve. Chosen over
     /// ROMM RGB (ISO 22028-2), whose primaries reach further but whose 1.8 power curve gives coarser 8-bit steps: over colours inside sRGB
     /// written as 8 bits, adjacent codes differ by up to 3.0 CIEDE2000 in ROMM RGB (99 % below 1.6) against 1.7 here (99 % below 1.2; sRGB
-    /// itself 1.2 and 0.8). The primaries of BT.2020 lie on the spectral locus and hold the colours of real surfaces and of today's wide-gamut
+    /// itself 1.2 and 0.8). The primaries of ITU-R BT.2020 lie on the spectral locus and hold the colours of real surfaces and of today's wide-gamut
     /// displays and printers; what lies beyond them is clipped there (docs/FEHLERGEDAECHTNIS.md, No. 1056).
     /// </summary>
     private const int WidePrimaries = 9;
@@ -121,7 +121,7 @@ internal sealed class JpxParameterized
     /// <summary>The domain of V for TransferCharacteristics 12: the values of L = −0.25 and L = 1.33.</summary>
     private readonly double _extendedLow, _extendedHigh;
 
-    /// <summary>E′ may lie beyond 0 … 1 (H.273, 8.3: TransferCharacteristics 11, 12, and 13 unless MatrixCoefficients is 0; e-sRGB, e-sYCC).</summary>
+    /// <summary>E′ may lie beyond 0 … 1 (ITU-T H.273, 8.3: TransferCharacteristics 11, 12, and 13 unless MatrixCoefficients is 0; e-sRGB, e-sYCC).</summary>
     private readonly bool _extended;
 
     /// <summary>The colour differences stored at 1/<c>_chroma</c> of their size (e-sYCC: 2, PIMA 7667, B.1, equation B3).</summary>
@@ -136,13 +136,13 @@ internal sealed class JpxParameterized
     /// <summary>Linear light of the primaries → linear light of the wide working space; null where it is not needed.</summary>
     private readonly double[,]? _toWide;
 
-    /// <summary>YCCK (T.801 Table M.25, value 13): Y, Cb, Cr of the inverted C, M, Y as YCbCr(2), and K.</summary>
+    /// <summary>YCCK (ITU-T T.801 Table M.25, value 13): Y, Cb, Cr of the inverted C, M, Y as YCbCr(2), and K.</summary>
     private readonly bool _ycck;
 
-    /// <summary>scRGB (T.801 Table M.25, value 25): R, G, B as 16-bit codes of linear light, (C − 4096) / 8192 (<see cref="Enumerated"/>).</summary>
+    /// <summary>scRGB (ITU-T T.801 Table M.25, value 25): R, G, B as 16-bit codes of linear light, (C − 4096) / 8192 (<see cref="Enumerated"/>).</summary>
     private readonly bool _scrgb;
 
-    /// <summary>Whether this is scRGB (T.801 Table M.25, value 25): what the Reader Requirements box calls feature 83 (JpxRequirements.ScRgb).</summary>
+    /// <summary>Whether this is scRGB (ITU-T T.801 Table M.25, value 25): what the Reader Requirements box calls feature 83 (JpxRequirements.ScRgb).</summary>
     public bool IsScRgb => _scrgb;
 
     private JpxParameterized(int primaries, int transfer, int matrix, bool fullRange, bool? extended = null, double chroma = 1, bool esrgb = false,
@@ -191,7 +191,7 @@ internal sealed class JpxParameterized
         }
         else if (matrix == 14)
         {
-            // ICtCp: equations 14–16 (RGB → LMS); L′M′S′ → I, CT, CP by equations 82–84 for HLG, otherwise 79–81 — H.273 applies these to
+            // ICtCp: equations 14–16 (RGB → LMS); L′M′S′ → I, CT, CP by equations 82–84 for HLG, otherwise 79–81 — ITU-T H.273 applies these to
             // every other characteristic, so ICtCp with an SDR characteristic is read with them too (designed for PQ). Both inverted
             _lmsToRgb = CalibratedProfile.Invert(Scaled(new double[,] { { 1688, 2146, 262 }, { 683, 2951, 462 }, { 99, 309, 3688 } }));
             _iptToLms = CalibratedProfile.Invert(Scaled(transfer == 18
@@ -221,9 +221,9 @@ internal sealed class JpxParameterized
     private bool HighDynamicRange => Transfer is 16 or 18;
 
     /// <summary>
-    /// Signed channels are mapped from the value of no light (<see cref="FromZero"/>): the enumerated spaces of T.801 M.11.7.2 whose colour of
+    /// Signed channels are mapped from the value of no light (<see cref="FromZero"/>): the enumerated spaces of ITU-T T.801 M.11.7.2 whose colour of
     /// no light has unique values, and the Parameterized method — „for all other colourspaces“ of M.11.7.2 covers it as well (decided on
-    /// 23.11.2026; before its signed components were read as the offset binary codes of H.273 they arrive in, docs/FEHLERGEDAECHTNIS.md,
+    /// 23.11.2026; before its signed components were read as the offset binary codes of ITU-T H.273 they arrive in, docs/FEHLERGEDAECHTNIS.md,
     /// No. 1076). False for YCCK, whose colour of no light has no unique values.
     /// </summary>
     public bool MapsSigned { get; }
@@ -245,7 +245,7 @@ internal sealed class JpxParameterized
 
     /// <summary>
     /// The METHDAT of a Parameterized colour specification (Table M.28bis): seven bytes at least, big-endian; the seven reserved bits of the last
-    /// byte are not looked at. Null when shorter, or when a code is not applicable (unspecified, reserved, beyond the 0–255 of H.273).
+    /// byte are not looked at. Null when shorter, or when a code is not applicable (unspecified, reserved, beyond the 0–255 of ITU-T H.273).
     /// </summary>
     public static JpxParameterized? Read(byte[]? methdat)
     {
@@ -257,40 +257,40 @@ internal sealed class JpxParameterized
     }
 
     /// <summary>
-    /// The enumerated spaces of JPX (ISO/IEC 15444-2, Table M.25) that are luma and colour differences or offset-coded RGB, as the same
-    /// arithmetic: sYCC (18; IEC 61966-2-1, Annex G) and YCbCr(2) (3) — full range with the matrix of BT.601, K_R 0.299 and K_B 0.114
-    /// (MatrixCoefficients 5); YCbCr(1) and YCbCr(3) (1, 4) — the same in the limited range of BT.601; e-sYCC (24; PIMA 7667, Annex B) — the
+    /// The enumerated spaces of JPX (ITU-T T.801, Table M.25) that are luma and colour differences or offset-coded RGB, as the same
+    /// arithmetic: sYCC (18; IEC 61966-2-1, Annex G) and YCbCr(2) (3) — full range with the matrix of ITU-R BT.601, K_R 0.299 and K_B 0.114
+    /// (MatrixCoefficients 5); YCbCr(1) and YCbCr(3) (1, 4) — the same in the limited range of ITU-R BT.601; e-sYCC (24; PIMA 7667, Annex B) — the
     /// colour differences at half their size (B3), the luma clipped to 0 … 1 (B5), R′G′B′ beyond 0 … 1 (B4: about −0.75 … 1.25); e-sRGB (20;
     /// PIMA 7667, 4.4.3 and 4.5) — R′ = (C − 2^(n−2) − 2^(n−3)) / (255·2^(n−9)). R′G′B′ are sRGB values (the sRGB primaries and curve);
     /// for e-sYCC and e-sRGB the curve extends beyond 0 … 1 as PIMA 7667, equations 6a–6c give it (odd around 0, the power above 1 too).
     /// Before, Y, Cb and Cr were first written as 8 bits each and converted from there (docs/FEHLERGEDAECHTNIS.md, No. 1057). Null for
     /// any other space.
     /// <para>
-    /// sYCC is an extended encoding (IEC 61966-2-1, Annex G, as T.801 Table M.25 names it): its R′G′B′ reach beyond 0 … 1, the sRGB curve
+    /// sYCC is an extended encoding (IEC 61966-2-1, Annex G, as ITU-T T.801 Table M.25 names it): its R′G′B′ reach beyond 0 … 1, the sRGB curve
     /// continued; colours beyond sRGB go into the wide working space as with e-sYCC — an image without them stays plain RGB, bit for bit as
     /// before (decided on 23.11.2026: the larger working space for extended spaces; before they were clipped at the edge of sRGB, No. 1072).
-    /// YCbCr(2) has the range of BT.601 and stays within sRGB.
+    /// YCbCr(2) has the range of ITU-R BT.601 and stays within sRGB.
     /// </para>
     /// <para>
     /// YPbPr(1125/60) (22) and YPbPr(1250/50) (23): the HDTV systems of ITU-R BT.709-3, Part I, which Table M.25 names, in the limited range of
     /// its digital representation for 8 bits (item 6.10: Y black 16, peak 235; Pb, Pr achromatic 128, 16 … 240), at other depths scaled by
-    /// 2^(n−8) — the quantization of H.273, equations 30–32; for 1125/60 BT.709-3 adds two bits to the 8-bit words for 10 bits (item 6.11),
+    /// 2^(n−8) — the quantization of ITU-T H.273, equations 30–32; for 1125/60 ITU-R BT.709-3 adds two bits to the 8-bit words for 10 bits (item 6.11),
     /// for 1250/50 it leaves 10 bits under study, and they are read the same way. Both systems share the transfer characteristic (item 1.2) and
-    /// the primaries with D65 (items 1.3, 1.4: R 0.640/0.330, G 0.300/0.600, B 0.150/0.060) — those of BT.709 (H.273 values 1 of Tables 2 and
-    /// 3); they differ in the luma equation (item 4.2): 1125/60 with K_R 0.2126, K_B 0.0722 (H.273 value 1 of Table 4), 1250/50 with K_R 0.299,
-    /// K_B 0.114 (H.273 value 5), and the colour differences of item 4.3 follow from them. Source: BT.709-3 Part I, items 1.2, 1.3, 4.2. Before
-    /// 23.11.2026 1250/50 was read with the primaries of H.273 value 5 (green 0.29/0.60), an assumption made while BT.709-3 was not at hand
+    /// the primaries with D65 (items 1.3, 1.4: R 0.640/0.330, G 0.300/0.600, B 0.150/0.060) — those of ITU-R BT.709 (ITU-T H.273 values 1 of Tables 2 and
+    /// 3); they differ in the luma equation (item 4.2): 1125/60 with K_R 0.2126, K_B 0.0722 (ITU-T H.273 value 1 of Table 4), 1250/50 with K_R 0.299,
+    /// K_B 0.114 (ITU-T H.273 value 5), and the colour differences of item 4.3 follow from them. Source: ITU-R BT.709-3 Part I, items 1.2, 1.3, 4.2. Before
+    /// 23.11.2026 1250/50 was read with the primaries of ITU-T H.273 value 5 (green 0.29/0.60), an assumption made while ITU-R BT.709-3 was not at hand
     /// (docs/FEHLERGEDAECHTNIS.md, No. 1071, corrected by No. 1078).
     /// </para>
     /// <para>
     /// scRGB (25), linear: source the ICC Colour Encoding Registry (scRGB entry), not the text of IEC 61966-2-2, which is not at hand — to be
-    /// checked once the standard is. The registry gives the primaries of sRGB (BT.709) under D65, a linear characteristic, the range of linear
+    /// checked once the standard is. The registry gives the primaries of sRGB (ITU-R BT.709) under D65, a linear characteristic, the range of linear
     /// RGB −0.5 to 7.4999, 16 bits, scene-referred; so a 16-bit code C stands for R = (C − 4096) / 8192 (0 → −0.5, 65535 → 7.49987). Fixed and
     /// floating point channels carry the linear value itself (<see cref="NumberCode"/>). Other bit depths the registry does not fix: such
     /// channels are passed over (JpxDecoder.Choose), as is scRGB grey (26), whose encoding it does not register. Light below 0 and colours
     /// beyond sRGB go into the wide working space like those of the extended characteristics; light above 1 (above the reference white of
     /// the scene-referred encoding) is clipped per channel there, as with the extended characteristics (decided on 23.11.2026; before passed
-    /// over, No. 1071, No. 1079).
+    /// over, No. 1071, No. 1079; S-B B53).
     /// </para>
     /// <para>
     /// YCCK (13): Y, Cb, Cr as YCbCr(2) back to R′, G′, B′, these inverted to C, M, Y, K as it is (Table M.25) — from the full codes, without the
@@ -312,7 +312,7 @@ internal sealed class JpxParameterized
     };
 
     /// <summary>
-    /// The code a signed channel stands for (T.801 M.11.7.2: d = Dzero + (Dmax − Dzero)·x / MAX, MAX = 2^(n−1) − 1, Table M.24bis), in the
+    /// The code a signed channel stands for (ITU-T T.801 M.11.7.2: d = Dzero + (Dmax − Dzero)·x / MAX, MAX = 2^(n−1) − 1, Table M.24bis), in the
     /// codes of n bits the unsigned channels are read in — so Dmax is the top code 2^n − 1, as an unsigned channel's top value is. Dzero is the
     /// code of no light (<see cref="NoLight"/>). <paramref name="code"/>: the sample shifted by half its range (Store), with its
     /// <paramref name="bits"/>. Before luma and e-sRGB were read shifted by half the range, 0 as mid-grey (docs/FEHLERGEDAECHTNIS.md,
@@ -327,11 +327,11 @@ internal sealed class JpxParameterized
     }
 
     /// <summary>
-    /// Dzero of channel <paramref name="k"/> (T.801 M.11.7.2: the value of the channel for the colour of no scene radiance, or the achromatic
+    /// Dzero of channel <paramref name="k"/> (ITU-T T.801 M.11.7.2: the value of the channel for the colour of no scene radiance, or the achromatic
     /// level), as a code of <paramref name="bits"/> bits. Colour differences — Cb and Cr, Cg and Co, CT and CP, P and T — the achromatic
     /// 2^(n−1) (NOTE 2 of M.11.7.2 for YCbCr(2)). Luma, I, and R, G, B of the identity matrix (MatrixCoefficients 0): the code of the black
     /// signal, E′ of linear light 0 through the transfer characteristic — 0 for every characteristic but PQ, whose 7·10⁻⁷ lies far below a code
-    /// step — quantized as H.273, equations 27–38 (full range E′·(2^n − 1), limited (219·E′ + 16)·2^(n−8): the black of BT.601 and BT.709,
+    /// step — quantized as ITU-T H.273, equations 27–38 (full range E′·(2^n − 1), limited (219·E′ + 16)·2^(n−8): the black of ITU-R BT.601 and ITU-R BT.709,
     /// 16·2^(n−8)); for YCgCo-Re and -Ro in the codes of R, G, B, two and one bit shallower than Y (equations 23–26), as Y of a grey is its
     /// R = G = B. e-sRGB: 2^(n−2) + 2^(n−3) (R′ = 0, PIMA 7667, equation 4).
     /// </summary>
@@ -436,9 +436,9 @@ internal sealed class JpxParameterized
 
     /// <summary>
     /// The linear light of the image's own primaries in the wide working space. A colour beyond the wide primaries as well goes to the point
-    /// where the line from the colour clipped in its own primaries (inside, as they lie inside BT.2020) to the colour itself leaves the wide
+    /// where the line from the colour clipped in its own primaries (inside, as they lie inside ITU-R BT.2020) to the colour itself leaves the wide
     /// space: as far out as the space holds it, without a step at its edge, and clipped in the own primaries again — as the display does — it is
-    /// exactly that clipped colour. Clipped in the wide primaries instead, the colour changed its hue: T.803 file 3 came out with one pixel
+    /// exactly that clipped colour. Clipped in the wide primaries instead, the colour changed its hue: ITU-T T.803 file 3 came out with one pixel
     /// 7 steps from its reference, which clips in sRGB (Table G.1 allows 4); clipped in the own primaries outright, a gradient across the edge
     /// jumped (docs/FEHLERGEDAECHTNIS.md, No. 1092).
     /// </summary>
@@ -516,7 +516,7 @@ internal sealed class JpxParameterized
             var depth = Math.Max(1, Matrix switch { 16 => b0 - 2, 17 => b0 - 1, _ => b0 });
             var max = (1L << depth) - 1;
             long ri, gi, bi;
-            // the coded RGB and YCgCo come as whole codes (the integer arithmetic of H.273, 5.3); a signed channel mapped from its value of no
+            // the coded RGB and YCgCo come as whole codes (the integer arithmetic of ITU-T H.273, 5.3); a signed channel mapped from its value of no
             // light (FromZero) to the nearest one
             long l0 = Whole(c0), l1 = Whole(c1), l2 = Whole(c2);
             switch (Matrix)
@@ -537,7 +537,7 @@ internal sealed class JpxParameterized
                 }
                 default:
                 {
-                    // YCgCo-R, -Re, -Ro, equations 62–65 (>> rounds towards minus infinity, as in H.273, 5.3)
+                    // YCgCo-R, -Re, -Ro, equations 62–65 (>> rounds towards minus infinity, as in ITU-T H.273, 5.3)
                     long mid1 = 1L << (b1 - 1), mid2 = 1L << (b2 - 1);
                     var t = l0 - ((l1 - mid1) >> 1);
                     gi = Math.Clamp(t + (l1 - mid1), 0, max);
@@ -562,15 +562,15 @@ internal sealed class JpxParameterized
         }
         else
         {
-            // H.273 drafts these for 8 bits and more; below, 2^(n−8) is taken as the real number it is
+            // ITU-T H.273 drafts these for 8 bits and more; below, 2^(n−8) is taken as the real number it is
             y = (c0 / Math.ScaleB(1.0, b0 - 8) - 16) / 219;
             pb = (c1 / Math.ScaleB(1.0, b1 - 8) - 128) / 224;
             pr = (c2 / Math.ScaleB(1.0, b2 - 8) - 128) / 224;
         }
-        // the nominal ranges (8.3, after equation 47): E′Y 0 … 1, E′PB and E′PR −0.5 … 0.5 unless TransferCharacteristics is 11 or 12 — also
-        // for 13, whose wider range H.273 grants E′R, E′G, E′B only (after equation 13; before 23.11.2026 E′Y, E′PB, E′PR were left unclipped for
+        // the nominal ranges (ITU-T H.273, 8.3, after equation 47): E′Y 0 … 1, E′PB and E′PR −0.5 … 0.5 unless TransferCharacteristics is 11 or 12 — also
+        // for 13, whose wider range ITU-T H.273 grants E′R, E′G, E′B only (after equation 13; before 23.11.2026 E′Y, E′PB, E′PR were left unclipped for
         // 13 as well, docs/FEHLERGEDAECHTNIS.md, No. 1056). E-sYCC keeps to the same limits in its own units: luma 0 … 1 (PIMA 7667, B5),
-        // chroma −0.5 … 0.5 (B.1). H.273 states the range of the colour differences for equations 45–47 (and 68–71 keep to it); CT, CP of
+        // chroma −0.5 … 0.5 (B.1). ITU-T H.273 states the range of the colour differences for equations 45–47 (and 68–71 keep to it); CT, CP of
         // ICtCp (79–84) and P, T of IPT-C2 (85–87) have no stated range and reach beyond it (ICtCp with an SDR characteristic: CT of blue
         // about 0.86), so there only the codes limit them
         if (Transfer is not (11 or 12))
@@ -582,7 +582,7 @@ internal sealed class JpxParameterized
                 pr = Math.Clamp(pr, -0.5, 0.5);
             }
         }
-        // e-sYCC: the colour differences come at half their size (PIMA 7667, B3; the way back B9 with twice the coefficients of BT.601 —
+        // e-sYCC: the colour differences come at half their size (PIMA 7667, B3; the way back B9 with twice the coefficients of ITU-R BT.601 —
         // its printed 0.0003 is the rounding of the inverse and stays below 0.04 of an 8-bit step)
         pb *= _chroma;
         pr *= _chroma;
@@ -647,13 +647,13 @@ internal sealed class JpxParameterized
     /// <summary>
     /// PQ and HLG onto the page (docs/FEHLERGEDAECHTNIS.md, No. 1055). First the light the picture shows: PQ as displayed light, 10 000 cd/m²
     /// at Lo = 1; HLG through its OOTF at the nominal peak of 1 000 cd/m² (ITU-R BT.2100, Table 5, as ITU-R BT.2390, 6.2 states it:
-    /// F_D = L_W·Y_S^(γ−1)·E, Y_S the luminance of the scene light with the luminance of the primaries, γ = 1.2, black 0 — BT.2408, 6.2).
+    /// F_D = L_W·Y_S^(γ−1)·E, Y_S the luminance of the scene light with the luminance of the primaries, γ = 1.2, black 0 — ITU-R BT.2408, 6.2).
     /// Then the EETF of ITU-R BT.2408, Annex 5 on each of R, G, B (option 4, R′G′B′: it gives no colours outside the target volume, Table A5-1,
     /// and treats grey and every matrix alike), the mastering black and the page black 0 (b = 0, no lift): PQ from its full range to the
     /// common peak of 1 000 cd/m² (6.4, method 2), then — PQ and HLG alike — from 1 000 cd/m² to the reference white of 203 cd/m², which
     /// is the peak of the page (target maximum Lmax). The knee KS = 1.5·maxLum − 0.5 lies at 88 cd/m² (43 % of the page white): all light
     /// below it stays exactly as it is; above, the Hermite spline rolls off to 1 000 cd/m² at page white, the reference white itself coming to
-    /// 78 % of it (90 % in the sRGB curve) — as BT.2408, 7.1.3 and 7.6.4 describe for down-mapping, the reference white a little below the
+    /// 78 % of it (90 % in the sRGB curve) — as ITU-R BT.2408, 7.1.3 and 7.6.4 describe for down-mapping, the reference white a little below the
     /// SDR peak so that the highlights keep some detail. Light above the source peak, and negative light, are clipped first.
     /// </summary>
     private void ToPage(Span<double> rgb)
@@ -705,7 +705,7 @@ internal sealed class JpxParameterized
         return e2 * range + PqBlack;
     }
 
-    /// <summary>The PQ value of a luminance in cd/m² (the inverse EOTF; H.273, Table 3, value 16, with Lo = L / 10 000).</summary>
+    /// <summary>The PQ value of a luminance in cd/m² (the inverse EOTF; ITU-T H.273, Table 3, value 16, with Lo = L / 10 000).</summary>
     private static double PqSignal(double luminance)
     {
         var p = Math.Pow(Math.Max(0, luminance) / PqPeak, PqN);
@@ -715,7 +715,7 @@ internal sealed class JpxParameterized
     /// <summary>The luminance in cd/m² of a PQ value (the EOTF).</summary>
     private static double PqLight(double v) => PqPeak * PqInverse(v);
 
-    /// <summary>PQ: V → Lo (H.273, Table 3, value 16, inverted); V clipped to 0 … 1. The denominator c2 − c3·p stays above c2 − c3 > 0.</summary>
+    /// <summary>PQ: V → Lo (ITU-T H.273, Table 3, value 16, inverted); V clipped to 0 … 1. The denominator c2 − c3·p stays above c2 − c3 > 0.</summary>
     private static double PqInverse(double v)
     {
         var p = Math.Pow(Math.Clamp(v, 0, 1), 1 / PqM);
@@ -755,7 +755,7 @@ internal sealed class JpxParameterized
     private static double[] White((double X, double Y) w) => [w.X / w.Y, 1, (1 - w.X - w.Y) / w.Y];
 
     /// <summary>
-    /// The transfer characteristic of Table 3: linear light L → V. Used for the constants of constant luminance (equations 72–75); the image
+    /// The transfer characteristic of ITU-T H.273, Table 3: linear light L → V. Used for the constants of constant luminance (equations 72–75); the image
     /// itself goes the other way (<see cref="Inverse"/>).
     /// </summary>
     internal double Forward(double l)
@@ -783,7 +783,7 @@ internal sealed class JpxParameterized
     }
 
     /// <summary>
-    /// The transfer characteristic of Table 3 inverted: V → linear light, as the table states it — for 1, 6, 14 and 15 the inverse of the
+    /// The transfer characteristic of ITU-T H.273, Table 3 inverted: V → linear light, as the table states it — for 1, 6, 14 and 15 the inverse of the
     /// reference opto-electronic function, not a display function (8.2, NOTE 1); for 16 (PQ) the displayed light Lo, for 18 (HLG) the scene
     /// light Lc. Where several L give the same V (9 and 10: V = 0 for all light below the range) the smallest, 0. V outside the domain of the
     /// function is first clipped to it, so that neither a power of a negative number nor a logarithm of one arises.
@@ -834,7 +834,7 @@ internal sealed class JpxParameterized
     }
 
     /// <summary>
-    /// α and β of a power curve α·L^p − (α − 1) above β meeting the line s·L below it with the same value and slope (8.2): from the slope
+    /// α and β of a power curve α·L^p − (α − 1) above β meeting the line s·L below it with the same value and slope (ITU-T H.273, 8.2): from the slope
     /// α = s·β^(1−p) / p, then β where the values meet, by bisection — the curve lies above the line for β too small, below for β too large.
     /// </summary>
     private static (double Alpha, double Beta) Continuous(double slope, double exponent)
@@ -852,7 +852,7 @@ internal sealed class JpxParameterized
         return (Alpha(b), b);
     }
 
-    /// <summary>A matrix of H.273 given in 4096ths, as real numbers.</summary>
+    /// <summary>A matrix of ITU-T H.273 given in 4096ths, as real numbers.</summary>
     private static double[,] Scaled(double[,] m)
     {
         var a = new double[3, 3];

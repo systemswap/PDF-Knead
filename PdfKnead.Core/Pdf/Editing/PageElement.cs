@@ -375,8 +375,8 @@ public sealed record DimensionElement : PageElement
 
 /// <summary>
 /// A note (KONZEPT.md, section 5.5a): a speech bubble on the page with a text that is read in the area „Notizen“, not printed on the page.
-/// Saved as a note annotation (12.5.6.4, /Contents, /T, /M) with the bubble as its appearance — other readers show and open it — and an element
-/// again in PDF Knead.
+/// Saved as a note annotation (ISO 32000-2, 12.5.6.4, /Contents, /T, /M) with the bubble as its appearance — other readers show and open it — and
+/// an element again in PDF Knead.
 /// </summary>
 public sealed record NoteElement : PageElement
 {
@@ -560,10 +560,11 @@ public sealed record ForeignAnnotation : PageElement
     /// The author locked it (/F bit 8, value 128): not to be deleted, its properties — position and size included — not to be changed; its
     /// contents or field value may change (ISO 32000-2, 12.5.3, Table 167; docs/FEHLERGEDAECHTNIS.md, No. 541).
     /// </summary>
-    public bool IsLocked => ((Original.GetInteger(Objects.PdfName.Get("F")) ?? 0) & 128) != 0;
+    public bool IsLocked => Pdf.Document.AnnotationFlagSet.Of(Original).Any(Pdf.Document.AnnotationFlags.Locked);
 
-    /// <summary>Its contents are locked (/F bit 10, value 512): deleting and moving allowed, the contents not to be changed (Table 167).</summary>
-    public bool IsContentLocked => ((Original.GetInteger(Objects.PdfName.Get("F")) ?? 0) & 512) != 0;
+    /// <summary>Its contents are locked (/F bit 10, value 512): deleting and moving allowed, the contents not to be changed
+    /// (ISO 32000-2, Table 167).</summary>
+    public bool IsContentLocked => Pdf.Document.AnnotationFlagSet.Of(Original).Any(Pdf.Document.AnnotationFlags.LockedContents);
 
     /// <summary>
     /// Filled in: new value of the form field — text or export value of the selected option; for check boxes and radio buttons

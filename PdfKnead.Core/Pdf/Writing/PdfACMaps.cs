@@ -64,7 +64,8 @@ internal static class PdfACMaps
         }).ToList();
     }
 
-    /// <summary>An encoding CMap (CMapType 1) for the codes shown, with the same writing mode in its dictionary and its program (6.2.11.3.3).</summary>
+    /// <summary>An encoding CMap (CMapType 1) for the codes shown, with the same writing mode in its dictionary and its program
+    /// (ISO 19005-2, 6.2.11.3.3).</summary>
     /// <param name="name">The CMap name.</param>
     /// <param name="registry">Registry of the character collection (letters and digits).</param>
     /// <param name="ordering">Ordering of the character collection (letters and digits).</param>

@@ -7,7 +7,7 @@ namespace PdfKnead.Core.Pdf.Filters.Jpeg;
 /// </summary>
 internal sealed class JpegArithmetic : JpegEntropy
 {
-    // Table D.3: Qe, next index after an LPS and after an MPS, and whether the MPS sense switches after an LPS
+    // ITU-T T.81, Table D.3: Qe, next index after an LPS and after an MPS, and whether the MPS sense switches after an LPS
     private static readonly ushort[] Qe =
     [
         0x5A1D, 0x2586, 0x1114, 0x080B, 0x03D8, 0x01DA, 0x00E5, 0x006F, 0x0036, 0x001A, 0x000D, 0x0006, 0x0003, 0x0001, 0x5A7F, 0x3F25,
@@ -44,7 +44,7 @@ internal sealed class JpegArithmetic : JpegEntropy
     private long _c;
     private int _a, _ct;
 
-    // statistics: Table D.3 index in the low 7 bits, the MPS sense in bit 7 — 64 bins per DC area (49 used), 256 per AC area (245 used)
+    // statistics: ITU-T T.81, Table D.3 index in the low 7 bits, the MPS sense in bit 7 — 64 bins per DC area (49 used), 256 per AC area (245 used)
     private readonly byte[][] _dcStats = [new byte[64], new byte[64], new byte[64], new byte[64]];
     private readonly byte[][] _acStats = [new byte[256], new byte[256], new byte[256], new byte[256]];
     private readonly int[] _dcContext = new int[4], _prediction = new int[4];
@@ -83,7 +83,7 @@ internal sealed class JpegArithmetic : JpegEntropy
         Array.Clear(_dcContext);
         Array.Clear(_prediction);
         _broken = false;
-        // Initdec (Figure D.22)
+        // Initdec (ITU-T T.81, Figure D.22)
         _a = 0x10000;
         _c = 0;
         ByteIn();
@@ -108,6 +108,7 @@ internal sealed class JpegArithmetic : JpegEntropy
         }
         var code = _data[_marker + 1];
         if (code is < 0xD0 or > 0xD7) return false;
+        // S-A A100: a restart marker with another number than the next is taken, the interval goes on, and the image counts as damaged
         if (code != 0xD0 + number) Damaged = true;
         _position = _marker + 2;
         _marker = -1;
@@ -149,7 +150,7 @@ internal sealed class JpegArithmetic : JpegEntropy
         _zeros++;
     }
 
-    /// <summary>Decode(S) (Figure D.16) for the bin <paramref name="s"/> of <paramref name="stats"/>.</summary>
+    /// <summary>Decode(S) (ITU-T T.81, Figure D.16) for the bin <paramref name="s"/> of <paramref name="stats"/>.</summary>
     private int Decode(byte[] stats, int s)
     {
         var st = stats[s];
@@ -159,12 +160,12 @@ internal sealed class JpegArithmetic : JpegEntropy
         if (_c >> 16 < _a)
         {
             if (_a >= 0x8000) return mps;
-            // Cond_MPS_exchange (Figure D.18)
+            // Cond_MPS_exchange (ITU-T T.81, Figure D.18)
             d = _a < qe ? 1 - mps : mps;
         }
         else
         {
-            // Cond_LPS_exchange (Figure D.17)
+            // Cond_LPS_exchange (ITU-T T.81, Figure D.17)
             _c -= (long)_a << 16;
             d = _a < qe ? mps : 1 - mps;
             _a = qe;
@@ -204,7 +205,7 @@ internal sealed class JpegArithmetic : JpegEntropy
         return d;
     }
 
-    /// <summary>Renorm_d (Figure D.19).</summary>
+    /// <summary>Renorm_d (ITU-T T.81, Figure D.19).</summary>
     private void Renormalize()
     {
         do
@@ -269,7 +270,7 @@ internal sealed class JpegArithmetic : JpegEntropy
         return v;
     }
 
-    /// <summary>A DC difference (Figure F.19) with its context for the next block (F.1.4.4.1.2).</summary>
+    /// <summary>A DC difference (ITU-T T.81, Figure F.19) with its context for the next block (F.1.4.4.1.2).</summary>
     private int DcDiff(int slot)
     {
         var t = _dcTable[slot];
@@ -294,7 +295,7 @@ internal sealed class JpegArithmetic : JpegEntropy
         return sign != 0 ? -v : v;
     }
 
-    /// <summary>A non-zero AC coefficient at zig-zag index <paramref name="k"/> (F.2.4.3); null if damaged.</summary>
+    /// <summary>A non-zero AC coefficient at zig-zag index <paramref name="k"/> (ITU-T T.81, F.2.4.3); null if damaged.</summary>
     private int? AcValue(byte[] stats, int t, int k)
     {
         var s0 = 3 * (k - 1) + 1;
@@ -332,7 +333,7 @@ internal sealed class JpegArithmetic : JpegEntropy
         AcBand(slot, block, ss, se, al);
     }
 
-    /// <summary>The coefficients <paramref name="ss"/>–<paramref name="se"/> (Figure F.20; G.1.3.2 with the point transform).</summary>
+    /// <summary>The coefficients <paramref name="ss"/>–<paramref name="se"/> (ITU-T T.81, Figure F.20; G.1.3.2 with the point transform).</summary>
     private void AcBand(int slot, Span<short> block, int ss, int se, int al)
     {
         var t = _acTable[slot];
@@ -362,7 +363,7 @@ internal sealed class JpegArithmetic : JpegEntropy
         if (Stopped()) return;
         var stats = _acStats[_acTable[slot]];
         int p1 = 1 << al, m1 = -1 << al;
-        // EOBx: after the last coefficient that is already non-zero (G.1.3.3)
+        // EOBx: after the last coefficient that is already non-zero (ITU-T T.81, G.1.3.3)
         var last = se;
         while (last > 0 && block[ZigZag[last]] == 0) last--;
         for (var k = ss; k <= se; k++)

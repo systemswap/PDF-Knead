@@ -73,7 +73,7 @@ public sealed class FilterNormTests
 
     /// <summary>
     /// 7.4.2: one byte per pair of hex digits, upper or lower case; white space ignored; „>“ ends the data; an odd final digit counts as
-    /// followed by 0. Other characters are passed over instead of being an error, as in widely used readers (sonderregeln.md, A70).
+    /// followed by 0. Other characters are passed over instead of being an error, as in widely used readers (sonderregeln.md, S-A A70).
     /// </summary>
     [Fact]
     public void AsciiHex_PairsWhiteSpaceEodOddDigit()
@@ -316,7 +316,7 @@ public sealed class FilterNormTests
         Both([], true, [0x78, 0x9D, .. deflate, .. adler]);              // FCHECK wrong
         Both([], true, [.. Header(0x78, 0xA0), .. deflate, .. adler]);   // FDICT, the data right after the header
         Both([], true, [.. Header(0x78, 0xA0), 0, 0, 0, 1, .. deflate, .. adler]);   // FDICT with DICTID
-        // RFC 1950, 2.3: the Adler-32 sum is checked — wrong: the data shown, damage (S-A A71); cut: what came before shown, damage (A09); bytes
+        // RFC 1950, 2.3: the Adler-32 sum is checked — wrong: the data shown, damage (S-A A71); cut: what came before shown, damage (S-A A09); bytes
         // after the sum (one stream in six of the collections) are no damage
         var zlib = Zlib(data);
         Both(data, false, [.. zlib, 13, 10, .. "  nach der Summe"u8]);

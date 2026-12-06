@@ -70,7 +70,7 @@ internal static class ArabicJoining
     /// the one before: final; only the one after: initial; none: isolated. The sides are those of the text order in every script: L joins
     /// the character after it, R the one before — also in Phags-pa, written from left to right, where The Unicode Standard (14.4, „Cursive
     /// Joining“) gives L as joining the character below, the following one, and the bundled shaping library forms it so; the feature
-    /// registry's reading of L and R in left-to-right scripts (fina, init) is not followed (docs/normabgleich/sonderregeln.md, A286). The
+    /// registry's reading of L and R in left-to-right scripts (fina, init) is not followed (docs/normabgleich/sonderregeln.md, S-A A286). The
     /// Syriac Alaph (Joining_Group Alaph) takes the forms of rules S1–S3 of The Unicode Standard (9.3) and the OpenType features fin2, fin3,
     /// med2: joined to the letter before it, final at the end of a word (a
     /// non-joining character or the end of the text after it) and <see cref="Form.Medial2"/> inside a word; after a right-joining letter that
@@ -87,6 +87,7 @@ internal static class ArabicJoining
         for (var i = 0; i < n; i++)
         {
             var t = types[i];
+            // S-A A218: a non-joining character (type U, such as hamza U+0621) takes no form, so isol does not apply to it — as common shapers form it
             if (t is not ('R' or 'L' or 'D')) continue;
             var before = i - 1;
             while (before >= 0 && types[before] == 'T') before--;

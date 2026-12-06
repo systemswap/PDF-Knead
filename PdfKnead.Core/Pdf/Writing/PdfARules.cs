@@ -320,7 +320,7 @@ internal static class PdfARules
     /// <summary>Part 1: graphics states without constant opacity below 1 (/CA, /ca).</summary>
     public static readonly PdfARule ConstantAlpha = new(null, null, "6.4-5") { Also = ["6.4-6"] };
 
-    // ------------------------------------------------------------ 6.2.11 Fonts
+    // ------------------------------------------------------------ ISO 19005-2, 6.2.11 Fonts
 
     /// <summary>A font dictionary has /Type /Font.</summary>
     public static readonly PdfARule FontType = new("6.2.11.2-1", "6.2.10.2-1", "6.3.2-1");
@@ -504,10 +504,11 @@ internal static class PdfARules
     /// <summary>XMP properties have the value type of their schema.</summary>
     public static readonly PdfARule XmpValueTypes = new("6.6.2.3.1-2", null, "6.7.9-3");
 
-    /// <summary>The structures of an extension schema have only the fields of their container schema (6.6.2.3.2).</summary>
+    /// <summary>The structures of an extension schema have only the fields of their container schema (ISO 19005-2, 6.6.2.3.2).</summary>
     public static readonly PdfARule XmpExtensionSchemas = new("6.6.2.3.2-1", null, "6.7.8-1");
 
-    /// <summary>Extension schemas are declared completely with the container schemas and their prefixes (6.6.2.3.3, tests 1–18).</summary>
+    /// <summary>Extension schemas are declared completely with the container schemas and their prefixes (ISO 19005-2, 6.6.2.3.3,
+    /// tests 1–18).</summary>
     public static readonly PdfARule XmpExtensionContainer = new("6.6.2.3.3-1", null, "6.7.8-2")
     {
         Also = [.. Enumerable.Range(2, 17).Select(n => $"6.6.2.3.3-{n}"), .. Enumerable.Range(3, 17).Select(n => $"6.7.8-{n}")],

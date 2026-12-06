@@ -102,7 +102,7 @@ public static partial class Containment
                 else if (kid is PdfDictionary e && e.GetName(PdfName.Get("S")) is not null && seen.Add(e)) elements.Add(e);
             }
             if (item.K is PdfArray array)
-                for (var i = 0; i < array.Count && i < 100_000; i++) One(array.Get(i));
+                for (var i = 0; i < array.Count && i < PdfLimits.MaxStructureKids; i++) One(array.Get(i));
             else One(item.K);
             if (content && !MayHoldContent(item.Parent)) found.Add(item.Parent + " [content]");
             var types = elements.Select(Standard).ToList();

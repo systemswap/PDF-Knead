@@ -35,12 +35,12 @@ internal static class NameRecords
             int platform = U16(data, r), encoding = U16(data, r + 2), language = U16(data, r + 4), id = U16(data, r + 6);
             int length = U16(data, r + 8), at = storage + U16(data, r + 10);
             if (id != nameId || at + length > data.Length) continue;
-            if (tags >= 0 && language >= 0x8000 && language - 0x8000 >= tags) continue;   // beyond the tags: an unknown language (30.1.2)
+            if (tags >= 0 && language >= 0x8000 && language - 0x8000 >= tags) continue;   // beyond the tags: an unknown language (OpenType 30.1.2)
             var english = language == 0x0409 || language >= 0x8000 && tags > 0 && EnglishTag(data, table, storage, count, language - 0x8000);
             int rank;
             switch (platform)
             {
-                case 3 when encoding is >= 2 and <= 9:                     // old code pages: not UTF-16 (30.5.4.1)
+                case 3 when encoding is >= 2 and <= 9:                     // old code pages: not UTF-16 (OpenType 30.5.4.1)
                 case 3 when systemIndex && encoding is not (0 or 1):
                 case 0 when systemIndex:
                     continue;

@@ -92,6 +92,12 @@ public sealed record RedactionHit(int Page, TextRange Range, string Found, strin
 /// <summary>Marking redactions: area, selected text, search and redact.</summary>
 public sealed partial class DocumentViewModel
 {
+    /// <summary>Elements (steps) a walk through the structure tree looks at; the walk stops there.</summary>
+    private const int MaxStructureElements = 50_000;
+
+    /// <summary>Kids (/K) of one structure element that are looked at; kids beyond it are not looked at.</summary>
+    private const int MaxStructureKidsHere = 10_000;
+
     private static readonly Regex EmailPattern = new(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", RegexOptions.Compiled);
 
     // Prefix +, 00 or 0, then at least seven characters that start and end with a digit; separators: space, hyphen, slash, parentheses. Not
@@ -234,7 +240,7 @@ public sealed partial class DocumentViewModel
                 var kinds = new Dictionary<TextRange, Core.Pdf.Editing.RedactionFinds>();   // what a pattern found (a word searched for: none)
                 foreach (var found in source.FindAll(queries, matchCase)) ranges.AddRange(found);   // all terms in one pass (both readings)
                 // the patterns and the recognizer read the text and, on a page with a second reading (a font a reference reader shows
-                // otherwise), that reading too — its hits as ranges of the text (docs/FEHLERGEDAECHTNIS.md, No. 1235)
+                // otherwise), that reading too — its hits as ranges of the text (docs/FEHLERGEDAECHTNIS.md, No. 1235; S-A A290)
                 var readings = source.Alternate is { } alternate
                     ? new (Core.Pdf.Text.PageText Text, bool Alternate)[] { (source, false), (alternate, true) }
                     : [(source, false)];
@@ -665,7 +671,7 @@ public sealed partial class DocumentViewModel
             {
                 own |= item.Elements.OfType<TextElement>().Any(t => Has(t.Text));
                 if (item.Page.Dictionary.Get(Core.Pdf.Objects.PdfName.Get("Annots")) is not Core.Pdf.Objects.PdfArray annots) continue;
-                for (var i = 0; i < annots.Count && i < 10_000; i++)
+                for (var i = 0; i < annots.Count && i < Core.Pdf.PdfLimits.MaxPageAnnotations; i++)
                 {
                     if (annots.Get(i) is not Core.Pdf.Objects.PdfDictionary annot || ElementStore.IsOwn(item.Source, item.Page, annot)) continue;
                     var widget = annot.GetName(Core.Pdf.Objects.PdfName.Subtype)?.Value == "Widget";
@@ -748,9 +754,9 @@ public sealed partial class DocumentViewModel
             if (names?.GetDictionary(Core.Pdf.Objects.PdfName.Get("Dests")) is { } dests && NameTreeHas(dests, Has, null) ||
                 catalog?.GetDictionary(Core.Pdf.Objects.PdfName.Get("Dests")) is { } oldDests && oldDests.Entries.Any(e => Has(e.Key.Value)))
                 found.Add(new RedactionElsewhere(CleanupItems.None, Tr.T("benannte Ziele")));
-            // further places with readable text the bars do not reach (6.9; docs/FEHLERGEDAECHTNIS.md, No. 695): the prefixes of page labels
-            // (ISO 32000-2, 12.4.2), the information of articles (12.4.3, /I), table summaries in the structure (14.8.5.7) and scripts — the
-            // document's, those of pages, annotations and fields, of the outline (12.6.4.17) — searched as text, never run
+            // further places with readable text the bars do not reach (docs/ABLAUFPLAN.md, 6.9; docs/FEHLERGEDAECHTNIS.md, No. 695): the
+            // prefixes of page labels (ISO 32000-2, 12.4.2), the information of articles (12.4.3, /I), table summaries in the structure (14.8.5.7)
+            // and scripts — the document's, those of pages, annotations and fields, of the outline (12.6.4.17) — searched as text, never run
             if (catalog?.Get(Core.Pdf.Objects.PdfName.Get("PageLabels")) is Core.Pdf.Objects.PdfDictionary labels && LabelsHave(labels, Has))
                 found.Add(new RedactionElsewhere(CleanupItems.None, Tr.T("Seitenbeschriftungen")));
             if (catalog?.Get(Core.Pdf.Objects.PdfName.Get("Threads")) is Core.Pdf.Objects.PdfArray threads &&
@@ -766,21 +772,12 @@ public sealed partial class DocumentViewModel
         static IEnumerable<OutlineItem> Flatten(IEnumerable<OutlineItem> items) => items.SelectMany(i => Flatten(i.Children).Prepend(i));
     }
 
-    /// <summary>Page labels: whether the prefix (/P) of a range contains redacted text (the number tree through /Kids, at most 10,000 nodes).</summary>
+    /// <summary>Page labels: whether the prefix (/P) of a range contains redacted text (the number tree through /Kids, at most 200,000 pairs and nodes).</summary>
     private static bool LabelsHave(Core.Pdf.Objects.PdfDictionary tree, Func<string?, bool> has)
     {
-        var stack = new Stack<(Core.Pdf.Objects.PdfDictionary Node, int Depth)>([(tree, 0)]);
-        for (var visited = 0; stack.Count > 0 && visited < 10_000; visited++)
-        {
-            var (node, depth) = stack.Pop();
-            if (node.GetArray(Core.Pdf.Objects.PdfName.Get("Nums")) is { } nums)
-                for (var i = 1; i < nums.Count && i < 20_000; i += 2)
-                    if (nums.Get(i) is Core.Pdf.Objects.PdfDictionary label && has((label.Get(Core.Pdf.Objects.PdfName.Get("P")) as Core.Pdf.Objects.PdfString)?.ToText()))
-                        return true;
-            if (depth < 16 && node.GetArray(Core.Pdf.Objects.PdfName.Get("Kids")) is { } kids)
-                for (var i = 0; i < kids.Count && i < 10_000; i++)
-                    if (kids.Get(i) is Core.Pdf.Objects.PdfDictionary kid) stack.Push((kid, depth + 1));
-        }
+        foreach (var (nums, i) in Core.Pdf.Document.NumberTree.Slots(tree, budget: 200_000))
+            if (nums.Get(i + 1) is Core.Pdf.Objects.PdfDictionary label && has((label.Get(Core.Pdf.Objects.PdfName.Get("P")) as Core.Pdf.Objects.PdfString)?.ToText()))
+                return true;
         return false;
     }
 
@@ -796,11 +793,11 @@ public sealed partial class DocumentViewModel
         };
         var queue = new Queue<Core.Pdf.Objects.PdfObject?>([root.Get(Core.Pdf.Objects.PdfName.Get("K"))]);
         var seen = new HashSet<Core.Pdf.Objects.PdfDictionary>(ReferenceEqualityComparer.Instance);
-        while (queue.Count > 0 && seen.Count < 50_000)
+        while (queue.Count > 0 && seen.Count < MaxStructureElements)
             switch (queue.Dequeue())
             {
                 case Core.Pdf.Objects.PdfArray kids:
-                    for (var i = 0; i < kids.Count && i < 10_000; i++) queue.Enqueue(kids.Get(i));
+                    for (var i = 0; i < kids.Count && i < MaxStructureKidsHere; i++) queue.Enqueue(kids.Get(i));
                     break;
                 case Core.Pdf.Objects.PdfDictionary element when seen.Add(element):
                     if (InAttributes(element.Get(Core.Pdf.Objects.PdfName.Get("A")))) return true;
@@ -826,7 +823,7 @@ public sealed partial class DocumentViewModel
     private static IEnumerable<Core.Pdf.Objects.PdfObject?> Options(Core.Pdf.Objects.PdfDictionary field)
     {
         if (field.Get(Core.Pdf.Objects.PdfName.Get("Opt")) is not Core.Pdf.Objects.PdfArray options) yield break;
-        for (var i = 0; i < options.Count && i < 10_000; i++)
+        for (var i = 0; i < options.Count && i < Core.Pdf.PdfLimits.MaxFieldOptions; i++)
             if (options.Get(i) is Core.Pdf.Objects.PdfArray pair) { yield return pair.Get(0); if (pair.Count > 1) yield return pair.Get(1); }
             else yield return options.Get(i);
     }
@@ -836,11 +833,11 @@ public sealed partial class DocumentViewModel
     {
         var queue = new Queue<Core.Pdf.Objects.PdfObject?>([root.Get(Core.Pdf.Objects.PdfName.Get("K"))]);
         var seen = new HashSet<Core.Pdf.Objects.PdfDictionary>(ReferenceEqualityComparer.Instance);
-        while (queue.Count > 0 && seen.Count < 50_000)
+        while (queue.Count > 0 && seen.Count < MaxStructureElements)
             switch (queue.Dequeue())
             {
                 case Core.Pdf.Objects.PdfArray kids:
-                    for (var i = 0; i < kids.Count && i < 10_000; i++) queue.Enqueue(kids.Get(i));
+                    for (var i = 0; i < kids.Count && i < MaxStructureKidsHere; i++) queue.Enqueue(kids.Get(i));
                     break;
                 case Core.Pdf.Objects.PdfDictionary element when seen.Add(element):
                     foreach (var key in (ReadOnlySpan<string>)["Alt", "ActualText", "E", "T"])
@@ -934,7 +931,7 @@ public sealed partial class DocumentViewModel
             if (areas.Count == 0) continue;
             var pageText = await GetTextAsync(page);
             // the text under the marks in both readings: what a reference reader shows of a font drawn otherwise there is searched for
-            // elsewhere as well (docs/FEHLERGEDAECHTNIS.md, No. 1235)
+            // elsewhere as well (docs/FEHLERGEDAECHTNIS.md, No. 1235; S-A A290)
             foreach (var text in pageText.Alternate is { } alternate ? [pageText, alternate] : new[] { pageText })
             {
                 var run = new System.Text.StringBuilder();

@@ -78,12 +78,8 @@ public static class DigitalSignatures
     /// <param name="node">A field or widget.</param>
     public static PdfName? InheritedFieldType(PdfDictionary node)
     {
-        var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
-        for (var (current, depth) = (node, 0); current is not null && depth <= MaxDepth && seen.Add(current); depth++)
-        {
+        foreach (var current in ParentChain.Of(node))
             if (current.GetName(FieldType) is { } type) return type;
-            current = current.GetDictionary(PdfName.Parent);
-        }
         return null;
     }
 
@@ -104,7 +100,7 @@ public static class DigitalSignatures
         while (stack.Count > 0 && visited++ < MaxFields)
         {
             var (field, depth, prefix, inherited) = stack.Pop();
-            if (!seen.Add(field)) continue;   // a field reachable twice (prepared or broken files) counts once
+            if (!seen.Add(field)) continue;   // a field reachable twice (prepared or broken files) counts once (S-A A60)
             var part = field.GetString(Title)?.ToText();
             var full = part is null ? prefix : prefix.Length == 0 ? part : $"{prefix}.{part}";
             var type = field.GetName(FieldType) ?? inherited;

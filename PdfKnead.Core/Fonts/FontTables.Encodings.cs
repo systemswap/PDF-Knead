@@ -94,6 +94,8 @@ public static partial class FontTables
         0xF8FF, 0x00D2, 0x00DA, 0x00DB, 0x00D9, 0x0131, 0x02C6, 0x02DC, 0x00AF, 0x02D8, 0x02D9, 0x02DA, 0x00B8, 0x02DD, 0x02DB, 0x02C7,
     ];
 
+    // S-A A195: at the 15 additions of Mac OS (0xAD and others) the table holds the Mac OS characters, which the norm's table leaves out —
+    // common readers differ there, one shows them so
     /// <summary>MacRomanEncoding (ISO 32000-2, D.2).</summary>
     public static readonly string[] MacRomanEncoding =
     [
@@ -189,6 +191,8 @@ public static partial class FontTables
         "bracerightmid", "bracerightbt", "",
     ];
 
+    // S-A A214: codes 128–141 (octal 200–215) hold the bracket ornaments a89–a96, which the norm's table does not list — as the common
+    // readers that have the font draw them
     /// <summary>Built-in encoding of the ZapfDingbats font (ISO 32000-2, D.6).</summary>
     public static readonly string[] ZapfDingbatsEncoding =
     [

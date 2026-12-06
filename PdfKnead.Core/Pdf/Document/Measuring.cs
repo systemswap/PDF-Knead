@@ -88,7 +88,7 @@ public static class Measuring
     public static readonly RectilinearMeasure Paper = PaperOf(1);
 
     /// <summary>
-    /// The paper of a page whose user space unit is <paramref name="userUnit"/> × 1/72 inch (/UserUnit, Table 31): one unit is that many
+    /// The paper of a page whose user space unit is <paramref name="userUnit"/> × 1/72 inch (/UserUnit, ISO 32000-2, Table 31): one unit is that many
     /// points of the paper. (A scale of the page needs no such care: /X converts user space units, 12.9.1.) See FEHLERGEDAECHTNIS 583.
     /// </summary>
     public static RectilinearMeasure PaperOf(double userUnit) => new("", new NumberFormats([new NumberFormat("mm", MillimetresPerPoint * userUnit)]), null,

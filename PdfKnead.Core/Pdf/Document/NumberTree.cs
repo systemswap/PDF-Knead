@@ -4,12 +4,11 @@ namespace PdfKnead.Core.Pdf.Document;
 
 /// <summary>
 /// Number trees (ISO 32000-2, 7.9.7) — the parent tree of the structure, page labels: looking a key up, reading all pairs, building one. Every
-/// walk stops at a depth of 32 and within a budget (crafted trees).
+/// walk visits a node once and stops at a depth of 32 and within a budget (crafted trees) — the walk it shares with name trees
+/// (<see cref="TreeNodes"/>). This is the one reader of number trees.
 /// </summary>
-internal static class NumberTree
+public static class NumberTree
 {
-    private const int MaxDepth = 32;
-
     /// <summary>Pairs per node of a tree built; more go into /Kids with /Limits.</summary>
     internal const int PairsPerNode = 4096;
 
@@ -27,21 +26,16 @@ internal static class NumberTree
         _ => null,
     };
 
-    /// <summary>The value for a key (resolved); null if the tree has none. Kids whose /Limits do not hold the key are not looked into.</summary>
-    public static PdfObject? Value(PdfDictionary root, long key) => Value(root, key, 0);
-
-    private static PdfObject? Value(PdfDictionary node, long key, int depth)
+    /// <summary>
+    /// The value for a key (resolved), the first in the order of the tree; null if the tree has none. Kids whose /Limits do not hold the key
+    /// are not looked into; every node is looked into once (a node naming itself as its kid made the lookup go into it again at every depth;
+    /// docs/FEHLERGEDAECHTNIS.md, No. 1329).
+    /// </summary>
+    public static PdfObject? Value(PdfDictionary root, long key)
     {
-        if (depth > MaxDepth) return null;
-        if (node.Get(Nums) is PdfArray pairs)
-            for (var i = 0; i + 1 < pairs.Count; i += 2)
-                if (KeyOf(pairs.Get(i)) == key) return pairs.Get(i + 1);
-        if (node.Get(Kids) is PdfArray kids)
-            for (var i = 0; i < kids.Count && i < 10_000; i++)
-                if (kids.Get(i) is PdfDictionary kid &&
-                    (kid.GetArray(Limits) is not { Count: 2 } limits || limits.Get(0).AsNumber() <= key && key <= limits.Get(1).AsNumber()) &&
-                    Value(kid, key, depth + 1) is { } found)
-                    return found;
+        bool Outside(PdfDictionary kid) => kid.GetArray(Limits) is { Count: 2 } limits && !(limits.Get(0).AsNumber() <= key && key <= limits.Get(1).AsNumber());
+        foreach (var (nums, i) in Slots(root, skip: Outside))
+            if (KeyOf(nums.Get(i)) == key) return nums.Get(i + 1);
         return null;
     }
 
@@ -52,24 +46,24 @@ internal static class NumberTree
     /// <param name="root">The root node.</param>
     /// <param name="resolve">Resolves nodes, keys and arrays; null: as the dictionaries resolve them themselves.</param>
     /// <param name="budget">At most this many pairs and kids.</param>
-    public static IEnumerable<(long Key, PdfObject Value)> Pairs(PdfDictionary root, Func<PdfObject?, PdfObject?>? resolve = null, int budget = 1_000_000)
+    public static IEnumerable<(long Key, PdfObject Value)> Pairs(PdfDictionary root, Func<PdfObject?, PdfObject?>? resolve = null, int budget = PdfLimits.MaxTreeItems)
     {
-        PdfObject? Entry(PdfDictionary owner, PdfName key) => resolve is null ? owner.Get(key) : resolve(owner.GetRaw(key));
-        PdfObject? Item(PdfArray array, int index) => resolve is null ? array.Get(index) : resolve(array[index]);
-        var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
-        var stack = new Stack<(PdfDictionary Node, int Depth)>();
-        stack.Push((root, 0));
-        while (stack.TryPop(out var item) && budget > 0)
-        {
-            if (item.Depth > MaxDepth || !seen.Add(item.Node)) continue;
-            if (Entry(item.Node, Nums) is PdfArray nums)
-                for (var i = 0; i + 1 < nums.Count && --budget > 0; i += 2)
-                    if (KeyOf(Item(nums, i)) is { } key) yield return (key, nums[i + 1]);
-            if (Entry(item.Node, Kids) is PdfArray kids)
-                for (var i = Math.Min(kids.Count, 100_000) - 1; i >= 0 && --budget > 0; i--)
-                    if (Item(kids, i) is PdfDictionary kid) stack.Push((kid, item.Depth + 1));
-        }
+        foreach (var (nums, i) in Slots(root, resolve, budget))
+            if (KeyOf(resolve is null ? nums.Get(i) : resolve(nums[i])) is { } key) yield return (key, nums[i + 1]);
     }
+
+    /// <summary>
+    /// The places of all pairs — the /Nums array of a node and the index of the key, the value behind it —, in the order of the tree, each
+    /// node once, within depth and budget: for a reader that needs the value as it is stored, or reads the key in a way of its own.
+    /// </summary>
+    /// <param name="root">The root node.</param>
+    /// <param name="resolve">Resolves nodes and arrays; null: as the dictionaries resolve them themselves.</param>
+    /// <param name="budget">At most this many pairs and kids.</param>
+    /// <param name="skip">Kids not to go into; null: every kid.</param>
+    /// <param name="left">Told what the walk left out (a loop, depth, kids, budget); null: not told.</param>
+    public static IEnumerable<(PdfArray Pairs, int Index)> Slots(PdfDictionary root, Func<PdfObject?, PdfObject?>? resolve = null, int budget = PdfLimits.MaxTreeItems,
+        Func<PdfDictionary, bool>? skip = null, Action<TreeLimit>? left = null) =>
+        TreeNodes.Slots(root, Nums, resolve, budget, skip, left);
 
     /// <summary>
     /// A number tree of the entries (sorted by key): one node with /Nums up to <paramref name="pairsPerNode"/> pairs, else leaves of that many
@@ -88,7 +82,7 @@ internal static class NumberTree
         for (var start = 0; start < entries.Count;)
         {
             var end = Math.Min(entries.Count, start + pairsPerNode);
-            // a key given twice stays within one leaf: the ranges of the leaves do not overlap (7.9.7 with 7.9.6)
+            // a key given twice stays within one leaf: the ranges of the leaves do not overlap (ISO 32000-2, 7.9.7 with 7.9.6)
             while (end < entries.Count && entries[end].Key == entries[end - 1].Key) end++;
             var leaf = Leaf(entries, start, end);
             leaf.Set(Limits, Bounds(entries[start].Key, entries[end - 1].Key));

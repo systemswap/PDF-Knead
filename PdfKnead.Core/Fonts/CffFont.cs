@@ -118,9 +118,10 @@ public sealed class CffFont
 
     /// <summary>Maps a CID to a glyph index; without a CID mapping the CID is the glyph index.</summary>
     /// <param name="cid">Character identifier.</param>
-    /// <returns>The glyph index, or -1 if the CID has no glyph.</returns>
+    /// <returns>The glyph index, or -1 if the CID has no glyph (S-A A198).</returns>
     public int GlyphByCid(int cid)
     {
+        // S-A A213: CIDCount of the Top DICT is not read — a CID at or above it still finds its glyph, as common readers draw it
         if (_cidToGlyph is not null) return (uint)cid < (uint)_cidToGlyph.Length ? _cidToGlyph[cid] : -1;
         if (_sparseCids is not null)
         {
@@ -209,11 +210,14 @@ public sealed class CffFont
 
         var topMatrix = top.Matrix(1207);
         var fontMatrix = topMatrix ?? new Matrix(0.001, 0, 0, 0.001, 0, 0);
+        // S-A A203: CharstringType is not read — a CFF that names Type 1 charstrings is read as Type 2 (with its bias), not replaced by a
+        // substitute, as common readers read it
         if (top.Int(17) is not { } charStringsOffset) throw new FontFormatException("CFF ohne CharStrings");
         r.Position = charStringsOffset;
         var charStrings = CffIndex.Read(data, ref r);
         var glyphCount = charStrings.Count;
 
+        // S-A A211: the font is CID-keyed wherever ROS stands in the Top DICT, not only as its first operator, as common readers read it
         var isCid = top.Has(1230);
         PrivateDict[] privates;
         ushort[]? fdSelect = null;
@@ -258,7 +262,7 @@ public sealed class CffFont
         // Charset: glyph → SID (or CID). A predefined one names 229 (ISOAdobe), 166 (Expert) or 87 (ExpertSubset) glyphs (TN 5176, 13 and
         // Appendix C): a font with more glyphs is not read, as all three reference readers reject it and draw the substitute (probes B36d–B36i,
         // B36b2; also without a charset in a CID-keyed font) — before the glyphs beyond took the SIDs that follow (docs/FEHLERGEDAECHTNIS.md,
-        // No. 1165)
+        // No. 1165; S-A A212)
         var charsetOffset = top.Int(15) ?? 0;
         if ((charsetOffset == 0 || !isCid && charsetOffset is 1 or 2) && glyphCount > PredefinedCharsetGlyphs(charsetOffset))
             throw new FontFormatException("CFF: mehr Glyphen als der vordefinierte Zeichensatz nennt");
@@ -392,7 +396,7 @@ public sealed class CffFont
                     counts[i] = -1;
                     continue;
                 }
-                d.Skip(4);                  // itemCount and wordDeltaCount: CFF2 keeps the deltas in its charstrings (8.11.2)
+                d.Skip(4);                  // itemCount and wordDeltaCount: CFF2 keeps the deltas in its charstrings (OpenType 8.11.2)
                 counts[i] = d.U16();        // regionIndexCount
             }
             return counts;
@@ -451,6 +455,7 @@ public sealed class CffFont
                 sids[i] = predefined is null ? i : i < predefined.Length ? Array.IndexOf(FontTables.CffStandardStrings, predefined[i]) is var s and >= 0 ? s : 0 : 0;
             return sids;
         }
+        // S-A A212: a CID-keyed font without a charset maps CID n to glyph n
         if (offset is 0 && isCid)
         {
             for (var i = 0; i < glyphCount; i++) sids[i] = i;

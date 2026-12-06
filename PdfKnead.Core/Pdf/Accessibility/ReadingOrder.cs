@@ -77,7 +77,7 @@ public static class ReadingOrder
             }
             var kids = element.Get(K);
             if (kids is PdfArray all)
-                for (var i = 0; i < all.Count && i < 100_000; i++) Content(all.Get(i));
+                for (var i = 0; i < all.Count && i < PdfLimits.MaxStructureKids; i++) Content(all.Get(i));
             else Content(kids);
             if (!area.IsEmpty)
             {

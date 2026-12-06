@@ -7,6 +7,11 @@ namespace PdfKnead.Core.Pdf.Text;
 /// </summary>
 internal sealed class LayoutStatistics
 {
+    /// <summary>
+    /// The most segments below a segment that are compared when looking for the next line of the same size; none beyond them is looked at.
+    /// </summary>
+    private const int MaxSegmentsBelow = 2000;
+
     public static readonly LayoutStatistics Empty = new([]);
 
     // font size in half points → usual spacing in font sizes
@@ -31,7 +36,7 @@ internal sealed class LayoutStatistics
             if ((i & 1023) == 0) cancel.ThrowIfCancellationRequested();
             var s = sorted[i];
             // the next segment below that overlaps horizontally and has the same size
-            for (var k = i + 1; k < sorted.Count && k - i < 2000; k++)
+            for (var k = i + 1; k < sorted.Count && k - i < MaxSegmentsBelow; k++)
             {
                 var t = sorted[k];
                 var distance = s.Baseline - t.Baseline;

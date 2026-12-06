@@ -99,7 +99,7 @@ internal static class IncrementalParts
     /// <returns>Object number, dictionary and full name of every field and widget that is an object of its own.</returns>
     public static IEnumerable<(PdfObjectId Id, PdfDictionary Field, string Name)> Walk(PdfDocument doc, PdfArray fields, string prefix = "", int depth = 0)
     {
-        if (depth > 32) yield break;
+        if (depth > PdfLimits.MaxFieldTreeDepth) yield break;
         for (var i = 0; i < Math.Min(fields.Count, 10_000); i++)
         {
             if (fields[i] is not PdfReference reference || doc.Resolve(reference.Id) is not PdfDictionary field) continue;

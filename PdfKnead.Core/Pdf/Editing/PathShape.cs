@@ -67,7 +67,7 @@ internal sealed record PathShape(byte[] Content, int Start, int End, bool Fills,
             last = (ux, uy);
             return ++total <= MaxPoints;
         }
-        // a segment without a subpath of its own (after h, or without m) begins at the current point, as the display draws it (8.5.2.1;
+        // a segment without a subpath of its own (after h, or without m) begins at the current point, as the display draws it (ISO 32000-2, 8.5.2.1;
         // before, at its own end point — docs/FEHLERGEDAECHTNIS.md, No. 1125)
         bool Begin() => current is not null || Add(last.X, last.Y);
         bool Curve((double X, double Y) c1, (double X, double Y) c2, (double X, double Y) to)

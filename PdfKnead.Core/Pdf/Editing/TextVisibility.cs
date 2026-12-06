@@ -13,6 +13,11 @@ namespace PdfKnead.Core.Pdf.Editing;
 public static class TextVisibility
 {
     /// <summary>
+    /// The most resource dictionaries a walk through the resources of a page and of the forms, patterns and Type 3 fonts in them visits.
+    /// </summary>
+    private const int MaxResourceDictionariesHere = 2000;
+
+    /// <summary>
     /// The probe used when none is passed — set once at program start by whoever has a renderer (program, command line, tests). Without
     /// a probe, doubtful characters count as visible and the result is marked incomplete.
     /// </summary>
@@ -97,7 +102,7 @@ public static class TextVisibility
         if (page.Resources is { } top) stack.Push((top, 0));
         while (stack.TryPop(out var entry))
         {
-            if (!seen.Add(entry.Resources) || seen.Count > 2000) return true;   // too many to look at: count as possible
+            if (!seen.Add(entry.Resources) || seen.Count > MaxResourceDictionariesHere) return true;   // too many to look at: count as possible
             if (entry.Resources.ContainsKey(Objects.PdfName.Get("Pattern"))) return true;
             if (entry.Depth >= 12 || entry.Resources.GetDictionary(Objects.PdfName.Get("XObject")) is not { } xobjects) continue;
             foreach (var (key, _) in xobjects.Entries)

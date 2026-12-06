@@ -40,15 +40,17 @@ public static class MergeNotes
     {
         var notes = new List<string>();
         if (openedWithPassword) notes.Add(Tr.T("Passwort zum Öffnen → entfällt"));
-        if (source.Security is { } security)
+        // what the file locks for the one who opened it, by the one rule of the rights: a bit revision 2 does not know locks nothing,
+        // and what lets annotate lets fill in forms (docs/FEHLERGEDAECHTNIS.md, No. 1332)
+        var rights = DocumentRights.Of(source);
+        if (!rights.All)
         {
-            var allowed = security.IsOwner ? PdfPermissions.All : security.Permissions;
-            if (!allowed.HasFlag(PdfPermissions.Print)) notes.Add(Tr.T("Drucken gesperrt → gilt nicht mehr"));
-            else if (!allowed.HasFlag(PdfPermissions.PrintHighQuality)) notes.Add(Tr.T("Drucken nur in niedriger Auflösung → gilt nicht mehr"));
-            if (!allowed.HasFlag(PdfPermissions.Modify)) notes.Add(Tr.T("Ändern gesperrt → gilt nicht mehr"));
-            if (!allowed.HasFlag(PdfPermissions.Copy)) notes.Add(Tr.T("Kopieren gesperrt → gilt nicht mehr"));
-            if (!allowed.HasFlag(PdfPermissions.Annotate)) notes.Add(Tr.T("Kommentieren gesperrt → gilt nicht mehr"));
-            if (!allowed.HasFlag(PdfPermissions.FillForms)) notes.Add(Tr.T("Formulare ausfüllen gesperrt → gilt nicht mehr"));
+            if (!rights.Print) notes.Add(Tr.T("Drucken gesperrt → gilt nicht mehr"));
+            else if (rights.PrintLowResolutionOnly) notes.Add(Tr.T("Drucken nur in niedriger Auflösung → gilt nicht mehr"));
+            if (!rights.ModifyContent) notes.Add(Tr.T("Ändern gesperrt → gilt nicht mehr"));
+            if (!rights.Copy) notes.Add(Tr.T("Kopieren gesperrt → gilt nicht mehr"));
+            if (!rights.Annotate) notes.Add(Tr.T("Kommentieren gesperrt → gilt nicht mehr"));
+            if (!rights.FillForms) notes.Add(Tr.T("Formulare ausfüllen gesperrt → gilt nicht mehr"));
         }
         var signatures = DigitalSignatures.Find(source).Count;
         if (signatures == 1) notes.Add(Tr.T("Digitale Signatur → ungültig"));

@@ -24,7 +24,7 @@ public sealed record TokenCertificate(string Module, string Token, X509Certifica
 public sealed record TokenPinInfo(string Token, bool PinPad, bool FinalTry, bool Locked);
 
 /// <summary>
-/// Signature cards and tokens through their PKCS#11 driver (KONZEPT.md, section 5.17, „Signaturkarte“): which drivers are installed, which
+/// Signature cards and tokens through their PKCS #11 driver (KONZEPT.md, section 5.17, „Signaturkarte“): which drivers are installed, which
 /// certificates the cards hold, and a <see cref="SigningCertificate"/> whose key stays on the card. Linux and other Unix systems; Windows
 /// reaches cards through its certificate store.
 /// </summary>

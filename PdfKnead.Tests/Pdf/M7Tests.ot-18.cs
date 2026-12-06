@@ -808,7 +808,7 @@ public sealed partial class M7NormTests
     /// <summary>
     /// OT 14 sentences 1–8 and 14.1 sentences 1–24, 57–64 (reader, fallback, measured): an embedded TrueType font whose glyphs exist only as EBDT
     /// bitmaps (bit depth 1, 8 × 8 checkerboard, strike of 12 ppem) draws them when it has neither glyf nor loca (none of the reference readers
-    /// draws the bitmaps — one takes another font, two draw nothing; probes e1–e4, f1–f3; special rule A200), at 72 pt each bitmap pixel 6 pt,
+    /// draws the bitmaps — one takes another font, two draw nothing; probes e1–e4, f1–f3; S-A A200), at 72 pt each bitmap pixel 6 pt,
     /// the top left one inked, the one beside it not; with glyf and loca whose glyphs are all empty it draws nothing, as all three reference
     /// readers do (FG 1169). Its text is read either way.
     /// </summary>

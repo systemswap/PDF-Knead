@@ -80,10 +80,9 @@ public sealed partial class PrintViewModel : ObservableObject, IDisposable
         _current = doc.CurrentPage?.Index ?? 0;
         _selected = doc.SelectedIndices();
         FileName = doc.FileName;
-        var security = _main.Security;
-        PrintAllowed = doc.HasAllRights || security!.Permissions.HasFlag(PdfPermissions.Print);
-        // From revision 3 on, bit 12 („high quality“) is separate from „print“ (Table 22)
-        LowResolutionOnly = !doc.HasAllRights && security is { Revision: >= 3 } s && !s.Permissions.HasFlag(PdfPermissions.PrintHighQuality);
+        PrintAllowed = doc.Allowed.Print;
+        // From revision 3 on, bit 12 („high quality“) is separate from „print“ (ISO 32000-2, Table 22)
+        LowResolutionOnly = doc.Allowed.PrintLowResolutionOnly;
         PdfAllowed = doc.CanChangeProtection;
 
         Ranges =
@@ -1084,22 +1083,8 @@ public sealed partial class PrintViewModel : ObservableObject, IDisposable
         try
         {
             var all = Enumerable.Range(0, sheets.SheetCount).ToList();
-            await Task.Run(() =>
-            {
-                var temp = $"{path}.{Guid.NewGuid().ToString("N")[..8]}.pdfknead-tmp";   // unique, so that no file of the same name is overwritten
-                try
-                {
-                    using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
-                        sheets.WritePdf(all, file, cancel);
-                    File.Move(temp, path, overwrite: true);
-                }
-                catch
-                {
-                    try { File.Delete(temp); }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-                    throw;
-                }
-            }, cancel);
+            // a file for the user: written by the main writer, which also replaces the target safely
+            await Task.Run(() => sheets.SavePdf(all, path, cancel), cancel);
             Finished?.Invoke(Tr.T("Gespeichert: {0}", path));
         }
         catch (OperationCanceledException)

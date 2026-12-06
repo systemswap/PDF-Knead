@@ -96,6 +96,7 @@ if (args.Length < 2)
     Console.WriteLine("  pdf-knead zusammenfuegen <ausgabe> <datei>[:1-3] … [--neu] [--version 2.0]");
     Console.WriteLine("  pdf-knead speichertest <datei|ordner> [--version 1.7] [--seiten <n>]");
     Console.WriteLine("  pdf-knead drucktest <datei|ordner> [--seiten <n>] [--dpi <n>] [--ablegen <ordner>]");
+    Console.WriteLine("  pdf-knead druckpdf <datei|ordner> --ablegen <ordner> [--seiten <n>] [--direkt]");
     Console.WriteLine("  pdf-knead schwaerzpruefung erzeugt <anzahl> [--start <n>] | bildfallen <anzahl> [--modelle <ordner>] | <ordner> [--seiten <n>]  [--ablegen <ordner>] [--laengen]");
     Console.WriteLine("  pdf-knead laengenangriff <anzahl> [--start <n>] [--ohne-laengen] [--stufe <geviert>] [--ablegen <ordner>]");
     Console.WriteLine("  pdf-knead schwaerzpruefung <ordner> --mausplan | --ergebnisse <ordner> [--laengen] [--nur-balken]");
@@ -156,6 +157,17 @@ if (command is "drucktest")
     // every page as the printed sheet, drawn again and compared (PrintCheck.cs; docs/FEHLERGEDAECHTNIS.md, No. 1004)
     string? Arg(string name) => Array.IndexOf(args, name) is var k and >= 0 && k + 1 < args.Length ? args[k + 1] : null;
     return PdfKnead.Cli.PrintCheck.Run(file, int.TryParse(Arg("--seiten"), out var dp) && dp > 0 ? dp : 20, int.TryParse(Arg("--dpi"), out var dd) && dd > 0 ? dd : 54, Arg("--ablegen"));
+}
+if (command is "druckpdf")
+{
+    // every file as the print window saves it as PDF, by the main writer or (--direkt) as the sheets are built (PrintCheck.PutDown)
+    string? Arg(string name) => Array.IndexOf(args, name) is var k and >= 0 && k + 1 < args.Length ? args[k + 1] : null;
+    if (Arg("--ablegen") is not { } target)
+    {
+        Console.Error.WriteLine("druckpdf: --ablegen <ordner> fehlt.");
+        return 2;
+    }
+    return PdfKnead.Cli.PrintCheck.PutDown(file, int.TryParse(Arg("--seiten"), out var pp) && pp > 0 ? pp : 20, target, args.Contains("--direkt"));
 }
 if (command is "speichertest")
 {
@@ -722,7 +734,7 @@ static int Merge(string target, List<string> inputs, bool asNewFile, string? ver
         using var blank = asNewFile ? BlankPage.CreateDocument(595.28, 841.89, 1) : null;
         using var output = File.Create(target);
         // without --version: 1.7, or 2.0 where one of the files is 2.0 — the newest of their versions (ISO 32000-2, I.2, sentence 17; No. 1000)
-        version ??= PdfWriter.MergeVersion(docs.Select(d => d.Version));
+        version ??= PdfWriter.MergeVersion(docs.Select(d => d.Version)).Text;
         var saved = PdfWriter.Write(blank ?? docs[0], items, output, new PdfSaveOptions { Version = version });
         Console.WriteLine(Tr.T("Gespeichert: {0} (PDF {1}, {2} Seiten, {3} Bytes)", target, saved.Version, items.Count, saved.Length));
         return 0;
@@ -763,7 +775,19 @@ static void Info(PdfDocument doc)
         foreach (var uri in claims.Declarations) Row(Tr.T("Erklärung"), uri);
     }
     if (doc.Security is { } s)
+    {
         Row(Tr.T("Schutz"), $"R{s.Revision}, {s.StreamCipher}, {s.KeyBits} Bit, {(s.IsOwner ? Tr.T("Besitzer") : Tr.T("Benutzer"))}, {s.Permissions}");
+        // what the file lets the one who opened it do, by the rule the program itself follows (the bits above are the value of /P)
+        var rights = PdfKnead.Core.Pdf.Security.DocumentRights.Of(doc);
+        (bool Granted, string Name)[] granted =
+        [
+            (rights.Print, Tr.T("Drucken")), (rights.Print && !rights.PrintLowResolutionOnly, Tr.T("Drucken in hoher Auflösung")),
+            (rights.Copy, Tr.T("Kopieren")), (rights.ModifyContent, Tr.T("Ändern")), (rights.Annotate, Tr.T("Kommentieren")),
+            (rights.FillForms, Tr.T("Formulare ausfüllen")), (rights.EditPages, Tr.T("Seiten zusammenstellen")),
+        ];
+        Row(Tr.T("Rechte"), rights.All ? Tr.T("Die Datei erlaubt alles.") : granted.Any(g => g.Granted)
+            ? string.Join(", ", granted.Where(g => g.Granted).Select(g => g.Name)) : Tr.T("nichts"));
+    }
     if (doc.Security is not null && doc.Integrity is { State: not PdfKnead.Core.Pdf.Security.MacState.None } mac)
         Row("MAC", $"{mac.State}{(mac.Detail is null ? "" : " — " + mac.Detail)}{(mac.EmptyUserPassword ? " (leeres Benutzerpasswort)" : "")}");
     if (doc.Pages.Count > 0) Row(Tr.T("Seitengröße"), PageFormat.Describe(doc.Pages[0].Width, doc.Pages[0].Height));

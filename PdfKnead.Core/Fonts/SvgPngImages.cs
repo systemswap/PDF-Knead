@@ -117,7 +117,7 @@ internal sealed partial class SvgPngImages : IGlyphImages
     {
         var t = new Layout.TableData(_data);
         var record = _list + 2 + entry * RecordLength;
-        // an svgDocOffset of 0 names no document (35.2; before the document list itself was read as one, No. 1152)
+        // an svgDocOffset of 0 names no document (OpenType SVG 35.2; before the document list itself was read as one, No. 1152)
         if ((uint)t.U32(record + 4) == 0) return null;
         var at = _list + (long)(uint)t.U32(record + 4);
         var length = (uint)t.U32(record + 8);
@@ -125,13 +125,13 @@ internal sealed partial class SvgPngImages : IGlyphImages
         if (Document(at, length) is not { } text) return null;
         // Anything besides one image (shapes, references, transforms, an own coordinate system) is not a plain PNG glyph
         if (Unsupported().IsMatch(text)) return null;
-        // the element of the glyph, id="glyph<ID>", in every document (35.5; before only in one for several glyphs): its content only — an
-        // empty element has no image; without it a document of this glyph alone is the glyph (No. 1152)
+        // the element of the glyph, id="glyph<ID>", in every document (OpenType SVG 35.5; before only in one for several glyphs): its content
+        // only — an empty element has no image; without it a document of this glyph alone is the glyph (No. 1152)
         var (from, to) = (0, text.Length);
         if (Element(text, glyph) is { } element) (from, to) = element;
         else if (t.U16(record) != t.U16(record + 2) || ElementOfAnother(text)) return null;
         if (from >= to) return null;
-        // the first image of it that is not inside a link or a switch (only static content counts, 35.3.3)
+        // the first image of it that is not inside a link or a switch (only static content counts, OpenType SVG 35.3.3)
         var tag = from;
         while (true)
         {
@@ -158,7 +158,7 @@ internal sealed partial class SvgPngImages : IGlyphImages
                 case "href" or "xlink:href": href = value; break;
             }
         }
-        // width and height on the <svg> element scale the em square they stand for (35.7; before passed over, No. 1152)
+        // width and height on the <svg> element scale the em square they stand for (OpenType SVG 35.7; before passed over, No. 1152)
         if (RootSize(text) is var (rootWidth, rootHeight))
         {
             var (sx, sy) = (rootWidth > 0 ? _unitsPerEm / rootWidth : 1, rootHeight > 0 ? _unitsPerEm / rootHeight : 1);
@@ -187,7 +187,7 @@ internal sealed partial class SvgPngImages : IGlyphImages
         {
             if (_document is { } kept && kept.At == at && kept.Length == length) return kept.Text;
         }
-        // without comments (and CDATA sections, which hold no elements): an image in a comment is none (35.3.2; No. 1152)
+        // without comments (and CDATA sections, which hold no elements): an image in a comment is none (OpenType SVG 35.3.2; No. 1152)
         var text = Text(_data.AsSpan((int)at, (int)length)) is { } raw ? Comments().Replace(raw, " ") : null;
         lock (_lock) _document = (at, length, text);
         return text;

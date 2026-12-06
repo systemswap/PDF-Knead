@@ -9,7 +9,7 @@ internal enum JpxProfileResult
     /// <summary>The codestream cannot be walked from SIZ to EOC, and no restriction was found broken before the point where it stopped.</summary>
     Unreadable,
 
-    /// <summary>Rsiz names profile 0 or 1, and the codestream breaks a restriction Table A.45 sets for it.</summary>
+    /// <summary>Rsiz names profile 0 or 1, and the codestream breaks a restriction ITU-T T.800, Table A.45 sets for it.</summary>
     Broken,
 
     /// <summary>Profile 0 named and kept.</summary>
@@ -25,8 +25,8 @@ internal enum JpxProfileResult
 /// in the main header only, the first progression of a POC, the order of the tile-parts, the size of the lowest resolution and the precincts.
 /// Rsiz promises the restrictions without keeping them. The writer frames a codestream as profile 0 or 1 only where it keeps them
 /// (<c>PdfAJpeg2000.Wrap</c>; docs/FEHLERGEDAECHTNIS.md, No. 1074); the decoder reads a codestream that breaks them as before and reports it
-/// (decided on 23.11.2026: read and report; No. 1077). The tile size of profile 1 is at most 1024 per subsampling step: the conformance
-/// codestreams of T.803 for profile 1 have tiles of 3, 37 and 128 grid points.
+/// (decided on 23.11.2026: read and report; No. 1077; S-A A154). The tile size of profile 1 is at most 1024 per subsampling step: the conformance
+/// codestreams of ITU-T T.803 for profile 1 have tiles of 3, 37 and 128 grid points.
 /// <para>
 /// Only the marker segments are read: the main header, and each tile-part header up to SOD, from where Psot leads on to the next tile-part —
 /// the packet data is not looked at, so the cost grows with the number of tile-parts and header segments, not with the size of the image.
@@ -57,7 +57,7 @@ internal static class JpxProfile
         if (n == 0 || lsiz != 38 + 3 * n || cs.Length < 4 + lsiz) return unreadable;
         long xsiz = U32(cs, 8), ysiz = U32(cs, 12), xo = U32(cs, 16), yo = U32(cs, 20);
         long xt = U32(cs, 24), yt = U32(cs, 28), xto = U32(cs, 32), yto = U32(cs, 36);
-        // the relations of the reference grid (T.800 A.5.1, B.3): without them it is no codestream of T.800 at all
+        // the relations of the reference grid (ITU-T T.800 A.5.1, B.3): without them it is no codestream of ITU-T T.800 at all
         if (xo >= xsiz || yo >= ysiz || xt == 0 || yt == 0 || xto > xo || yto > yo || xto + xt <= xo || yto + yt <= yo) return unreadable;
         var dx = new int[n];
         var dy = new int[n];
@@ -83,7 +83,7 @@ internal static class JpxProfile
                 if (xt > 1024L * Math.Min(dx[c], dy[c])) return broken;
         }
         long tilesX = CeilDiv(xsiz - xto, xt), tilesY = CeilDiv(ysiz - yto, yt);
-        if (tilesX * tilesY > 65_535) return unreadable;   // Isot numbers at most 65 535 tiles (Table A.5)
+        if (tilesX * tilesY > 65_535) return unreadable;   // Isot numbers at most 65 535 tiles (ITU-T T.800, Table A.5)
         var tiles = (int)(tilesX * tilesY);
 
         // the main header up to the first SOT
@@ -95,7 +95,7 @@ internal static class JpxProfile
             if (code == 0xFF90) break;
             if (code is >= 0xFF30 and <= 0xFF3F)
             {
-                pos += 2;   // markers without a segment (T.800 A.1): passed over
+                pos += 2;   // markers without a segment (ITU-T T.800 A.1): passed over
                 continue;
             }
             var length = pos + 4 <= cs.Length ? U16(cs, pos + 2) : 0;
@@ -208,14 +208,14 @@ internal static class JpxProfile
         }
     }
 
-    /// <summary>The coding style of a tile-component as COD or COC give it (T.800 A.6.1, A.6.2): levels, code-block size and style, precincts.</summary>
+    /// <summary>The coding style of a tile-component as COD or COC give it (ITU-T T.800 A.6.1, A.6.2): levels, code-block size and style, precincts.</summary>
     private sealed record Coding(int Levels, int BlockWidth, int BlockHeight, int Style, byte[] Precincts)
     {
-        /// <summary>PPx and PPy of resolution <paramref name="r"/>: as given, else 15 (Table A.13).</summary>
+        /// <summary>PPx and PPy of resolution <paramref name="r"/>: as given, else 15 (ITU-T T.800, Table A.13).</summary>
         public (int X, int Y) Precinct(int r) => Precincts.Length > r ? (Precincts[r] & 15, Precincts[r] >> 4) : (15, 15);
     }
 
-    /// <summary>What <see cref="Check"/> reads from the marker segments, and the restrictions of Table A.45 they break.</summary>
+    /// <summary>What <see cref="Check"/> reads from the marker segments, and the restrictions of ITU-T T.800, Table A.45 they break.</summary>
     private sealed class ProfileCheck(bool p0, int components)
     {
         public bool P0 { get; } = p0;
@@ -227,7 +227,7 @@ internal static class JpxProfile
         private readonly Dictionary<(int Tile, int Component), Coding> _tileCoc = [];
 
         /// <summary>The coding style of component <paramref name="c"/> in tile <paramref name="tile"/> (-1: the main header): COC of the tile,
-        /// COD of the tile, COC of the main header, COD of the main header (A.6.1).</summary>
+        /// COD of the tile, COC of the main header, COD of the main header (ITU-T T.800, A.6.1).</summary>
         public Coding Of(int tile, int c) =>
             _tileCoc.GetValueOrDefault((tile, c)) ?? _tileCod.GetValueOrDefault(tile) ?? _coc.GetValueOrDefault(c) ?? Cod!;
 
@@ -290,7 +290,7 @@ internal static class JpxProfile
         {
             if (i + 5 > e) return (null, JpxProfileResult.Unreadable);
             int levels = d[i], width = d[i + 1], height = d[i + 2], style = d[i + 3];
-            // Table A.18: exponents 2 to 10, together at most 12 (the values are the exponents less 2)
+            // ITU-T T.800, Table A.18: exponents 2 to 10, together at most 12 (the values are the exponents less 2)
             if (levels > 32 || width > 8 || height > 8 || width + height > 8) return (null, JpxProfileResult.Unreadable);
             if (precincts && i + 6 + levels > e) return (null, JpxProfileResult.Unreadable);
             var coding = new Coding(levels, width + 2, height + 2, style, precincts ? d.Slice(i + 5, levels + 1).ToArray() : []);
