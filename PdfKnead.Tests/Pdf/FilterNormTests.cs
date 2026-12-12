@@ -904,11 +904,6 @@ public sealed class FilterNormTests
     }
 
     /// <summary>
-    /// 7.4.2, 7.4.3, 7.4.5: white space is skipped, any other character outside the filter's alphabet is an error — read past as before, but
-    /// reported as damage (DecodeResult.Truncated), as Flate, LZW and CCITT already did; so a reader that must not trust damaged data (the
-    /// cross-reference stream, FileStructureNormTests.XRefStream_Damaged_IsRebuiltFromTheFile) sees it (docs/FEHLERGEDAECHTNIS.md, No. 797).
-    /// </summary>
-    /// <summary>
     /// The repair of a damaged Flate stream on saving, by kind (decided on 19.11.2026; docs/FEHLERGEDAECHTNIS.md, No. 963): written
     /// anew — with a valid header and sum, the same data — where the decoder read all there is: a wrong or missing sum (cut at the end), a
     /// window above 32 KB, a flush point without a sum; left as stored where it is valid (also with bytes behind its sum, Verzeichnis L, L52),
@@ -975,6 +970,11 @@ public sealed class FilterNormTests
             Convert.ToHexString("Erste Zeile "u8) + "zq" + Convert.ToHexString("Zweite Zeile"u8) + ">"));
     }
 
+    /// <summary>
+    /// 7.4.2, 7.4.3, 7.4.5: white space is skipped, any other character outside the filter's alphabet is an error — read past as before, but
+    /// reported as damage (DecodeResult.Truncated), as Flate, LZW and CCITT already did; so a reader that must not trust damaged data (the
+    /// cross-reference stream, FileStructureNormTests.XRefStream_Damaged_IsRebuiltFromTheFile) sees it (docs/FEHLERGEDAECHTNIS.md, No. 797).
+    /// </summary>
     [Fact]
     public void AsciiAndRunLength_DamageIsReported()
     {

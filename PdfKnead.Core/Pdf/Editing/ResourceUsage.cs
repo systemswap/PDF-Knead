@@ -118,7 +118,7 @@ internal static class ResourceUsage
         Dictionary<PdfDictionary, HashSet<byte>> codes, Dictionary<PdfStream, PdfDictionary?> scanned, PdfDictionary? font, int depth, long[] budget)
     {
         var parser = new ContentParser(body, length);
-        var saved = new Stack<PdfDictionary?>();
+        var saved = new SavedStates<PdfDictionary?>();
         while (parser.Next() is { } op)
         {
             if (--budget[0] < 0) return false;
@@ -126,12 +126,12 @@ internal static class ResourceUsage
             switch (op)
             {
                 // every text operator read as the display reads it (docs/FEHLERGEDAECHTNIS.md, No. 379 for FontUsage, No. 413 here): q up
-                // to 512 levels, Tf from two operands, Tj and ' with their first operand
+                // to the limit of saved states (a q beyond it takes its own Q with it, No. 1359), Tf from two operands, Tj and ' with their first operand
                 case "q":
-                    if (saved.Count < 512) saved.Push(font);
+                    saved.Save(font);
                     break;
-                case "Q" when saved.Count > 0:
-                    font = saved.Pop();
+                case "Q":
+                    if (saved.TryRestore(out var restored)) font = restored;
                     break;
                 case "Tf" when operands.Count >= 2:
                     font = operands[0].Name is { } name ? resources.GetDictionary(FontName)?.Get(name) as PdfDictionary : null;
@@ -399,7 +399,7 @@ internal static class ResourceUsage
     internal sealed class PatternState
     {
         private Paint _fill, _stroke;
-        private readonly Stack<(Paint Fill, Paint Stroke)> _saved = new();
+        private readonly SavedStates<(Paint Fill, Paint Stroke)> _saved = new();
 
         /// <summary>A colour: the name of its colour space (null for g, rg, k …), and with a pattern its name and the values before it.</summary>
         internal readonly record struct Paint(PdfName? Space, PdfName? Pattern, Operand[] Values);
@@ -416,10 +416,10 @@ internal static class ResourceUsage
             switch (op)
             {
                 case "q":
-                    if (_saved.Count < 512) _saved.Push((_fill, _stroke));
+                    _saved.Save((_fill, _stroke));
                     break;
                 case "Q":
-                    if (_saved.Count > 0) (_fill, _stroke) = _saved.Pop();
+                    if (_saved.TryRestore(out var restored)) (_fill, _stroke) = restored;
                     break;
                 // "sc" with a pattern name paints with the pattern as "scn" does — the display reads them alike in a pattern colour space;
                 // taken for clearing it, the pattern counted as unused and left the page while it was still painted
@@ -609,7 +609,7 @@ internal static class ResourceUsage
         page ??= resources;
         var parser = new ContentParser(body, length);
         var paint = new PatternState();
-        var fonts = new Stack<PdfDictionary?>();
+        var fonts = new SavedStates<PdfDictionary?>();
         var known = true;   // the current font is known (not set by a graphics state)
         while (parser.Next() is { } op && --budget > 0)
         {
@@ -620,10 +620,10 @@ internal static class ResourceUsage
             switch (op)
             {
                 case "q":
-                    if (fonts.Count < 512) fonts.Push(known ? font : null);   // as the display (No. 413)
+                    fonts.Save(known ? font : null);   // as the display (No. 413, No. 1359)
                     break;
-                case "Q" when fonts.Count > 0:
-                    font = fonts.Pop();
+                case "Q":
+                    if (fonts.TryRestore(out var restored)) font = restored;
                     break;
                 case "Tf" when operands.Count >= 2:
                     font = operands[0].Name is { } fontName ? resources.GetDictionary(FontName)?.Get(fontName) as PdfDictionary : null;

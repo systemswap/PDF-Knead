@@ -124,7 +124,7 @@ internal static class IncrementalStructure
     /// <summary>The namespace for PDF 2.0 among /Namespaces, as a reference, for a file in 2.0 (its new element names it); null otherwise.</summary>
     private static PdfReference? Pdf20Namespace(PdfDocument doc, PdfDictionary root)
     {
-        if (doc.Version < PdfVersion.V20 || root.GetArray(Namespaces) is not { } namespaces) return null;
+        if (!PdfFeatures.Has(PdfFeature.StructureNamespaces, doc.Version) || root.GetArray(Namespaces) is not { } namespaces) return null;
         for (var i = 0; i < namespaces.Count && i < MaxStructureNamespaces; i++)
             if (namespaces[i] is PdfReference reference && doc.Resolve(reference.Id) is PdfDictionary ns && StandardStructure.SpaceOf(ns) == StructureSpace.Pdf20)
                 return reference;

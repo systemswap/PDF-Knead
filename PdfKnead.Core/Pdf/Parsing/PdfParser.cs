@@ -42,6 +42,11 @@ public sealed class PdfParser
     /// <summary>
     /// Reads "n g obj … endobj" at <paramref name="offset"/>, including a following stream.
     /// </summary>
+    /// <remarks>
+    /// Read with tolerance, as the reference readers do (measured): the object number and the generation number also with a plus sign or
+    /// with leading zeros, where ISO 32000-2, 7.3.10 (as corrected) asks for bare decimal digits (S-A A292); and the object is taken as
+    /// read when its value is complete — whether „endobj“ follows is not asked (ISO 32000-2, 7.3.10; S-A A293).
+    /// </remarks>
     /// <param name="offset">Position of the object number in the source.</param>
     /// <returns>The identifier found there and the object, or null if no indirect object starts there.</returns>
     /// <exception cref="PdfLimitException">The object is nested deeper than <see cref="PdfLimits.MaxNesting"/>.</exception>
@@ -105,7 +110,8 @@ public sealed class PdfParser
         }
     }
 
-    /// <summary>"12" or "12 0 R": looks ahead two tokens to decide.</summary>
+    /// <summary>"12" or "12 0 R": looks ahead two tokens to decide. The two numbers of a reference are taken also with a plus sign or with
+    /// leading zeros (S-A A292).</summary>
     private PdfObject ParseIntegerOrReference(PdfToken first)
     {
         if (first.Integer is >= 0 and <= int.MaxValue)
@@ -189,7 +195,14 @@ public sealed class PdfParser
                 _lexer.Position = position;   // ">>" missing
                 return rawContents;
             }
-            if (token.Kind != PdfTokenKind.Name) continue;   // garbage instead of a key: skip it
+            if (token.Kind != PdfTokenKind.Name)
+            {
+                // Something else than a name where a key belongs is no key (ISO 32000-2, 7.3.7): it is passed over. An array or a
+                // dictionary there is passed over as a whole — read token by token, the names inside it would become entries of this
+                // dictionary, and the „>>“ of an inner dictionary would end it before its own entries (docs/FEHLERGEDAECHTNIS.md, No. 1351).
+                if (token.Kind is PdfTokenKind.ArrayStart or PdfTokenKind.DictionaryStart) Parse(token, depth + 1);
+                continue;
+            }
 
             var key = token.Name!;
             var valuePosition = _lexer.Position;
@@ -216,6 +229,11 @@ public sealed class PdfParser
 
     // ------------------------------------------------------------ Streams
 
+    /// <summary>
+    /// The stream behind a dictionary: its data by /Length, or up to „endstream“ where /Length does not hold. What stands between
+    /// „endstream“ and „endobj“ is not read: the norm allows only white space there (ISO 32000-2, 7.3.8.1), the reference readers take
+    /// anything, and so does this reader (S-A A293).
+    /// </summary>
     private PdfStream ReadStream(PdfDictionary dict, PdfObjectId id)
     {
         var source = _lexer.Source;

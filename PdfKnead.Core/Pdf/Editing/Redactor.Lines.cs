@@ -228,7 +228,7 @@ public static partial class Redactor
             // justified line that held the name would tell its width, and no other line may show it unless that line uses it (its positions
             // show it anyway). A form keeps 0 as before (whether it shows text is not known here; its own Tw/Tc count)
             private double? _owedTw, _owedTc;
-            private readonly Stack<(double?, double?)> _owedSaved = new();
+            private readonly SavedStates<(double?, double?)> _owedSaved = new();
             // an operator that ended in removed characters: where they ended (on the grid), where it ended as written, and its units — the text
             // after it goes on from the pen, but one written as it is would go on from where it ended as written (see Show)
             private (double At, double Pen, double PerText, double Size)? _owed;
@@ -274,7 +274,7 @@ public static partial class Redactor
                 // the line of the text flow each text operator is shown on: the last line start that moved across the line (BT, T*, ', ",
                 // Tm, Td or TD with a move across) — a word placed by Td along the line stays on the line of the word before
                 var flowOf = new Dictionary<int, int>();
-                var saved = new Stack<(int, int)>();
+                var saved = new SavedStates<(int, int)>();
                 int tw = -1, tc = -1, positioning = -1, textObject = -1, flow = -1;
                 var parser = new ContentParser(content);
                 var index = 0;
@@ -284,11 +284,11 @@ public static partial class Redactor
                     var operands = parser.Operands;
                     switch (op)
                     {
-                        case "q" when saved.Count < 4096:
-                            saved.Push((tw, tc));
+                        case "q":
+                            saved.Save((tw, tc));
                             break;
-                        case "Q" when saved.Count > 0:
-                            (tw, tc) = saved.Pop();
+                        case "Q":
+                            if (saved.TryRestore(out var restored)) (tw, tc) = restored;
                             break;
                         case "Tw" when operands.Count >= 1:
                             tw = number;
@@ -422,10 +422,10 @@ public static partial class Redactor
                 switch (op)
                 {
                     case "q":
-                        if (_owedSaved.Count < 4096) _owedSaved.Push((_owedTw, _owedTc));
+                        _owedSaved.Save((_owedTw, _owedTc));
                         return false;
                     case "Q":
-                        if (_owedSaved.Count > 0) (_owedTw, _owedTc) = _owedSaved.Pop();
+                        if (_owedSaved.TryRestore(out var restored)) (_owedTw, _owedTc) = restored;
                         return false;
                     case "Tw" when operands.Count >= 1:
                         if (!_zero.Contains((number, 'w')))

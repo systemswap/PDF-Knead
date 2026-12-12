@@ -396,7 +396,6 @@ public static class InvoiceLocator
         return true;
     }
 
-    /// <summary>A value of the file shortened for a message.</summary>
-    /// <summary>A name or short value of the file for a message: hidden characters made visible, cut after 80 characters (Bauvorgaben Sicherheit 8).</summary>
+    /// <summary>A name or short value of the file, shortened for a message: hidden characters made visible, cut after 80 characters (Bauvorgaben Sicherheit 8).</summary>
     private static string Short(string value) => InvoiceFormat.Plain(value, 80);
 }

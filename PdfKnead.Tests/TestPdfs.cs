@@ -11,10 +11,7 @@ internal static class TestPdfs
     /// <summary>Skip reason shown by the test runner.</summary>
     public const string MissingReason = "TestPDFs/ is missing: the test collection is kept locally only, not in the repository.";
 
-    /// <summary>Whether a folder <c>TestPDFs</c> exists in the folder of the source file or one of its parents.</summary>
-    /// <param name="source">Path of the calling source file (filled in by the compiler).</param>
-    /// <returns><see langword="true"/> if the test collection was found.</returns>
-    /// <summary>A file of a public test collection (TestPDFs/&lt;collection&gt;/&lt;name&gt;), found from the source file as above.</summary>
+    /// <summary>A file of a public test collection (TestPDFs/&lt;collection&gt;/&lt;name&gt;), found from the source file as <see cref="Available"/> finds the folder.</summary>
     public static string File(string collection, string name, [CallerFilePath] string source = "")
     {
         for (var dir = new DirectoryInfo(Path.GetDirectoryName(source)!); dir is not null; dir = dir.Parent)
@@ -22,6 +19,9 @@ internal static class TestPdfs
         throw new FileNotFoundException("TestPDFs not found.", name);
     }
 
+    /// <summary>Whether a folder <c>TestPDFs</c> exists in the folder of the source file or one of its parents.</summary>
+    /// <param name="source">Path of the calling source file (filled in by the compiler).</param>
+    /// <returns><see langword="true"/> if the test collection was found.</returns>
     public static bool Available([CallerFilePath] string source = "")
     {
         for (var dir = new DirectoryInfo(Path.GetDirectoryName(source)!); dir is not null; dir = dir.Parent)

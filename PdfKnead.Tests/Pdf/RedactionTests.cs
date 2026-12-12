@@ -2178,6 +2178,59 @@ public sealed class RedactionTests
     }
 
     /// <summary>
+    /// A q beyond the limit of saved states saves nothing and takes its own Q with it — in the display and in every count that follows
+    /// the state as the display does. Text shown right after that Q is drawn with the font chosen inside; the count of shown codes let
+    /// the Q take a saved state all the same and gave the codes to the font before (docs/FEHLERGEDAECHTNIS.md, No. 1359).
+    /// </summary>
+    [Fact]
+    public void FontUsage_AQBeyondTheLimitOfSavedStates_TakesItsOwnQWithIt_AsTheDisplay()
+    {
+        var pdf = TestPdf.Simple(1);
+        var resources = ((PdfDictionary)pdf.Get(2)).GetDictionary(PdfName.Resources)!;
+        resources.Set(PdfName.Get("Font"), TestPdf.Dict(
+            ("F1", TestPdf.Dict(("Type", TestPdf.N("Font")), ("Subtype", TestPdf.N("Type1")), ("BaseFont", TestPdf.N("Courier")))),
+            ("F2", TestPdf.Dict(("Type", TestPdf.N("Font")), ("Subtype", TestPdf.N("Type1")), ("BaseFont", TestPdf.N("Helvetica"))))));
+        var limit = PdfKnead.Core.Pdf.PdfLimits.MaxGraphicsStateDepth;
+        pdf.Replace(4, TestPdf.FlateStream(System.Text.Encoding.ASCII.GetBytes(
+            "BT /F1 20 Tf 100 500 Td (ab) Tj " + string.Concat(Enumerable.Repeat("q ", limit + 1)) + "/F2 20 Tf Q (cd) Tj " +
+            string.Concat(Enumerable.Repeat("Q ", limit)) + "(ef) Tj ET")));
+        using var doc = PdfDocument.Open(pdf.Build());
+        Assert.Contains("abcdef", Read(doc, doc.Pages[0]).Text);
+        var usage = new FontUsage(doc).Collect([doc.Pages[0]], default);
+        var fonts = doc.Pages[0].Resources!.GetDictionary(PdfName.Get("Font"))!;
+        var first = usage.Codes[(PdfDictionary)fonts.Get(PdfName.Get("F1"))].Select(c => (char)c.Code).ToHashSet();
+        var second = usage.Codes[(PdfDictionary)fonts.Get(PdfName.Get("F2"))].Select(c => (char)c.Code).ToHashSet();
+        Assert.Equal("abef", string.Concat(first.Order()));
+        Assert.Equal("cd", string.Concat(second.Order()));
+    }
+
+    /// <summary>
+    /// The same for the colours: a pattern chosen inside a q beyond the limit of saved states still fills after the Q of that q, in the
+    /// display. The count of used resources let the Q take a saved state, the pattern counted as unused and left the page with a bar set
+    /// elsewhere (docs/FEHLERGEDAECHTNIS.md, No. 1359).
+    /// </summary>
+    [Fact]
+    public void PatternChosenInAQBeyondTheLimitOfSavedStates_StaysWhereItPaints()
+    {
+        var pdf = TestPdf.Simple(1);
+        var cell = new PdfStream(TestPdf.Dict(("Type", TestPdf.N("Pattern")), ("PatternType", PdfInteger.Of(1)), ("PaintType", PdfInteger.Of(1)), ("TilingType", PdfInteger.Of(1)),
+            ("BBox", TestPdf.Box(0, 0, 10, 10)), ("XStep", PdfInteger.Of(10)), ("YStep", PdfInteger.Of(10)), ("Resources", new PdfDictionary())),
+            "1 0 0 rg 0 0 10 10 re f"u8.ToArray());
+        var pattern = pdf.Add(cell);
+        ((PdfDictionary)pdf.Get(2)).GetDictionary(PdfName.Resources)!.Set(PdfName.Get("Pattern"), TestPdf.Dict(("P1", TestPdf.Ref(pattern))));
+        var limit = PdfKnead.Core.Pdf.PdfLimits.MaxGraphicsStateDepth;
+        pdf.Replace(4, TestPdf.FlateStream(System.Text.Encoding.ASCII.GetBytes(
+            "0 g " + string.Concat(Enumerable.Repeat("q ", limit + 1)) + "/Pattern cs /P1 scn Q 100 500 100 100 re f " +
+            string.Concat(Enumerable.Repeat("Q ", limit)) + "BT /F1 12 Tf 100 700 Td (Geheim) Tj ET")));
+        using var doc = PdfDocument.Open(pdf.Build());
+        using var after = PdfDocument.Open(WithBars(doc, (0, AreaOf(doc, doc.Pages[0], "Geheim"))));
+        Assert.True(after.Pages[0].Resources!.GetDictionary(PdfName.Get("Pattern"))?.Get(PdfName.Get("P1")) is PdfStream, "das Muster steht noch in den Ressourcen");
+        using var image = Rendering.SkiaRenderer.RenderPage(PageInterpreter.Build(after, after.Pages[0]), after, after.Pages[0], 1, new Rendering.ImageCache());
+        var fill = image.GetPixel(150, image.Height - 550);
+        Assert.True(fill.Red > 200 && fill.Green < 60, $"Fläche {fill}");
+    }
+
+    /// <summary>
     /// A graphics state with a font but no size, and a tiling pattern whose text has no Tf of its own: the display keeps the font before the
     /// gs and draws the pattern's text with the font of the state it paints in. The count switched to no font at such a gs and read patterns
     /// without a font, so those characters counted as not shown — redacting elsewhere emptied their glyphs (docs/FEHLERGEDAECHTNIS.md, No. 427).
@@ -3203,7 +3256,7 @@ public sealed class RedactionTests
             ("FontMatrix", TestPdf.Box(0.001, 0, 0, 0.001, 0, 0)), ("CharProcs", TestPdf.Dict(("H", TestPdf.Ref(box)), ("Q", TestPdf.Ref(box)))),
             ("Encoding", TestPdf.Dict(("Type", TestPdf.N("Encoding")), ("Differences", new PdfArray([PdfInteger.Of(72), TestPdf.N("H"), PdfInteger.Of(81), TestPdf.N("Q")])))),
             ("FirstChar", PdfInteger.Of(72)), ("LastChar", PdfInteger.Of(81)), ("Widths", new PdfArray([.. Enumerable.Repeat<PdfObject>(PdfInteger.Of(600), 10)])),
-            ("ToUnicode", unicode)));
+            ("ToUnicode", TestPdf.Ref(pdf.Add(unicode)))));
         ((PdfDictionary)pdf.Get(2)).GetDictionary(PdfName.Resources)!.GetDictionary(PdfName.Get("Font"))!.Set(PdfName.Get("T3"), TestPdf.Ref(t3));
         pdf.Replace(4, TestPdf.FlateStream("BT /T3 20 Tf 72 400 Td (HHQ) Tj ET"u8.ToArray()));
         using var doc = PdfDocument.Open(pdf.Build());

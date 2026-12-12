@@ -1292,6 +1292,7 @@ public sealed partial class DocumentViewModel
         // the program exits, and its old version, renamed away when overwriting, could not be deleted
         if (_fileDocument is { } file && !ReferenceEquals(file, Document) && !History.UsesMain(file) && !History.Sources().Contains(file))
         {
+            IntactSignaturesOfFile();   // counted while the file is still open: the question before saving over it needs the number
             unused.Add(file);
             _fileDocument = null;
         }

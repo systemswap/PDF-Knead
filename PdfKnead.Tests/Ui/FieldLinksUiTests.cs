@@ -23,6 +23,44 @@ public sealed class FieldLinksUiTests
 {
     private static PdfRectangle R(double l, double b, double w, double h) => new(l, b, l + w, b + h);
 
+    /// <summary>
+    /// Fields of one name with different values are not linked in the window either (docs/FEHLERGEDAECHTNIS.md, No. 1341): no mark, and
+    /// filling in one leaves the other — before, the window called them linked and wrote the new value into both. Once they carry one
+    /// value they are linked.
+    /// </summary>
+    [Fact]
+    public void FieldsOfOneNameWithDifferentValues_AreNotLinked_UntilTheyCarryOneValue()
+    {
+        var pdf = TestFiles.Write(FieldLinksTests.TwoFieldsOfOneName("Köln", "Bonn"), "gleicher name, zwei werte.pdf");
+        UiSession.Run(async () =>
+        {
+            var vm = new MainViewModel();
+            var window = new MainWindow { DataContext = vm, Width = 1400, Height = 900 };
+            window.Show();
+            try
+            {
+                await vm.OpenAsync([pdf]);
+                var doc = vm.SelectedDocument!;
+                List<PageElement> Both() => [.. doc.ElementsOn(0).Where(DocumentViewModel.IsFormField).OrderByDescending(e => e.Rect.Bottom)];
+                Assert.Equal(["Köln", "Bonn"], Both().Select(DocumentViewModel.ValueOf));
+                Assert.All(Both(), e => Assert.False(doc.IsLinkedField(e)));
+                Assert.Empty(doc.OthersOfField(new ElementRef(0, Both()[0])));
+
+                Assert.True(doc.SetFieldValue(new ElementRef(0, Both()[0]), "Ulm"));
+                Assert.Equal(["Ulm", "Bonn"], Both().Select(DocumentViewModel.ValueOf));
+
+                Assert.True(doc.SetFieldValue(new ElementRef(0, Both()[1]), "Ulm"));
+                Assert.All(Both(), e => Assert.True(doc.IsLinkedField(e)));
+                Assert.True(doc.SetFieldValue(new ElementRef(0, Both()[0]), "Trier"));
+                Assert.Equal(["Trier", "Trier"], Both().Select(DocumentViewModel.ValueOf));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     [Fact]
     public void RenamedToAnotherName_Linked_ShareTheValue_Separated()
     {

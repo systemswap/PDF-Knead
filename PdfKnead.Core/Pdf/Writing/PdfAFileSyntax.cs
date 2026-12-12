@@ -37,7 +37,7 @@ internal static class PdfAFileSyntax
             if (position <= 0 || position >= doc.FileSize) continue;
             Object(doc, number, position, add, limits);
         }
-        CrossReferences(doc, add, part.Part() == 1);
+        CrossReferences(doc, add, !PdfFeatures.Has(PdfFeature.CrossReferenceStreams, part.BaseVersion()));
         // every part: a linearized file needs /ID in the trailer of its first page as well (No. 498; the comparison of both is part 1 only)
         TrailerIds(doc, add);
     }
@@ -46,14 +46,14 @@ internal static class PdfAFileSyntax
 
     private static bool White(byte b) => b is 0 or 9 or 10 or 12 or 13 or 32;
 
-    private static bool Delimiter(byte b) => b is (byte)'(' or (byte)')' or (byte)'<' or (byte)'>' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}' or (byte)'/' or (byte)'%';
+    private static bool Delimiter(byte b) => Pdf.Parsing.PdfLexer.IsDelimiter(b);
 
     /// <summary>The bytes of the file from a position on (at most <paramref name="length"/>).</summary>
     private static ReadOnlySpan<byte> At(PdfDocument doc, long position, long length) =>
         doc.FileBytes(position, Math.Max(0, Math.Min(length, doc.FileSize - position)));
 
     /// <summary>One object stored in the file: „n g obj“ … „endobj“, with its stream if it has one.</summary>
-    private static void Object(PdfDocument doc, int number, long position, Action<PdfARule, string> add, PdfALimits limits)
+    private static void Object(PdfDocument doc, int number, long position, Action<PdfARule, string> add, PdfVersionLimits limits)
     {
         // a position on the white-space before the object is read past (by strict readers as well): the object starts after it
         var lead = At(doc, position, 64);
@@ -104,7 +104,7 @@ internal static class PdfAFileSyntax
     /// Reads an object's body from <paramref name="from"/> to the keyword „stream“ or „endobj“ (<paramref name="keyword"/>; null if neither
     /// follows) and returns the position after it; checks the hexadecimal strings on the way (ISO 19005-2, 6.1.6).
     /// </summary>
-    private static int Body(ReadOnlySpan<byte> data, int from, Action<PdfARule, string> add, out string? keyword, PdfALimits limits)
+    private static int Body(ReadOnlySpan<byte> data, int from, Action<PdfARule, string> add, out string? keyword, PdfVersionLimits limits)
     {
         keyword = null;
         for (var i = from; i < data.Length; i++)
@@ -196,11 +196,10 @@ internal static class PdfAFileSyntax
         return tail.StartsWith("endstream"u8);
     }
 
-    /// <summary>Each classic cross-reference section from „startxref“ back along /Prev: „xref“ followed by one end-of-line marker
-    /// (ISO 19005-2, 6.1.4).</summary>
     /// <summary>
-    /// The cross-reference sections from the last on (by /Prev): „xref“ followed by one end-of-line marker; in PDF/A-1 (ISO 19005-1, 6.1.4)
-    /// no cross-reference streams, also not those of a hybrid file (/XRefStm), and each subsection header „first count“ with a single space.
+    /// The cross-reference sections from the last on (from „startxref“ back along /Prev): „xref“ followed by one end-of-line marker (ISO 19005-2,
+    /// 6.1.4); in PDF/A-1 (ISO 19005-1, 6.1.4) no cross-reference streams, also not those of a hybrid file (/XRefStm), and each subsection header
+    /// „first count“ with a single space.
     /// </summary>
     private static void CrossReferences(PdfDocument doc, Action<PdfARule, string> add, bool one)
     {

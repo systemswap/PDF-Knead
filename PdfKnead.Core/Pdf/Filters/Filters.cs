@@ -75,10 +75,12 @@ public static class StreamFilters
     /// <param name="data">The encoded (already decrypted) stream data.</param>
     /// <param name="dict">The stream dictionary with /Filter and /DecodeParms.</param>
     /// <param name="sizeHint">Expected size of the decoded data in bytes if known (images); 0 = unknown.</param>
+    /// <param name="estimate">A size the file itself names for the decoded data (/DL), used where <paramref name="sizeHint"/> is
+    /// unknown: it sizes the first buffer and never limits what is decoded.</param>
     /// <returns>The decoded data.</returns>
     /// <exception cref="PdfException">The chain contains an unknown filter.</exception>
     /// <exception cref="PdfLimitException">The decoded data would exceed the size limit.</exception>
-    public static DecodeResult Decode(byte[] data, PdfDictionary dict, int sizeHint = 0)
+    public static DecodeResult Decode(byte[] data, PdfDictionary dict, int sizeHint = 0, int estimate = 0)
     {
         var truncated = false;
         var chain = Chain(dict);
@@ -93,7 +95,8 @@ public static class StreamFilters
             }
 
             // The hint only applies to the last filter before the raw data
-            var hint = i == chain.Count - 1 ? Predictor.InputSize(sizeHint, parms) : 0;
+            var known = i == chain.Count - 1 ? Predictor.InputSize(sizeHint, parms) : 0;
+            var hint = known > 0 || i < chain.Count - 1 ? known : Predictor.InputSize(estimate, parms);
             data = name switch
             {
                 "FlateDecode" => Predictor.Apply(Flate.Decode(data, ref truncated, hint), parms, ref truncated),
@@ -103,7 +106,9 @@ public static class StreamFilters
                 "ASCIIHexDecode" => AsciiHex.Decode(data, ref truncated),
                 "ASCII85Decode" => Ascii85.Decode(data, ref truncated),
                 "RunLengthDecode" => RunLength.Decode(data, ref truncated),
-                "CCITTFaxDecode" => CcittFax.Decode(data, parms, ref truncated, hint),
+                // the fax filter takes its number of rows from the size: only from one that is known, never from the estimate of the
+                // file — a /DL too small cut the image down to its first rows (docs/FEHLERGEDAECHTNIS.md, No. 1362)
+                "CCITTFaxDecode" => CcittFax.Decode(data, parms, ref truncated, known),
                 "Crypt" => data,   // Identity; real crypt filters are handled by decryption beforehand (S-A A109)
                 _ => throw new PdfException(Tr.T("Unbekannter Filter /{0}", name)),
             };

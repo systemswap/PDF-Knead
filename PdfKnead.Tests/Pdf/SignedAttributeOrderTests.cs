@@ -26,12 +26,14 @@ public sealed class SignedAttributeOrderTests
     /// <summary>A file signed by the test authority whose block is replaced by one built by hand: content-type and message-digest in the given order.</summary>
     /// <param name="sha1Method">The older method adbe.pkcs7.sha1 (the block carries the SHA-1 of the bytes), with a signature algorithm
     /// (sha1WithRSAEncryption) named as the digest algorithm — what some signers wrote.</param>
-    private static byte[] WithBlock(LongTermValidationTests.TestCa ca, bool sorted, bool sha1Method = false, bool withDigest = true, bool withContentType = true)
+    /// <param name="version">The version the signed file is written as; null: the version of the source.</param>
+    private static byte[] WithBlock(LongTermValidationTests.TestCa ca, bool sorted, bool sha1Method = false, bool withDigest = true, bool withContentType = true,
+        string? version = null)
     {
         using var doc = PdfDocument.Open(TestPdf.Simple(1).Build());
         var pages = PageItem.From(doc);
         var path = Path.Combine(Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "pdf-knead-tests")).FullName, $"attribute-{Guid.NewGuid():N}.pdf");
-        SignedSaving.Save(doc, [pages[0].WithElements([Signature()])], path, new PdfSaveOptions(), false, ca.Signer, DateTimeOffset.Now);
+        SignedSaving.Save(doc, [pages[0].WithElements([Signature()])], path, version is null ? new PdfSaveOptions() : new PdfSaveOptions { Version = version }, false, ca.Signer, DateTimeOffset.Now);
         var signed = File.ReadAllBytes(path);
         File.Delete(path);
         if (sha1Method)
@@ -148,6 +150,26 @@ public sealed class SignedAttributeOrderTests
         Assert.Equal("adbe.pkcs7.sha1", check.Method);
         Assert.Equal(SignatureOutcome.Invalid, check.Outcome);
         Assert.Equal(Tr.T("Der Signaturblock nennt ein Signaturverfahren, wo ein Prüfsummenverfahren stehen muss (RFC 5652) — so ist er nicht normgerecht."), check.Problem);
+    }
+
+    /// <summary>
+    /// ISO 32000-2, 3.15 sentence 1 (a processor should ignore what PDF 2.0 has deprecated) with 12.8.3.3.1 (adbe.pkcs7.sha1 is deprecated
+    /// in PDF 2.0), kept on purpose the other way (S-B B59): a signature of this method in a file of version 2.0 is judged as in a file up
+    /// to 1.7 — the same method, the same outcome, the same reason. Passing it over would leave a signed file without a statement about
+    /// its signature.
+    /// </summary>
+    [Fact]
+    public void Sha1Method_InAFileOfVersion20_IsJudgedAsInAFileUpTo17()
+    {
+        using var ca = new LongTermValidationTests.TestCa();
+        var file = WithBlock(ca, sorted: true, sha1Method: true, version: "2.0");
+        using (var doc = PdfDocument.Open(file)) Assert.Equal(PdfKnead.Core.Pdf.PdfVersion.V20, doc.Version);
+        var (in20, in17) = (Check(file), Check(WithBlock(ca, sorted: true, sha1Method: true)));
+        Assert.Equal("adbe.pkcs7.sha1", in20.Method);
+        Assert.Equal(SignatureOutcome.Invalid, in20.Outcome);
+        // the verdict of the method itself, not the one a block gets that could not be read at all
+        Assert.Equal(Tr.T("Der Signaturblock nennt ein Signaturverfahren, wo ein Prüfsummenverfahren stehen muss (RFC 5652) — so ist er nicht normgerecht."), in20.Problem);
+        Assert.Equal((in17.Method, in17.Outcome, in17.Problem), (in20.Method, in20.Outcome, in20.Problem));
     }
 
     /// <summary>

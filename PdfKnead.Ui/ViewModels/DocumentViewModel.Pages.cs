@@ -330,16 +330,7 @@ public sealed partial class DocumentViewModel
     /// Version for „Speichern“: that of the file, or the newer one of a file whose pages were inserted (ISO 32000-2, I.2, sentence 17) — at
     /// least 1.4, as PDF-Knead writes nothing older; an unknown newer version becomes 2.0 (7.5.2, sentence 15).
     /// </summary>
-    public Core.Pdf.PdfVersion SaveVersion
-    {
-        get
-        {
-            var newest = NewestSourceVersion;
-            foreach (var version in PdfWriter.Versions)
-                if (version.Text == newest.Text) return version;
-            return newest < Core.Pdf.PdfVersion.V14 ? Core.Pdf.PdfVersion.V14 : Core.Pdf.PdfVersion.V20;
-        }
-    }
+    public Core.Pdf.PdfVersion SaveVersion => PdfWriter.WritableVersion(NewestSourceVersion);
 
     /// <summary>The newest version of the file and of the files its pages come from (<see cref="PdfWriter.NewestVersion"/>).</summary>
     public Core.Pdf.PdfVersion NewestSourceVersion =>
@@ -492,6 +483,7 @@ public sealed partial class DocumentViewModel
         var current = CurrentPage?.Index ?? 0;
         Document = saved;
         _fileDocument = saved;
+        _fileSignatures = null;   // counted anew for the saved file when asked
         IsUntitled = false;   // before Path: its notification also updates Folder
         Path = path;
         RememberDiskState();   // our own save is no change from outside

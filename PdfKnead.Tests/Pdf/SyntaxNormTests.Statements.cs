@@ -379,11 +379,12 @@ public sealed partial class SyntaxNormTests
 
     // ------------------------------------------------------------ added after the second probe of 22.11.2026
 
-    /// <summary>7.2.3, Table 2 (sentences 50–52): the closing curly brace is read as a delimiter too, as the opening one (S-A A64).</summary>
+    /// <summary>7.2.3, Table 2 (sentences 65T–67T) with its footnote a: the closing curly brace is a regular character outside a
+    /// calculator function, as the opening one.</summary>
     [Fact]
-    public void CurlyBraceClose_ReadAsDelimiter()
+    public void CurlyBraceClose_IsARegularCharacter()
     {
-        Assert.Equal(["a", "}", "b"], Tokens("/a}b").Select(t => t.Text));
+        Assert.Equal(["a}b"], Tokens("/a}b").Select(t => t.Text));
     }
 
     /// <summary>

@@ -117,7 +117,13 @@ internal static class PdfAMetadata
 
     /// <summary>
     /// A text as XML content: the markup characters escaped, and a carriage return as a character reference — a reader of XML turns a line
-    /// end written as it is into a line feed, and the text would no longer equal the information dictionary's (PDF/A-1, 6.7.3).
+    /// end written as it is into a line feed, and the text would no longer equal the information dictionary's (PDF/A-1, 6.7.3). A line feed
+    /// stays as it is, except before the keyword that ends a stream: a metadata stream is stored unpacked, and a line of its data
+    /// beginning with that keyword is what a writer should avoid (ISO 32000-1, Annex C.2; docs/FEHLERGEDAECHTNIS.md, No. 1364) — there
+    /// the line feed is written as a character reference, the value stays the same.
     /// </summary>
-    private static string Xml(string text) => SecurityElement.Escape(text).Replace("\r", "&#xD;", StringComparison.Ordinal);
+    /// <param name="text">The text.</param>
+    /// <returns>The text as the content of an XML element or attribute.</returns>
+    internal static string Xml(string text) => SecurityElement.Escape(text).Replace("\r", "&#xD;", StringComparison.Ordinal)
+        .Replace("\nendstream", "&#xA;endstream", StringComparison.Ordinal);
 }

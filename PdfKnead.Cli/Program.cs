@@ -23,9 +23,10 @@ using SkiaSharp;
 //   pdf-knead bilder <file> [<page>] [--ablegen <folder>] [--speichern <folder>] [--passwort <p>]   — image info: format, pixels, colour space, bit depth, resolution on the page, EXIF, origin (--ablegen: JPEGs and data for comparison; --speichern: every image as „Bild speichern“ writes it)
 //   pdf-knead verborgen <file> [<page>] [--passwort <p>]   — spots of hidden text as "redact hidden content" finds them
 //   pdf-knead bloecke <file> [<page>] [--ohne-text] [--passwort <p>]   — text blocks as "edit text" detects them (--ohne-text: content masked)
-//   pdf-knead textzeilen <file> [--seiten a-b] [--lesezeichen | --anmerkungen | --struktur] [--passwort <p>]   — every text line with font,
+//   pdf-knead textzeilen <file> [--seiten a-b] [--lesezeichen | --anmerkungen | --struktur | --markierung] [--passwort <p>]   — every text line with font,
 //                                     size and position as JSON, or the outline, or the notes and text markup, or the structure tree of a
-//                                     tagged file with its text (into a pipe only)
+//                                     tagged file with its text, or the text of the pages by the way the file marks it — held by an element
+//                                     of the tree, an artifact, or neither (into a pipe only)
 //   pdf-knead felder <file> [--passwort <p>]   — form fields and labels per page (kind, name, value, position, properties)
 //   pdf-knead messen <file> [--dpi <n>] [--passwort <p>]   — times per page
 //   pdf-knead leistung <file|folder> [--seiten <n>] [--dpi <n>] [--csv <file>] [--operatoren] [--allokationen] [--pruefsummen <file>] — whole chain over many files
@@ -89,7 +90,7 @@ if (args.Length < 2)
     Console.WriteLine("  pdf-knead codes <datei> [<seite>] [--zeit] [--bild <png>]");
     Console.WriteLine("  pdf-knead verborgen <datei> [<seite>] [--passwort <p>]");
     Console.WriteLine("  pdf-knead bloecke <datei> [<seite>] [--ohne-text] [--passwort <p>]");
-    Console.WriteLine("  pdf-knead textzeilen <datei> [--seiten a-b] [--lesezeichen | --anmerkungen | --struktur] [--passwort <p>]");
+    Console.WriteLine("  pdf-knead textzeilen <datei> [--seiten a-b] [--lesezeichen | --anmerkungen | --struktur | --markierung] [--passwort <p>]");
     Console.WriteLine("  pdf-knead messen <datei> [--dpi <n>] [--passwort <p>]");
     Console.WriteLine("  pdf-knead leistung <datei|ordner> [--seiten <n>] [--dpi <n>] [--csv <datei>] [--operatoren] [--allokationen]");
     Console.WriteLine("  pdf-knead speichern <datei> <ausgabe> [--version 1.7] [--seiten 1-3,7] [--passwort <p>]");
@@ -610,6 +611,7 @@ try
             return args.Contains("--lesezeichen") ? TextLinesCheck.Outline(doc)
                 : args.Contains("--anmerkungen") ? TextLinesCheck.Annotations(doc, fromPage, toPage)
                 : args.Contains("--struktur") ? TextLinesCheck.Structure(doc)
+                : args.Contains("--markierung") ? TextLinesCheck.Marking(doc, fromPage, toPage)
                 : TextLinesCheck.Run(doc, fromPage, toPage);
         case "bloecke" or "blocks":
             return BlockCheck.Run(doc, args.Length >= 3 && int.TryParse(args[2], out var bp) ? bp : 0, args.Contains("--ohne-text"));

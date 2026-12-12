@@ -236,6 +236,9 @@ public sealed partial class DocumentViewModel
                 if (element is FieldElement { Spec: { Kind: FormFieldKind.Radio, Name: var radio } }) Add(index.ByRadio, radio, entry);
                 if (LinkNameOf(element) is { } link) Add(index.ByLink, (link, SpecOf(element)!.Kind), entry);
             }
+        // fields of one name that carry different values are not linked: one field has one value (FieldLinks.ShareOneValue)
+        foreach (var key in index.ByLink.Where(g => g.Value.Count > 1 && !FieldLinks.ShareOneValue([.. g.Value.Select(e => e.Ref.Element)])).Select(g => g.Key).ToList())
+            index.ByLink.Remove(key);
         foreach (var group in index.ByLink.Values)
             if (group.Count > 1)
                 foreach (var (_, r) in group) index.Linked.Add(r.Element);

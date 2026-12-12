@@ -86,11 +86,16 @@ public sealed class PdfLexer
     /// <returns>True for NUL, tab, line feed, form feed, carriage return and space.</returns>
     public static bool IsWhitespace(int c) => c is 0 or 9 or 10 or 12 or 13 or 32;
 
-    /// <summary>Checks for a PDF delimiter character ({ } end a token everywhere, not only in PostScript calculator functions, as common
-    /// readers read them: S-A A64).</summary>
+    /// <summary>Checks for a PDF delimiter character (ISO 32000-2, 7.2.3, Table 2 with its footnote a as corrected).</summary>
     /// <param name="c">The byte value, or -1.</param>
-    /// <returns>True for ( ) &lt; &gt; [ ] { } / %.</returns>
-    public static bool IsDelimiter(int c) => c is '(' or ')' or '<' or '>' or '[' or ']' or '{' or '}' or '/' or '%';
+    /// <returns>True for ( ) &lt; &gt; [ ] / %.</returns>
+    /// <remarks>
+    /// The curly braces are not among them: they are delimiters only inside a Type 4 (PostScript calculator) function, which has a
+    /// reader of its own, and regular characters everywhere else — a name „F{1}“ is one name. Read as delimiters, such a name ended at
+    /// the brace and its entry was lost on saving (docs/FEHLERGEDAECHTNIS.md, No. 1347). This is the one place the rule stands: the
+    /// reader of content streams and the checks of the file syntax ask here.
+    /// </remarks>
+    public static bool IsDelimiter(int c) => c is '(' or ')' or '<' or '>' or '[' or ']' or '/' or '%';
 
     /// <summary>Checks for a regular character (neither white space nor delimiter).</summary>
     /// <param name="c">The byte value, or -1.</param>
@@ -142,10 +147,6 @@ public sealed class PdfLexer
             case ']':
                 Position++;
                 return new PdfToken(PdfTokenKind.ArrayEnd, start);
-            case '{' or '}':
-                // Only in PostScript functions; passed on as a keyword
-                Position++;
-                return new PdfToken(PdfTokenKind.Keyword, start, Bytes: [(byte)c]);
             case '/':
                 Position++;
                 return new PdfToken(PdfTokenKind.Name, start, Name: ReadName());
@@ -238,12 +239,17 @@ public sealed class PdfLexer
         c = _source.At(Position);
         double fraction = 0, scale = 1;
         var fractionDigits = 0;
+        // Digits that count towards the precision of a double: the zeros before the first other digit only move the point, so
+        // a small number written out in full keeps its value instead of reading as 0 (ISO 32000-1, Annex C.2, Table C.1 names
+        // 1.175 x 10^-38 as the real closest to 0 a reader takes; docs/FEHLERGEDAECHTNIS.md, No. 1367)
+        var significant = 0;
         while (c is >= '0' and <= '9')
         {
-            if (fractionDigits < 17)
+            if (significant < 17)
             {
                 fraction = fraction * 10 + (c - '0');
                 scale *= 10;
+                if (fraction != 0) significant++;
             }
             fractionDigits++;
             Position++;
@@ -320,6 +326,8 @@ public sealed class PdfLexer
             }
             else
             {
+                // also a "#" that no two hexadecimal digits follow: it stands for itself, as common readers take it, and is
+                // written as "#23" (S-A A295)
                 Add(c);
             }
         }

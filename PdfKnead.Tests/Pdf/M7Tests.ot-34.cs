@@ -125,7 +125,6 @@ public sealed partial class M7NormTests
     // ------------------------------------------------------------ OT 36 (vhea)
 
     /// <summary>
-    /// <summary>
     /// The limits vhea should give for <paramref name="font"/> (OT 36.2): the largest advance of vmtx; over the glyphs with contours the
     /// smallest top side bearing, the smallest advance − (bearing + height) and the largest bearing + height, the height from the outline.
     /// </summary>

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
+using PdfKnead.Core.Pdf;
 using PdfKnead.Core.Pdf.Document;
 using PdfKnead.Core.Pdf.Editing;
 using PdfKnead.Core.Pdf.Filters;
@@ -239,10 +240,11 @@ public static class SheetPdf
             WriteObject(1, catalog, layers);
             Drain();
 
-            var xref = _position;
+            var xref = PdfLimits.TableOffset(_position);
             var sb = new StringBuilder();
             sb.Append("xref\n0 ").Append(_offsets.Count + 1).Append("\n0000000000 65535 f \n");
-            foreach (var offset in _offsets) sb.Append(offset.ToString("D10", CultureInfo.InvariantCulture)).Append(" 00000 n \n");
+            // ten digits per entry: an offset beyond them is refused, never shortened (docs/FEHLERGEDAECHTNIS.md, No. 1356, No. 1363)
+            foreach (var offset in _offsets) sb.Append(PdfLimits.TableOffset(offset).ToString("D10", CultureInfo.InvariantCulture)).Append(" 00000 n \n");
             sb.Append("trailer\n<</Size ").Append(_offsets.Count + 1).Append("/Root 1 0 R>>\nstartxref\n").Append(xref).Append("\n%%EOF\n");
             Write(sb.ToString());
             output.Flush();
@@ -271,6 +273,11 @@ public static class SheetPdf
                         {
                             // WinAnsi: Latin-1 apart from a few characters; "·" and umlauts work as is, "–" and "×" are mapped, everything else becomes "?"
                             var b = c switch { '–' => (char)0x96, '×' => (char)0xD7, _ when c <= 0xFF => c, _ => '?' };
+                            // as the serializer writes a literal string (ISO 32000-2, 7.3.4.2): a bare end of line inside the
+                            // parentheses is read as one line feed, so a carriage return goes in as its escape sequence
+                            // (docs/FEHLERGEDAECHTNIS.md, No. 1349)
+                            if (b == '\r') { content.Append("\\r"); continue; }
+                            if (b == '\n') { content.Append("\\n"); continue; }
                             if (b is '(' or ')' or '\\') content.Append('\\');
                             content.Append(b);
                         }

@@ -255,21 +255,21 @@ public sealed record AppSettings(
 /// <param name="Height">Height in user interface units.</param>
 public sealed record WindowSize(double Width, double Height);
 
-/// <summary>Generated JSON code instead of reflection (fast start-up, Native AOT).</summary>
 /// <summary>
-/// Which certificate signs: the own one, a PKCS #12 file (its path; the password is asked when signing and never stored) or a
-/// certificate of the Windows store (its SHA-256 fingerprint).
+/// A certificate for digital signatures, the one that signs: its source (the own one, a PKCS #12 file, a certificate of the Windows
+/// store or a card), for a file its path (the password is asked when signing and never stored), for the store and cards its SHA-256
+/// fingerprint.
 /// </summary>
 /// <param name="Source">Where it comes from.</param>
 /// <param name="Path">Path of the file for <see cref="SigningCertificateSource.File"/>.</param>
 /// <param name="Fingerprint">Fingerprint for <see cref="SigningCertificateSource.Store"/>.</param>
-/// <summary>A certificate for digital signatures: its source, for a file its path, for the store and cards its fingerprint.</summary>
 /// <param name="Name">The holder, as shown in the list (a file is opened only with its password, when signing).</param>
 /// <param name="ValidUntil">The end of validity, as shown in the list.</param>
 /// <param name="Level">The level its signature can reach, as shown in the list.</param>
 public sealed record SigningCertificateChoice(SigningCertificateSource Source, string? Path = null, string? Fingerprint = null, string? Name = null,
     DateTimeOffset? ValidUntil = null, Pdf.Signatures.SignatureLevel? Level = null);
 
+/// <summary>Generated JSON code instead of reflection (fast start-up, Native AOT).</summary>
 [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(AppSettings))]
 internal sealed partial class AppSettingsJson : JsonSerializerContext;

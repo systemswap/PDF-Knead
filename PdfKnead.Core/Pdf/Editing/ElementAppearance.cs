@@ -1582,10 +1582,13 @@ public sealed partial class ElementAppearance
         {
             pending.Add(line.Glyphs[i]);
             var adjust = face.Width1000(line.Glyphs[i]) - line.Advances[i] / size * 1000;
-            if (Math.Abs(adjust) <= 0.05 || i + 1 == line.Glyphs.Count) continue;
+            var adjusted = Math.Abs(adjust) > 0.05 && i + 1 != line.Glyphs.Count;
+            // two bytes a glyph: a string stays within the length a reader has to take in a content stream, a longer run goes on in
+            // the next string of the same array (docs/FEHLERGEDAECHTNIS.md, No. 1365)
+            if (!adjusted && (pending.Count + 1) * 2 <= PdfLimits.MaxOwnContentString) continue;
             ElementFace.AppendHex(sb, pending);
             pending.Clear();
-            sb.Append(ElementFace.Number(adjust));
+            if (adjusted) sb.Append(ElementFace.Number(adjust));
         }
         if (pending.Count > 0) ElementFace.AppendHex(sb, pending);
         sb.Append("] TJ\n");

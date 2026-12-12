@@ -55,7 +55,7 @@ internal sealed class StructurePlan
         // a new root is written like a new element (Finish)
         if (host.RootReference is OutputReference newRoot) _newElements[newRoot.Number] = host.SourceRoot;
         _view = new StructureView(host.SourceRoot, Resolve);
-        _pdf20Namespace = host.Pdf20 ? Pdf20Namespace() : null;
+        _pdf20Namespace = host.Namespaces ? Pdf20Namespace() : null;
     }
 
     /// <summary>

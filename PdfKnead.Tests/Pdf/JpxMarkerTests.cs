@@ -235,10 +235,6 @@ public sealed partial class JpxMarkerTests
     }
 
     /// <summary>
-    /// A.6.6, B.12.1: a progression order change whose last entry reaches beyond the layers, levels and components there are (here all of them
-    /// in the order of COD) is read without error; the packets come in the same order, the image stays the same (Zeile 557).
-    /// </summary>
-    /// <summary>
     /// B.12 (probe of 23.11.2026, B7): a progression order change of 1 024 entries, the 1 023 after the first in RPCL over the area the first
     /// one finished — the precincts already read are left out and every one looked at counts as a step; the image stays the same.
     /// </summary>
@@ -255,6 +251,10 @@ public sealed partial class JpxMarkerTests
         Assert.Equal(Plain(cs), Plain(Insert(cs, FirstSot(cs), poc)));
     }
 
+    /// <summary>
+    /// A.6.6, B.12.1: a progression order change whose last entry reaches beyond the layers, levels and components there are (here all of them
+    /// in the order of COD) is read without error; the packets come in the same order, the image stays the same (Zeile 557).
+    /// </summary>
     [TestPdfsFact]
     public void ProgressionOrderChange_BeyondWhatThereIs_SameImage()
     {

@@ -32,7 +32,7 @@ internal static class PadesExtension
     /// <returns>True if the catalog changed.</returns>
     public static bool Declare(PdfDictionary catalog, PdfDocument doc, int level)
     {
-        if (doc.Version >= PdfVersion.V20) return false;
+        if (PdfFeatures.Has(PdfFeature.PadesInStandard, doc.Version)) return false;
         var extensions = ExtensionDeclarations.Resolved(catalog.Get(Extensions)) ?? new PdfDictionary();
         if (ExtensionDeclarations.EntriesOf(extensions, "ESIC").Any(e => ExtensionDeclarations.LevelOf(e) >= level)) return false;
         if (!ExtensionDeclarations.Raise(extensions, "ESIC", "1.7", level, doc.Version)) return false;
@@ -51,7 +51,7 @@ internal static class PadesExtension
     /// <returns>True if the catalog changed.</returns>
     public static bool DeclareIso32002(PdfDictionary catalog, PdfDocument doc)
     {
-        if (doc.Version < PdfVersion.V20) return false;
+        if (!PdfFeatures.Has(PdfFeature.IsoExtensionPrefix, doc.Version)) return false;
         var extensions = ExtensionDeclarations.Resolved(catalog.Get(Extensions)) ?? new PdfDictionary();
         if (!ExtensionDeclarations.Raise(extensions, "ISO_", "2.0", Iso32002, doc.Version, Iso32002Url, ":2022")) return false;
         catalog.Set(Extensions, extensions);

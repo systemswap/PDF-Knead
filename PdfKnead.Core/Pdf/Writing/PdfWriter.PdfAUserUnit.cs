@@ -24,12 +24,13 @@ public static partial class PdfWriter
         /// Pages larger than PDF/A allows (more than 14 400 units, 200 inches at the default unit): from PDF 1.6 on, the unit of user space can
         /// grow instead (/UserUnit, ISO 32000-1, 14.11.2) — the page keeps its size on paper and on screen, its boxes and everything placed in
         /// default user space shrink by the same factor (a whole number, so that nothing is rounded beyond the last digit). PDF/A-1 sets no
-        /// such limit (and PDF 1.4 has no /UserUnit): its pages stay as they are. Noted here before anything is written, as destinations and
-        /// annotations refer to the pages.
+        /// such limit (and PDF 1.4 has no /UserUnit): its pages stay as they are (S-B B61: against the limit ISO 32000-1, C.2 recommends —
+        /// scaling content, annotations and destinations instead would risk more than the limit is worth). Noted here before anything is
+        /// written, as destinations and annotations refer to the pages.
         /// </summary>
         private void NoteLargePages()
         {
-            if (_pdfA!.Part.Part() == 1) return;
+            if (!PdfFeatures.Has(PdfFeature.UserUnit, _pdfA!.Part.BaseVersion())) return;
             foreach (var item in _pages)
             {
                 var page = item.Page;

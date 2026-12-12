@@ -103,13 +103,13 @@ public sealed class SharedRuleTests
     /// of the encryption no source asks a value for a single permission bit, and none compares the revision of the encryption with 2 or
     /// 3 — the rule that bits 9 to 12 count from revision 3. Before, the interface asked the bits at five places, signing read them a
     /// second way and the notes on merging a third, without the rule of the revisions (docs/FEHLERGEDAECHTNIS.md, No. 1332). Named apart
-    /// are the two places that deal with the value of /P itself, bit by bit: the window that edits it, and the list that shows it.
+    /// is the one place that deals with the value of /P itself, bit by bit: the window that edits it. The list „Berechtigungen“ was the
+    /// second until it showed what the bits bring about (docs/FEHLERGEDAECHTNIS.md, No. 1342).
     /// </summary>
     [Fact]
     public void Rights_AreAskedOnlyOfDocumentRights()
     {
         var faults = new List<string>();
-        var shown = 0;
         foreach (var (relative, lines) in Sources())
         {
             if (relative.StartsWith("PdfKnead.Core/Pdf/Security/", StringComparison.Ordinal)) continue;
@@ -119,18 +119,40 @@ public sealed class SharedRuleTests
             {
                 var code = Code(lines[i]);
                 if (RevisionAsked.IsMatch(code)) faults.Add($"{relative}:{i + 1}: {lines[i].Trim()}");
-                if (!BitAsked.IsMatch(code)) continue;
-                // the list „Berechtigungen“: the bits of /P by their names, allowed or locked
-                if (relative == "PdfKnead.Ui/ViewModels/DocumentViewModel.Security.cs" && code.TrimStart().StartsWith("new(Tr.T(", StringComparison.Ordinal))
-                {
-                    shown++;
-                    continue;
-                }
-                faults.Add($"{relative}:{i + 1}: {lines[i].Trim()}");
+                if (BitAsked.IsMatch(code)) faults.Add($"{relative}:{i + 1}: {lines[i].Trim()}");
             }
         }
         Assert.True(faults.Count == 0, "Recht außerhalb von DocumentRights abgefragt:\n" + string.Join("\n", faults));
-        Assert.Equal(7, shown);
+    }
+
+    /// <summary>
+    /// The gate of the writers (docs/normabgleich/AUFBAU.md, U9): what is written is one value — the writer of whole files keeps no version
+    /// of its own beside its target —, the rule of the keys per version is reached only through the gate, and the incremental update
+    /// passes every object it writes through it, at the one place it writes from.
+    /// </summary>
+    [Fact]
+    public void WhatIsWritten_IsOneValue_AndItsRulesRunThroughTheGate()
+    {
+        var faults = new List<string>();
+        var (passes, contexts) = (0, 0);
+        foreach (var (relative, lines) in Sources())
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var code = Code(lines[i]);
+                if (code.Contains("VersionKeys.Filter(", StringComparison.Ordinal) && relative != "PdfKnead.Core/Pdf/Writing/WriteGate.cs")
+                    faults.Add($"{relative}:{i + 1}: die Schlüssel je Fassung am Tor vorbei: {lines[i].Trim()}");
+                if (relative.StartsWith("PdfKnead.Core/Pdf/Writing/PdfWriter", StringComparison.Ordinal) && Regex.IsMatch(code, @"\bPdfVersion\??\s+_\w*[vV]ersion\b")
+                    && !code.Contains("_contentVersion", StringComparison.Ordinal))
+                    faults.Add($"{relative}:{i + 1}: eine Fassung neben dem Schreibziel: {lines[i].Trim()}");
+                if (relative == "PdfKnead.Core/Pdf/Writing/IncrementalUpdate.cs")
+                {
+                    if (code.Contains("WriteGate.Pass(", StringComparison.Ordinal)) passes++;
+                    if (code.Contains("PassTheGate();", StringComparison.Ordinal)) contexts++;
+                }
+            }
+        Assert.True(faults.Count == 0, string.Join("\n", faults));
+        Assert.Equal(1, passes);     // the chain over the new objects …
+        Assert.Equal(1, contexts);   // … called where the update is written
     }
 
     // a file header written out: a string that begins a file, with its line end

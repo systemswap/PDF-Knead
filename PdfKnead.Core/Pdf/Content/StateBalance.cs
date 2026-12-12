@@ -48,12 +48,19 @@ internal static class StateBalance
         return result;
     }
 
-    /// <summary>Counts q and Q over the content streams in order.</summary>
+    /// <summary>
+    /// Counts q and Q over the content streams in order. Content that leaves the graphics state as it found it needs neither: every q has
+    /// its Q, no Q closes more than was opened, and outside every q … Q there is nothing but marked-content operators, which do not touch
+    /// the state. Wrapping such content all the same would nest it one level deeper with every save that adds to the page — without a
+    /// bound, past the nesting ISO 32000-1, Annex C.2, names and past what a reader keeps (docs/FEHLERGEDAECHTNIS.md, No. 1358).
+    /// </summary>
     /// <param name="streams">The decoded content streams.</param>
-    /// <returns>q to put before (at least 1) and Q to put after.</returns>
+    /// <returns>q to put before and Q to put after: at least one of each, or none of either where the content leaves the state as it
+    /// found it.</returns>
     public static (int Open, int Close) Of(IEnumerable<byte[]> streams)
     {
         int depth = 0, lowest = 0;
+        var asFound = true;
         foreach (var data in streams)
         {
             var parser = new ContentParser(data);
@@ -61,8 +68,10 @@ internal static class StateBalance
             {
                 if (op == "q") depth++;
                 else if (op == "Q") lowest = Math.Min(lowest, --depth);
+                else if (depth == 0 && op is not ("BMC" or "BDC" or "EMC" or "MP" or "DP")) asFound = false;
             }
         }
+        if (asFound && depth == 0 && lowest == 0) return (0, 0);
         var open = Math.Clamp(1 - lowest, 1, 4096);
         return (open, Math.Clamp(open + depth, 1, 8192));
     }

@@ -62,7 +62,7 @@ internal static class PrivateUseText
         public bool Stream(byte[] data, PdfDictionary? resources, PdfDictionary? font, int depth)
         {
             var parser = new ContentParser(data);
-            var fonts = new Stack<PdfDictionary?>();
+            var fonts = new SavedStates<PdfDictionary?>();
             // marked content does not reach beyond its stream: what this one leaves open is closed at its end
             var marks = new Stack<(bool Text, bool Artifact)>();
             try
@@ -74,10 +74,10 @@ internal static class PrivateUseText
                     switch (op)
                     {
                         case "q":
-                            fonts.Push(font);
+                            fonts.Save(font);
                             break;
                         case "Q":
-                            if (fonts.TryPop(out var saved)) font = saved;
+                            if (fonts.TryRestore(out var saved)) font = saved;
                             break;
                         case "Tf" when operands.Count >= 1 && operands[0].Name is { } name:
                             font = Resource(resources, "Font", name) as PdfDictionary;

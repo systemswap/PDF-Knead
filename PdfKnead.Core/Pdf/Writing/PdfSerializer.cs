@@ -110,9 +110,11 @@ public static class PdfSerializer
                 b.Add((byte)'>');
                 b.Add((byte)'>');
                 break;
-            case PdfStream stream:
-                Write(b, stream.Dictionary, map, encrypt, depth);
-                break;
+            case PdfStream:
+                // A stream is an indirect object (ISO 32000-2, 7.3.8.1): whoever writes one gives it a number of its own and writes its
+                // dictionary and its data there. Here only its dictionary could be written, and the data would be gone without a word —
+                // so a stream that reaches this place is refused (docs/FEHLERGEDAECHTNIS.md, No. 1344).
+                throw new InvalidOperationException("A stream cannot be written as a direct object; it needs an object number of its own (ISO 32000-2, 7.3.8.1).");
         }
     }
 
@@ -126,8 +128,7 @@ public static class PdfSerializer
         || dict.GetRaw(PdfName.Get("ByteRange")) is PdfArray && dict.GetRaw(PdfName.Filter) is PdfName && dict.GetRaw(PdfName.Contents) is PdfString;
 
     /// <summary>True for regular characters, false for characters that end a token (white space and delimiters, ISO 32000-2, 7.2.3).</summary>
-    private static bool IsRegular(int c) =>
-        c >= 0 && c is not (' ' or '\n' or '\r' or '\t' or '\f' or 0 or '(' or ')' or '<' or '>' or '[' or ']' or '{' or '}' or '/' or '%');
+    private static bool IsRegular(int c) => Parsing.PdfLexer.IsRegular(c);
 
     /// <summary>
     /// Before a token (number, true, null …): a space if the previous character would merge with the next one, including
@@ -169,6 +170,8 @@ public static class PdfSerializer
                     b.Add(Hex(utf8[i] & 0xF));
                 }
             }
+            // the curly braces are regular characters of a name (ISO 32000-2, 7.2.3), yet readers in use end a name at them: written
+            // as #7B and #7D, every reader reads the same name
             else if (c is < '!' or > '~' or '#' or '/' or '(' or ')' or '<' or '>' or '[' or ']' or '{' or '}' or '%')
             {
                 b.Add((byte)'#');
@@ -227,13 +230,36 @@ public static class PdfSerializer
     /// saving (rounded matrices shift fine graphics by pixels). See docs/FEHLERGEDAECHTNIS.md, No. 19.
     /// </summary>
     /// <param name="value">The value.</param>
-    /// <returns>The text, culture-invariant and without an exponent, which PDF does not know; values that would need an
-    /// exponent are written with at most 17 decimal places. Non-finite values and -0 give "0".</returns>
+    /// <returns>
+    /// The text, culture-invariant and without an exponent, which PDF does not know: a value whose shortest form carries one is
+    /// written out in full, however small or large. A whole value beyond the range of a 32-bit integer ends in „.0“ — without
+    /// the point it would be an integer no reader has to take (ISO 32000-1, Annex C.2, Table C.1; docs/FEHLERGEDAECHTNIS.md,
+    /// No. 1367). Non-finite values and -0 give "0".
+    /// </returns>
     public static string FormatReal(double value)
     {
         if (!double.IsFinite(value)) return "0";
         var text = value.ToString("R", CultureInfo.InvariantCulture);
-        if (text.Contains('E')) text = value.ToString("0.#################", CultureInfo.InvariantCulture);
+        if (text.Contains('E')) text = WithoutExponent(text);
+        else if (!text.Contains('.') && value is > int.MaxValue or < int.MinValue) text += ".0";
         return text is "-0" ? "0" : text;
+    }
+
+    /// <summary>The shortest text of a double that carries an exponent („1.175E-38“), written out without one.</summary>
+    private static string WithoutExponent(string text)
+    {
+        var e = text.IndexOf('E');
+        var exponent = int.Parse(text.AsSpan(e + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        var first = text[0] == '-' ? 1 : 0;
+        var mantissa = text.AsSpan(first, e - first);
+        var point = mantissa.IndexOf('.');
+        var digits = point < 0 ? mantissa.ToString() : string.Concat(mantissa[..point], mantissa[(point + 1)..]);
+        var whole = (point < 0 ? mantissa.Length : point) + exponent;   // how many of the digits stand before the point
+        var result = new StringBuilder(digits.Length + Math.Abs(exponent) + 4);
+        if (first == 1) result.Append('-');
+        if (whole <= 0) result.Append("0.").Append('0', -whole).Append(digits);
+        else if (whole >= digits.Length) result.Append(digits).Append('0', whole - digits.Length).Append(".0");
+        else result.Append(digits, 0, whole).Append('.').Append(digits, whole, digits.Length - whole);
+        return result.ToString();
     }
 }

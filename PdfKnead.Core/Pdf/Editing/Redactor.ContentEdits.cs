@@ -134,13 +134,23 @@ public static partial class Redactor
     {
         var parser = new ContentParser(content);
         var levels = new List<Level> { new() };
+        var unsaved = 0;   // q operators kept as operators of the deepest level and not closed yet
         var end = 0;
         while (parser.Next() is { } op)
         {
             var begin = end;
             end = parser.Position;
             var level = levels[^1];
-            if (op == "q" && levels.Count < 4096)
+            // a q beyond the limit of levels stays an operator of its level and takes its own Q with it: letting that Q close the
+            // level instead left the outermost Q without its q, and the content came out unpaired (docs/FEHLERGEDAECHTNIS.md, No. 1359)
+            if (op == "q" && levels.Count > PdfLimits.MaxGraphicsStateDepth) unsaved++;
+            else if (op == "Q" && unsaved > 0)
+            {
+                unsaved--;
+                level.Ranges.Add((begin, end));
+                continue;
+            }
+            else if (op == "q")
             {
                 var inner = new Level();
                 inner.Ranges.Add((begin, end));

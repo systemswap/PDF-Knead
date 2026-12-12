@@ -82,8 +82,8 @@ internal static class ContentConformance
     /// <param name="before">Where the reading of the operator began (after the previous one).</param>
     /// <param name="after">Where it ended (<see cref="ContentParser.Position"/>).</param>
     /// <param name="inline">For "BI": the inline image.</param>
-    /// <param name="realLimit">The largest real the part allows (<see cref="PdfALimits.Real"/>).</param>
-    /// <param name="stringLimit">The longest string the part allows, in bytes (<see cref="PdfALimits.String"/>).</param>
+    /// <param name="realLimit">The largest real the part allows (<see cref="PdfVersionLimits.Real"/>).</param>
+    /// <param name="stringLimit">The longest string the part allows, in bytes (<see cref="PdfVersionLimits.String"/>).</param>
     /// <param name="arrayLimit">The longest array the part allows (PDF/A-1: 8 191 entries).</param>
     /// <returns>The faults.</returns>
     public static ContentFaults Faults(string op, IReadOnlyList<Operand> operands, byte[] data, int before, int after, InlineImage? inline = null,
@@ -231,16 +231,16 @@ internal static class ContentConformance
     /// stay byte for byte (docs/FEHLERGEDAECHTNIS.md, No. 1131). All else stays byte for byte; inline image data is not looked into.
     /// </summary>
     /// <param name="data">The decoded content.</param>
-    /// <param name="pdf20">Written as PDF 2.0: inline images state their length.</param>
+    /// <param name="inlineLength">Inline images state their length (/L, from PDF 2.0 on).</param>
     /// <returns>The new content; null where there is nothing to repair.</returns>
-    public static byte[]? CanonicalSyntax(byte[] data, bool pdf20 = false) => CanonicalSyntax(data, data.Length, pdf20);
+    public static byte[]? CanonicalSyntax(byte[] data, bool inlineLength = false) => CanonicalSyntax(data, data.Length, inlineLength);
 
     /// <summary>As <see cref="CanonicalSyntax(byte[], bool)"/>, over the first <paramref name="length"/> bytes of a rented buffer.</summary>
     /// <param name="data">The buffer holding the decoded content.</param>
     /// <param name="length">Number of valid bytes.</param>
-    /// <param name="pdf20">Written as PDF 2.0: inline images state their length.</param>
+    /// <param name="inlineLength">Inline images state their length (/L, from PDF 2.0 on).</param>
     /// <returns>The new content; null where there is nothing to repair.</returns>
-    public static byte[]? CanonicalSyntax(byte[] data, int length, bool pdf20 = false)
+    public static byte[]? CanonicalSyntax(byte[] data, int length, bool inlineLength = false)
     {
         length = Math.Clamp(length, 0, data.Length);
         if (!Suspect(data, length)) return null;
@@ -252,7 +252,7 @@ internal static class ContentConformance
         {
             // an inline image without its length (or with one its data do not have) as PDF 2.0: with /L, the data as they are (not one the
             // content ends in before its data: nothing to state the length of)
-            if (pdf20 && op == "BI" && parser.InlineImage is { Data.Length: > 0 } inline && parser.Discarded is null &&
+            if (inlineLength && op == "BI" && parser.InlineImage is { Data.Length: > 0 } inline && parser.Discarded is null &&
                 inline.Dictionary.GetInteger(PdfName.Get("Length")) != inline.Data.Length && InlineStart(data, before, parser.Position) is { } begin)
             {
                 found.Add((begin, parser.Position, WithLength(inline)));
@@ -474,7 +474,6 @@ internal static class ContentConformance
         Encoding.Latin1.GetByteCount(name.Value) <= 127 ? name
         : PdfName.Get("R" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.Latin1.GetBytes(name.Value)))[..32]);
 
-    /// <summary>The resource category an operator names, and the name; null if it names none.</summary>
     /// <summary>
     /// „ID“ or „EI“ on their own: they belong to an inline image (BI … ID … EI), which the parser reads as a whole — standing alone they are no
     /// operator ISO 32000 defines, and the display does nothing with them (docs/FEHLERGEDAECHTNIS.md, No. 340).
@@ -490,6 +489,7 @@ internal static class ContentConformance
         _ => false,
     };
 
+    /// <summary>The resource category an operator names, and the name; null if it names none.</summary>
     internal static (string Category, PdfName Name)? Named(string op, IReadOnlyList<Operand> operands) => op switch
     {
         "Do" when operands.Count > 0 && operands[^1].Name is { } n => ("XObject", n),
@@ -525,7 +525,7 @@ internal static class ContentConformance
         // the font chosen and the colour spaces whose values change (part of the graphics state, restored by Q)
         PdfName? font = null;
         ColourChange? fill = null, stroke = null;
-        var saved = new Stack<(PdfName?, ColourChange?, ColourChange?)>();
+        var saved = new SavedStates<(PdfName?, ColourChange?, ColourChange?)>();
         var marks = options.Marks;
         var index = -1;
         var inlineOrdinal = 0;
@@ -563,8 +563,8 @@ internal static class ContentConformance
             // a text operator without its text: the display does nothing with it (no line moved either) — strict readers count its font as used
             // for rendering all the same, which then must be embedded (docs/FEHLERGEDAECHTNIS.md, No. 340)
             if (WithoutText(op, parser.Operands)) continue;
-            if (op == "q") saved.Push((font, fill, stroke));
-            else if (op == "Q" && saved.TryPop(out var restored)) (font, fill, stroke) = restored;
+            if (op == "q") saved.Save((font, fill, stroke));
+            else if (op == "Q" && saved.TryRestore(out var restored)) (font, fill, stroke) = restored;
             else if (op == "Tf") font = parser.Operands[0].Name;
             else if (op is "g" or "rg" or "k") fill = null;
             else if (op is "G" or "RG" or "K") stroke = null;
@@ -1067,11 +1067,11 @@ internal sealed class ContentRewrite
     /// private use areas, as in property lists that are objects.</summary>
     public bool NoPrivateUse { get; init; }
 
-    /// <summary>The largest real the part allows (<see cref="PdfALimits.Real"/>): a real beyond it is written as the nearest integer (PDF/A-1:
+    /// <summary>The largest real the part allows (<see cref="PdfVersionLimits.Real"/>): a real beyond it is written as the nearest integer (PDF/A-1:
     /// ±32 767, a coordinate of more than eleven metres — half a unit there is nothing a page shows).</summary>
     public double RealLimit { get; init; } = 3.403e38;
 
-    /// <summary>The longest string the part allows, in bytes (<see cref="PdfALimits.String"/>).</summary>
+    /// <summary>The longest string the part allows, in bytes (<see cref="PdfVersionLimits.String"/>).</summary>
     public int StringLimit { get; init; } = int.MaxValue;
 
     /// <summary>PDF/A-4 (6.1.9): every inline image states the length of its data as written (/L; docs/FEHLERGEDAECHTNIS.md, No. 495).</summary>

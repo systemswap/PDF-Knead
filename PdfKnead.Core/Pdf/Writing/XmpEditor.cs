@@ -312,7 +312,7 @@ internal static class XmpEditor
     {
         var settings = new XmlWriterSettings { Encoding = new UTF8Encoding(false), OmitXmlDeclaration = true, Indent = false };
         using var output = new MemoryStream();
-        using (var writer = XmlWriter.Create(output, settings)) xml.Save(writer);
+        using (var writer = new StreamEndGuard(XmlWriter.Create(output, settings))) xml.Save(writer);
         var result = output.ToArray();
         var padding = Padding(original);
         var end = result.AsSpan().LastIndexOf("<?xpacket end"u8);
@@ -320,6 +320,62 @@ internal static class XmpEditor
         var filler = new byte[padding];
         for (var i = 0; i < padding; i++) filler[i] = (byte)(i % 100 == 99 || i == padding - 1 ? '\n' : ' ');
         return [.. result.AsSpan(0, end), .. filler, .. result.AsSpan(end)];
+    }
+
+    /// <summary>
+    /// Writes a packet through another writer and keeps one thing out of it: a line of text that begins with the keyword ending a
+    /// stream. A metadata stream is stored unpacked, and such a line in its data is what a writer should avoid (ISO 32000-1,
+    /// Annex C.2; docs/FEHLERGEDAECHTNIS.md, No. 1364) — the end of line before the word is written as a character reference, the
+    /// value stays the same. Everything else of the packet is written as the inner writer writes it.
+    /// </summary>
+    private sealed class StreamEndGuard(XmlWriter inner) : XmlWriter
+    {
+        private const string Keyword = "endstream";
+
+        public override WriteState WriteState => inner.WriteState;
+
+        public override void WriteString(string? text)
+        {
+            if (text is null) return;
+            var from = 0;
+            for (var at = text.IndexOf(Keyword, StringComparison.Ordinal); at >= 0; at = text.IndexOf(Keyword, at + 1, StringComparison.Ordinal))
+            {
+                if (at == 0 || text[at - 1] is not ('\n' or '\r')) continue;
+                if (at - 1 > from) inner.WriteString(text[from..(at - 1)]);
+                inner.WriteCharEntity(text[at - 1]);
+                from = at;
+            }
+            if (from < text.Length) inner.WriteString(from == 0 ? text : text[from..]);
+        }
+
+        public override void Flush() => inner.Flush();
+        public override string? LookupPrefix(string ns) => inner.LookupPrefix(ns);
+        public override void WriteBase64(byte[] buffer, int index, int count) => inner.WriteBase64(buffer, index, count);
+        public override void WriteCData(string? text) => inner.WriteCData(text);
+        public override void WriteCharEntity(char ch) => inner.WriteCharEntity(ch);
+        public override void WriteChars(char[] buffer, int index, int count) => inner.WriteChars(buffer, index, count);
+        public override void WriteComment(string? text) => inner.WriteComment(text);
+        public override void WriteDocType(string name, string? pubid, string? sysid, string? subset) => inner.WriteDocType(name, pubid, sysid, subset);
+        public override void WriteEndAttribute() => inner.WriteEndAttribute();
+        public override void WriteEndDocument() => inner.WriteEndDocument();
+        public override void WriteEndElement() => inner.WriteEndElement();
+        public override void WriteEntityRef(string name) => inner.WriteEntityRef(name);
+        public override void WriteFullEndElement() => inner.WriteFullEndElement();
+        public override void WriteProcessingInstruction(string name, string? text) => inner.WriteProcessingInstruction(name, text);
+        public override void WriteRaw(char[] buffer, int index, int count) => inner.WriteRaw(buffer, index, count);
+        public override void WriteRaw(string data) => inner.WriteRaw(data);
+        public override void WriteStartAttribute(string? prefix, string localName, string? ns) => inner.WriteStartAttribute(prefix, localName, ns);
+        public override void WriteStartDocument() => inner.WriteStartDocument();
+        public override void WriteStartDocument(bool standalone) => inner.WriteStartDocument(standalone);
+        public override void WriteStartElement(string? prefix, string localName, string? ns) => inner.WriteStartElement(prefix, localName, ns);
+        public override void WriteSurrogateCharEntity(char lowChar, char highChar) => inner.WriteSurrogateCharEntity(lowChar, highChar);
+        public override void WriteWhitespace(string? ws) => inner.WriteWhitespace(ws);
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) inner.Dispose();
+            base.Dispose(disposing);
+        }
     }
 
     /// <summary>The changed document written back like the other changes (<see cref="Serialized"/>), for other writers of the packet.</summary>
@@ -373,5 +429,5 @@ internal static class XmpEditor
         return Encoding.UTF8.GetBytes(sb.ToString());
     }
 
-    private static string Xml(string text) => SecurityElement.Escape(PdfAMetadata.Clean(text)).Replace("\r", "&#xD;", StringComparison.Ordinal);
+    private static string Xml(string text) => PdfAMetadata.Xml(PdfAMetadata.Clean(text));
 }

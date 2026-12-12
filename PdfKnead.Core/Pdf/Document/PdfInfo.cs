@@ -44,14 +44,14 @@ public static class PdfDate
     /// ISO 32000-1), from PDF 2.0 without (readers take both). The one place dates are formatted (docs/FEHLERGEDAECHTNIS.md, No. 487).
     /// </summary>
     /// <param name="time">The date.</param>
-    /// <param name="pdf20">The file is PDF 2.0 or later.</param>
+    /// <param name="withoutFinalApostrophe">The version written ends the time zone without the apostrophe (PDF 2.0 and later).</param>
     /// <returns>The date string.</returns>
-    public static string Format(DateTimeOffset time, bool pdf20 = false)
+    public static string Format(DateTimeOffset time, bool withoutFinalApostrophe = false)
     {
         var offset = time.Offset;
         var sign = offset < TimeSpan.Zero ? '-' : '+';
         offset = offset.Duration();
-        return string.Create(CultureInfo.InvariantCulture, $"D:{time:yyyyMMddHHmmss}{sign}{offset.Hours:00}'{offset.Minutes:00}{(pdf20 ? "" : "'")}");
+        return string.Create(CultureInfo.InvariantCulture, $"D:{time:yyyyMMddHHmmss}{sign}{offset.Hours:00}'{offset.Minutes:00}{(withoutFinalApostrophe ? "" : "'")}");
     }
 
     /// <summary>Parses a PDF date string leniently.</summary>

@@ -228,7 +228,7 @@ internal sealed class FontUsage(PdfDocument doc, IReadOnlyDictionary<int, PdfObj
         // The font belongs to the graphics state: q saves it, Q restores it. Every operator below is read exactly as the display reads it
         // (PageInterpreter): a font this counted differently from the display lost the widths of characters still shown, and the rest of
         // their line slid under a bar (docs/FEHLERGEDAECHTNIS.md, No. 379) — a Tf with one operand left the display's font as it was
-        var saved = new Stack<(PdfFont Font, int File, PdfDictionary Dict)?>();
+        var saved = new SavedStates<(PdfFont Font, int File, PdfDictionary Dict)?>();
         // Tiling patterns and soft masks run with the font of the state they paint in, as forms do: text in them without a Tf of their own
         // is counted with it (docs/FEHLERGEDAECHTNIS.md, No. 427)
         var paint = new Editing.ResourceUsage.PatternState();
@@ -244,11 +244,11 @@ internal sealed class FontUsage(PdfDocument doc, IReadOnlyDictionary<int, PdfObj
             switch (op)
             {
                 case "q":
-                    // as the display: states nested deeper than it saves are not saved
-                    if (saved.Count < SavedStates) saved.Push(current);
+                    // as the display: a state nested deeper than it saves is not saved, and its Q restores nothing
+                    saved.Save(current);
                     break;
-                case "Q" when saved.Count > 0:
-                    current = saved.Pop();
+                case "Q":
+                    if (saved.TryRestore(out var restored)) current = restored;
                     break;
                 case "Tf" when operands.Count >= 2:
                     current = operands[0].Name is { } name && resources?.GetDictionary(Font) is { } fonts && fonts.Get(name) is PdfDictionary font
@@ -285,9 +285,6 @@ internal sealed class FontUsage(PdfDocument doc, IReadOnlyDictionary<int, PdfObj
     {
         if (Deref(resources?.GetDictionary(PdfName.Get("Pattern"))?.GetRaw(name)) is PdfStream pattern) ScanForm(pattern, resources, depth + 1, font);
     }
-
-    /// <summary>Graphics states the display saves at most (PageInterpreter, q).</summary>
-    private const int SavedStates = 512;
 
     /// <summary>Codes already converted per font (code and length): each only once. Converting every character costs seconds
     /// and gigabytes for long texts (200 pages with 10 million characters: 12 s, 7 GB allocated).</summary>

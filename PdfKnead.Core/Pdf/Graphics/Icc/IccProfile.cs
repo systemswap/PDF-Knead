@@ -725,10 +725,10 @@ internal sealed class IccProfile
         }
     }
 
-    /// <summary>Grey: Y from the curve, chromaticity of the white point.</summary>
     /// <summary>
-    /// The grey of a monochrome profile into the PCS (ICC.1, F.2): with PCSXYZ the value is Y times the white, with PCSLAB it is L* / 100 — before,
-    /// it was taken as Y in both, a grey profile with PCS Lab drew far too light (0.5 gave L* 76, not 50; docs/FEHLERGEDAECHTNIS.md, No. 1124).
+    /// The grey of a monochrome profile into the PCS (ICC.1, F.2), from the value of the grey curve: with PCSXYZ the value is Y times the white
+    /// (the chromaticity of the white point), with PCSLAB it is L* / 100 — before, it was taken as Y in both, a grey profile with PCS Lab drew
+    /// far too light (0.5 gave L* 76, not 50; docs/FEHLERGEDAECHTNIS.md, No. 1124).
     /// </summary>
     private sealed class GrayStage(bool lab = false) : IStage
     {

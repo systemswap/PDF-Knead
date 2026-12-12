@@ -352,12 +352,6 @@ public static partial class PdfACheck
         }
 
         /// <summary>
-        /// Whether a font program is embedded in a form strict readers take (ISO 32000-1, 9.9, Table 126) — they choose how to read it by the
-        /// kind of font: TrueType and CIDFontType2 as an sfnt (also with CFF outlines, not as a collection), CIDFontType0 only as CFF of
-        /// FontFile3 /CIDFontType0C or as OpenType of FontFile3 /OpenType, Type 1 as text with both lengths (not as PFB), as CFF of FontFile3
-        /// /Type1C or as OpenType of FontFile3 /OpenType.
-        /// </summary>
-        /// <summary>
         /// A program not in the form its font kind prescribes: a /Subtype of FontFile3 that ISO 32000 does not know (ISO 19005-2, 6.2.11.2),
         /// otherwise a program strict readers cannot take as the font's (a Type 1 program as PFB, a CFF under FontFile2 …) — for them it is not
         /// embedded (6.2.11.4.1).
@@ -365,11 +359,17 @@ public static partial class PdfACheck
         private void ProgramFormFault(string key, PdfStream stream, string name)
         {
             if (key == "FontFile3" && stream.Dictionary.GetName(PdfName.Subtype)?.Value is not ("Type1C" or "CIDFontType0C" or "OpenType") ||
-                key == "FontFile3" && _part.Part() == 1 && stream.Dictionary.GetName(PdfName.Subtype)?.Value == "OpenType")
+                key == "FontFile3" && !PdfFeatures.Has(PdfFeature.OpenTypeFontFiles, _part.BaseVersion()) && stream.Dictionary.GetName(PdfName.Subtype)?.Value == "OpenType")
                 Add(PdfARules.FontFileSubtype, Tr.T("Das Schriftprogramm der Schrift „{0}“ hat eine unbekannte Art (/Subtype).", name));
             else Add(PdfARules.FontEmbedded, Tr.T("Die Schrift „{0}“ ist nicht in der vorgeschriebenen Form eingebettet.", name));
         }
 
+        /// <summary>
+        /// Whether a font program is embedded in a form strict readers take (ISO 32000-1, 9.9, Table 126) — they choose how to read it by the
+        /// kind of font: TrueType and CIDFontType2 as an sfnt (also with CFF outlines, not as a collection), CIDFontType0 only as CFF of
+        /// FontFile3 /CIDFontType0C or as OpenType of FontFile3 /OpenType, Type 1 as text with both lengths (not as PFB), as CFF of FontFile3
+        /// /Type1C or as OpenType of FontFile3 /OpenType.
+        /// </summary>
         private bool ProgramForm(string key, PdfStream stream, string? fontKind)
         {
             byte[] head;
@@ -387,7 +387,7 @@ public static partial class PdfACheck
             var cff = head[0] == 1 && head[1] == 0;
             var subtype = key == "FontFile3" ? stream.Dictionary.GetName(PdfName.Subtype)?.Value : null;
             // PDF 1.4 knows no OpenType programs (ISO 19005-1, 6.3.2)
-            if (subtype == "OpenType" && _part.Part() == 1) return false;
+            if (subtype == "OpenType" && !PdfFeatures.Has(PdfFeature.OpenTypeFontFiles, _part.BaseVersion())) return false;
             return fontKind switch
             {
                 "TrueType" or "CIDFontType2" => sfnt,

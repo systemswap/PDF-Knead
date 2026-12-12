@@ -341,9 +341,9 @@ public sealed partial class DocumentStructureNormTests
         Assert.Equal(new DateTimeOffset(2026, 11, 12, 9, 30, 5, TimeSpan.FromHours(1)), PdfDate.Parse("D:20261112093005+01"));
         Assert.Equal(new DateTimeOffset(2026, 11, 12, 9, 30, 5, TimeSpan.FromMinutes(-330)), PdfDate.Parse("D:20261112093005-05'30'"));
         var time = new DateTimeOffset(2026, 11, 12, 9, 30, 5, TimeSpan.FromHours(1));
-        Assert.Equal("D:20261112093005+01'00", PdfDate.Format(time, pdf20: true));
+        Assert.Equal("D:20261112093005+01'00", PdfDate.Format(time, withoutFinalApostrophe: true));
         Assert.Equal("D:20261112093005+01'00'", PdfDate.Format(time));
-        Assert.DoesNotContain(' ', PdfDate.Format(time, pdf20: true));
+        Assert.DoesNotContain(' ', PdfDate.Format(time, withoutFinalApostrophe: true));
     }
 
     /// <summary>

@@ -484,7 +484,6 @@ internal static class PdfARuleCases
     private static Func<byte[]> WithLayers(string properties) =>
         File(o => o.With(Obj(1, $"<</Type/Catalog/Pages 2 0 R/OCProperties{properties}>>")).With(Obj(10, "<</Type/OCG/Name(Ebene)>>")));
 
-    /// <summary>A /ToUnicode (object 9) that reads „A“ as U+FEFF U+0041 and „B“ as itself.</summary>
     /// <summary>
     /// A tagged page (level a): the rectangle as marked content 0 of one structure element of the given type; the catalogue marked, with a
     /// language and a role map as given (text to put in, empty for none).
@@ -503,6 +502,7 @@ internal static class PdfARuleCases
         Stream(9, "", "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /T def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n" +
                       "2 beginbfchar\n<41> <E000>\n<42> <0042>\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
 
+    /// <summary>A /ToUnicode (object 9) that reads „A“ as U+FEFF U+0041 and „B“ as itself.</summary>
     internal static RawObject ByteOrderMarkText() =>
         Stream(9, "", "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CMapName /T def\n/CMapType 2 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n" +
                       "2 beginbfchar\n<41> <FEFF0041>\n<42> <0042>\nendbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
@@ -1021,13 +1021,13 @@ internal static class PdfARuleCases
         return file;
     }
 
+    /// <summary>Why a flattened copy of PDF/A-1 looks a little different: the translucent area is an image (<see cref="PdfAFlattening"/>).</summary>
+    private const string Flattened = "das Durchscheinende als Bild mit 300 dpi über dem Inhalt (PDF/A-1 erlaubt keine Transparenz)";
+
     /// <summary>
     /// The cases of PDF/A-1 (ISO 19005-1): its own rules, and the rules of the other parts where PDF/A-1 asks something else (limits of PDF 1.4,
     /// no transparency, no layers and attachments, the character and CID sets, metadata the information dictionary repeats).
     /// </summary>
-    /// <summary>Why a flattened copy of PDF/A-1 looks a little different: the translucent area is an image (<see cref="PdfAFlattening"/>).</summary>
-    private const string Flattened = "das Durchscheinende als Bild mit 300 dpi über dem Inhalt (PDF/A-1 erlaubt keine Transparenz)";
-
     private static Dictionary<string, RuleCase[]> PartOne()
     {
         const PdfAConformance One = PdfAConformance.A1b;

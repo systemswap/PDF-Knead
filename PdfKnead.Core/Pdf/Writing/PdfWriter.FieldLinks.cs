@@ -112,14 +112,28 @@ public static partial class PdfWriter
             {
                 var owns = own.GetValueOrDefault(name) ?? [];
                 var widgets = foreign.GetValueOrDefault(name) ?? [];
+                if (FieldLinks.ShareOneValue([.. owns, .. widgets.Select(w => (PageElement)w.Element)])) Plan(name, owns, widgets);
+                else
+                {
+                    // fields of one name that carry different values stay apart — one field has one value, and all but the first would
+                    // lose theirs (docs/FEHLERGEDAECHTNIS.md, No. 1341): each new field on its own, each field of the document with its
+                    // widgets of this name
+                    foreach (var field in owns) Plan(name, [field], []);
+                    foreach (var field in widgets.GroupBy(w => w.Field.Field, ReferenceEqualityComparer.Instance)) Plan(name, [], [.. field]);
+                }
+            }
+            if (_movedWidgets.Count > 0 || _ownLinks.Count > 0) _specChanged = true;
+
+            void Plan(string name, List<FieldElement> owns, List<(ForeignAnnotation Element, FormField Field)> widgets)
+            {
                 var terminals = widgets.GroupBy(w => w.Field.Field, ReferenceEqualityComparer.Instance).Select(g => g.First().Field).ToList();
                 // a field of the document is whole in the group when none of its widgets on the pages belongs to another name
                 var whole = terminals.Where(f => f.Widgets().Where(present.Contains).All(w => groupOf[w] == name)).Select(f => f.Field).ToList();
-                if (owns.Count == 0 && terminals.Count == 1 && whole.Count == 1) continue;   // an ordinary field (perhaps renamed)
-                if (owns.Count <= 1 && widgets.Count == 0) continue;                       // one new field on its own
-                if (name.Contains('.') && !(owns.Count == 0 && widgets.Count == 1)) continue;   // within another field: not linked
+                if (owns.Count == 0 && terminals.Count == 1 && whole.Count == 1) return;   // an ordinary field (perhaps renamed)
+                if (owns.Count <= 1 && widgets.Count == 0) return;                       // one new field on its own
+                if (name.Contains('.') && !(owns.Count == 0 && widgets.Count == 1)) return;   // within another field: not linked
                 var kinds = owns.Select(o => o.Spec.Kind).Concat(widgets.Select(w => w.Element.Spec?.Kind ?? w.Field.Kind)).Distinct().ToList();
-                if (kinds.Count > 1) continue;   // different kinds are not linked (the window does not let it happen)
+                if (kinds.Count > 1) return;   // different kinds are not linked (the window does not let it happen)
                 var group = new LinkGroup { Name = name };
                 // else a field with kids keeps the widgets that keep its name (the others leave it)
                 var owner = whole.FirstOrDefault(f => !IsWidget(f)) ?? whole.FirstOrDefault() ??
@@ -158,7 +172,6 @@ public static partial class PdfWriter
                     if (group.Alone && NumberOf(main, element.Original) is { } aloneNumber) _newFields.Add(Map(main, aloneNumber));
                 }
             }
-            if (_movedWidgets.Count > 0 || _ownLinks.Count > 0) _specChanged = true;
 
             (int Number, HashSet<PdfDictionary> Lost) Losing(PdfDictionary field, int number)
             {

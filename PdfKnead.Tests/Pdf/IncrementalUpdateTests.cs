@@ -113,10 +113,6 @@ public sealed class IncrementalUpdateTests
         Assert.True(signature.ByteRange[2] + signature.ByteRange[3] < updated.Length);   // signed part ends before the update
     }
 
-    /// <summary>
-    /// A trailer whose /Size is below the file's own object numbers (occurs in practice): new objects must come after the highest
-    /// number, otherwise one of them would hide an existing object (a signature's placeholder went missing that way).
-    /// </summary>
     /// <summary>The part after the original bytes, as text.</summary>
     private static string Added(byte[] original, byte[] updated) =>
         System.Text.Encoding.Latin1.GetString(updated, original.Length, updated.Length - original.Length);
@@ -187,6 +183,10 @@ public sealed class IncrementalUpdateTests
         Assert.IsType<PdfDictionary>(reopened.NewestTrailer!.GetRaw(PdfName.Info));
     }
 
+    /// <summary>
+    /// A trailer whose /Size is below the file's own object numbers (occurs in practice): new objects must come after the highest
+    /// number, otherwise one of them would hide an existing object (a signature's placeholder went missing that way).
+    /// </summary>
     [Fact]
     public void SizeTooSmall_NewObjectsAfterTheHighestNumber()
     {

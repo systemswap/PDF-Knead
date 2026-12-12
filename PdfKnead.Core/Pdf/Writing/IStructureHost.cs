@@ -17,8 +17,8 @@ internal interface IStructureHost
     /// <summary>The structure tree root as read (it resolves its references itself: role map, namespaces).</summary>
     PdfDictionary SourceRoot { get; }
 
-    /// <summary>Whether the copy is written as PDF 2.0.</summary>
-    bool Pdf20 { get; }
+    /// <summary>Whether the version the copy is written as has namespaces of the logical structure (PDF 2.0).</summary>
+    bool Namespaces { get; }
 
     /// <summary>The number of pages of the copy.</summary>
     int PageCount { get; }

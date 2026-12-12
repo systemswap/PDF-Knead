@@ -31,11 +31,18 @@ internal abstract class MarkedContentObserver : IContentObserver
     /// <summary>Whether the content lies inside /Artifact marked content, also that of a form.</summary>
     protected bool InArtifact => _marks.Any(m => m.Artifact);
 
-    public void MarkedContent(int op, PdfName tag, PdfDictionary? properties) =>
+    /// <summary>How many marked-content operators were seen so far: it changes wherever a marked content begins or ends.</summary>
+    protected int Marks { get; private set; }
+
+    public void MarkedContent(int op, PdfName tag, PdfDictionary? properties)
+    {
+        Marks++;
         _marks.Add((properties?.Get(Mcid) is PdfInteger { Value: >= 0 and <= int.MaxValue } id ? (int)id.Value : null, _formDepth, tag == Artifact));
+    }
 
     public void EndMarkedContent(int op)
     {
+        Marks++;
         // an EMC closes only what its own stream opened
         if (_marks.Count > (_formStarts.Count > 0 ? _formStarts.Peek() : 0)) _marks.RemoveAt(_marks.Count - 1);
     }

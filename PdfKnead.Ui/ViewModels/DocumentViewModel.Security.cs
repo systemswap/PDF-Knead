@@ -99,31 +99,37 @@ public sealed partial class DocumentViewModel
         : Document.Security?.Permissions ?? PdfPermissions.All;
 
     /// <summary>What the file locks, in readable form („Drucken, Kopieren …“), for the „Einschränkungen entfernen“ window.</summary>
-    public string LockedRightsText => string.Join(", ", RightsOf(FilePermissions).Where(r => !r.Allowed).Select(r => r.Label));
+    public string LockedRightsText => string.Join(", ", RightsOf(DocumentRights.OfFile(Document)).Where(r => !r.Allowed).Select(r => r.Label));
 
-    /// <summary>The permissions a file can grant, each allowed or locked by <paramref name="p"/>, in readable form.</summary>
-    private static List<RightRow> RightsOf(PdfPermissions p) =>
+    /// <summary>
+    /// What a file lets be done, each allowed or locked, in readable form: the effect of its permissions, asked of
+    /// <see cref="DocumentRights"/> like every command — not the bits of /P. Before, the list named the bits: a file that allows
+    /// annotating and clears bit 9 stood there with „Formulare ausfüllen“ locked although its forms can be filled in, likewise „Seiten
+    /// zusammenstellen“ where changing is allowed, and a file of revision 2 with the bits it sets although they do not count
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1342).
+    /// </summary>
+    private static List<RightRow> RightsOf(DocumentRights rights) =>
     [
-        new(Tr.T("Drucken"), p.HasFlag(PdfPermissions.Print)),
-        new(Tr.T("Drucken in hoher Auflösung"), p.HasFlag(PdfPermissions.Print) && p.HasFlag(PdfPermissions.PrintHighQuality)),
-        new(Tr.T("Kopieren"), p.HasFlag(PdfPermissions.Copy)),
-        new(Tr.T("Ändern"), p.HasFlag(PdfPermissions.Modify)),
-        new(Tr.T("Kommentieren"), p.HasFlag(PdfPermissions.Annotate)),
-        new(Tr.T("Formulare ausfüllen"), p.HasFlag(PdfPermissions.FillForms)),
-        new(Tr.T("Seiten zusammenstellen"), p.HasFlag(PdfPermissions.Assemble)),
+        new(Tr.T("Drucken"), rights.Print),
+        new(Tr.T("Drucken in hoher Auflösung"), rights.Print && !rights.PrintLowResolutionOnly),
+        new(Tr.T("Kopieren"), rights.Copy),
+        new(Tr.T("Ändern"), rights.ModifyContent),
+        new(Tr.T("Kommentieren"), rights.Annotate),
+        new(Tr.T("Formulare ausfüllen"), rights.FillForms),
+        new(Tr.T("Seiten zusammenstellen"), rights.EditPages),
     ];
 
     /// <summary>
     /// The permissions of the file, each allowed or locked („Berechtigungen“ in the „Sicher“ tab and „Eigenschaften“, wish of 4.11.2026):
-    /// what the file itself grants (/P) — also when it is opened with the owner password, where everything is allowed in the program.
+    /// what the file itself lets be done — also when it is opened with the owner password, where everything is allowed in the program.
     /// </summary>
-    public IReadOnlyList<RightRow> Rights => RightsOf(Document.Security is null || RestrictionsLifted ? PdfPermissions.All : FilePermissions);
+    public IReadOnlyList<RightRow> Rights => RightsOf(RestrictionsLifted ? DocumentRights.Everything : DocumentRights.OfFile(Document));
 
     /// <summary>A line under the permissions: no protection, restrictions lifted, or opened with the owner password.</summary>
     public string RightsNote =>
         Document.Security is null ? Tr.T("Die Datei hat keine Einschränkungen.")
         : RestrictionsLifted ? Tr.T("Einschränkungen entfernt — in der Datei ab dem nächsten Speichern.")
-        : FilePermissions == PdfPermissions.All ? Tr.T("Die Datei erlaubt alles.")
+        : Rights.All(r => r.Allowed) ? Tr.T("Die Datei erlaubt alles.")
         : RecipientRestricted ? Tr.T("Diese Rechte gelten für Ihr Zertifikat. Ändern kann sie nur, wer die Datei mit allen Rechten öffnen kann.")
         : Document.Security.IsOwner ? Tr.T("Mit dem Rechte-Passwort geöffnet: hier ist trotzdem alles erlaubt.")
         : Tr.T("Gesperrtes lässt sich mit „Einschränkungen entfernen“ wieder erlauben.");

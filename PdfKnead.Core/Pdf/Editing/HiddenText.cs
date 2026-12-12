@@ -296,13 +296,13 @@ public static class HiddenText
         public List<HiddenTextSpot> Finish(RectD visible) => [.. _spots.Select(s => s.Build(visible))];
     }
 
-    /// <summary>A spot being collected: its lines (page space, y upwards as <see cref="RectD"/> stores it here: Top = lower y) and its text.</summary>
     /// <summary>The characters of text still allowed on the page (<see cref="MaxPageText"/>).</summary>
     private sealed class TextBudget
     {
         public int Left;
     }
 
+    /// <summary>A spot being collected: its lines (page space, y upwards as <see cref="RectD"/> stores it here: Top = lower y) and its text.</summary>
     private sealed class Builder(HiddenTextKind kind, TextBudget budget)
     {
         private readonly List<RectD> _lines = [];

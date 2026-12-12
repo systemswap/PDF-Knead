@@ -52,7 +52,7 @@ public sealed class StructurePlanTests
         private PdfReference Reference => (PdfReference)doc.Catalog!.GetRaw(PdfName.Get("StructTreeRoot"))!;
         public PdfObject RootReference => Reference;
         public PdfDictionary SourceRoot => (PdfDictionary)doc.Resolve(Reference.Id);
-        public bool Pdf20 => pdf20;
+        public bool Namespaces => pdf20;
         public int PageCount => doc.Pages.Count;
 
         public PdfObject? Resolve(PdfObject? value) => value switch

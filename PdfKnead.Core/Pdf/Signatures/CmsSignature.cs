@@ -647,7 +647,6 @@ public static class CmsSignature
         return DigestCheck.Unsupported;
     }
 
-    /// <summary>Digest algorithms streamed over the signed bytes; null for others (they are checked with the content).</summary>
     /// <summary>What a detached CMS block must not have (RFC 5652, 5.2 and 5.3; ETSI EN 319 142-1, 6.3).</summary>
     internal enum Flaw
     {
@@ -907,6 +906,7 @@ public static class CmsSignature
         oid.StartsWith("1.2.840.113549.1.1.", StringComparison.Ordinal) || oid.StartsWith("1.2.840.10045.4.", StringComparison.Ordinal) ||
         oid.StartsWith("1.2.840.10040.4.", StringComparison.Ordinal) || oid.StartsWith("2.16.840.1.101.3.4.3.", StringComparison.Ordinal);
 
+    /// <summary>Digest algorithms streamed over the signed bytes; null for others (they are checked with the content).</summary>
     private static HashAlgorithmName? HashOf(string oid) => oid switch
     {
         "1.3.14.3.2.26" => HashAlgorithmName.SHA1,

@@ -13,6 +13,8 @@ public partial class MainViewModel
     {
         if (!EnsureAllowed("start.compress")) return;
         if (SelectedDocument is not { } doc || ShowCompress is null) return;
+        // Compressing rewrites images, fonts and content of the document: bit 4 (ISO 32000-2, 7.6.4.2, Table 22; No. 1350)
+        if (!CheckRight(doc.CanModifyContent)) return;
         CommitInputs(doc);
         if (!await RedactFirstAsync(doc, Tr.T("Komprimieren"))) return;
         BackstageOpen = false;

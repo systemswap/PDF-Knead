@@ -59,7 +59,6 @@ public sealed class CompactRasterTests
         Assert.True(Difference(original, compact) < 6, $"gesamt {Difference(original, compact):0.0}");
     }
 
-    /// <summary>Covered text (a white rectangle over it, like a cover-up) stays covered: it then belongs to the background.</summary>
     /// <summary>
     /// 30,000 entries lying over each other (a damaged file: 70,000 took 19 s): keeping the order of the layers would check every pair;
     /// beyond the budget the page is written as a single image, quickly and looking the same (docs/FEHLERGEDAECHTNIS.md, No. 278).
@@ -81,6 +80,7 @@ public sealed class CompactRasterTests
         Assert.True(Difference(original, compact) < 6, $"{Difference(original, compact):0.0}");
     }
 
+    /// <summary>Covered text (a white rectangle over it, like a cover-up) stays covered: it then belongs to the background.</summary>
     [Fact]
     public void CoveredText_StaysCovered()
     {

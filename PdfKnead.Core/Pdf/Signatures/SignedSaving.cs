@@ -155,6 +155,7 @@ public static class SignedSaving
         }
         if (archive && timestamps is not null && made.Count > 0)
             result = result with { LongTermMissing = [.. result.LongTermMissing, .. AppendArchive(file, timestamps, revocation, when, security, cancel)] };
+        if (appendOnly || made.Count > 0) result = result with { Version = VersionOf(file, security) };
         return PdfFileSaver.Save(path, output =>
         {
             output.Write(file.GetBuffer(), 0, (int)file.Length);
@@ -244,11 +245,21 @@ public static class SignedSaving
             missing.AddRange(found.Missing);
         }
         missing.AddRange(AppendArchive(file, timestamps, revocation, when, main.Security, cancel));
-        var result = new PdfSaveResult(main.Version, file.Length, 0, false) { LongTermMissing = missing };
+        var result = new PdfSaveResult(VersionOf(file, main.Security), file.Length, 0, false) { LongTermMissing = missing };
         return PdfFileSaver.Save(path, output =>
         {
             output.Write(file.GetBuffer(), 0, (int)file.Length);
             return result;
         });
+    }
+
+    /// <summary>
+    /// The version of the file as the appended updates left it: an update that needs a later version than the file had says so in its
+    /// catalogue (<see cref="IncrementalUpdate"/>; a PAdES signature in a file below PDF 1.7).
+    /// </summary>
+    private static PdfVersion VersionOf(MemoryStream file, Security.StandardSecurityHandler? security)
+    {
+        using var doc = PdfDocument.OpenWritten(SaveBuffer.Source(file), security);
+        return doc.Version;
     }
 }

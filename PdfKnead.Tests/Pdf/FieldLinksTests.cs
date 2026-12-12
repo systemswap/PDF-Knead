@@ -212,6 +212,80 @@ public sealed class FieldLinksTests
         });
     }
 
+    /// <summary>A file as another program writes it: two text fields of one name on one page, each its own widget, the upper one first.</summary>
+    internal static byte[] TwoFieldsOfOneName(string upper, string lower)
+    {
+        var pdf = Simple(1, title: null);
+        int Field(double bottom, string value)
+        {
+            var field = Dict(("Type", N("Annot")), ("Subtype", N("Widget")), ("Rect", Box(72, bottom, 272, bottom + 20)), ("F", PdfInteger.Of(4)),
+                ("FT", N("Tx")), ("T", new PdfString("Ort"u8.ToArray())), ("DA", new PdfString("/Helv 12 Tf 0 g"u8.ToArray())), ("P", Ref(5)));
+            if (value.Length > 0) field.Set(PdfName.Get("V"), new PdfString(PdfTextEncoding.Encode(value)));
+            return pdf.Add(field);
+        }
+        var (first, second) = (Field(700, upper), Field(600, lower));
+        ((PdfDictionary)pdf.Get(5)).Set(PdfName.Get("Annots"), new PdfArray([Ref(first), Ref(second)]));
+        ((PdfDictionary)pdf.Get(pdf.RootNumber)).Set(PdfName.Get("AcroForm"), Dict(("Fields", new PdfArray([Ref(first), Ref(second)]))));
+        return pdf.Build();
+    }
+
+    /// <summary>
+    /// Fields of one name that carry different values are not linked (docs/FEHLERGEDAECHTNIS.md, No. 1341): one field has one value. A
+    /// file of another program with two fields named alike keeps both with their values — before, they became one field with the value of
+    /// the first, and the other value was lost on saving, without a word. With one value they are linked as before.
+    /// </summary>
+    [Theory]
+    [InlineData("Köln", "Bonn", false)]
+    [InlineData("Köln", "", false)]
+    [InlineData("", "Bonn", false)]
+    [InlineData("Köln", "Köln", true)]
+    [InlineData("", "", true)]
+    public void FieldsOfOneNameInAFile_AreLinkedOnlyWhenTheyCarryOneValue(string upper, string lower, bool linked)
+    {
+        using var doc = PdfDocument.Open(TwoFieldsOfOneName(upper, lower));
+        using var saved = Save(doc, [PageItem.From(doc)[0]]);
+        var fields = Fields(saved).OrderByDescending(f => f.Widget.GetArray(PdfName.Get("Rect"))!.GetNumber(1)).ToList();
+        Assert.Equal(2, fields.Count);
+        Assert.All(fields, f => Assert.Equal("Ort", f.Name));
+        Assert.Equal(upper, fields[0].StoredValue);
+        Assert.Equal(lower, fields[1].StoredValue);
+        Assert.Equal(linked, ReferenceEquals(fields[0].Field, fields[1].Field));
+    }
+
+    /// <summary>New fields of one name with different values stay two fields, each with its value (No. 1341).</summary>
+    [Fact]
+    public void TwoNewFieldsOfOneName_WithDifferentValues_StayTwoFields()
+    {
+        using var doc = PdfDocument.Open(TestPdf.Simple(1).Build());
+        var spec = new FieldSpec { Name = "Ort" };
+        using var saved = Save(doc, [PageItem.From(doc)[0].WithElements(
+            [new FieldElement { Rect = R(72, 700, 150, 20), Value = "Köln", Spec = spec }, new FieldElement { Rect = R(72, 600, 150, 20), Value = "Bonn", Spec = spec }])]);
+        var fields = Fields(saved).OrderByDescending(f => f.Widget.GetArray(PdfName.Get("Rect"))!.GetNumber(1)).ToList();
+        Assert.Equal(["Köln", "Bonn"], fields.Select(f => f.StoredValue));
+        Assert.NotSame(fields[0].Field, fields[1].Field);
+    }
+
+    /// <summary>
+    /// What „one value“ means (FieldLinks.ShareOneValue): the same text; of check boxes at most one on state chosen and no box with that
+    /// on state off — boxes with different export values are one field in which at most one is on.
+    /// </summary>
+    [Fact]
+    public void ShareOneValue_TextByItsValue_CheckBoxesAsOneFieldWould()
+    {
+        static FieldElement Text(string value) => new() { Rect = R(0, 0, 10, 10), Value = value, Spec = new FieldSpec { Name = "a" } };
+        static FieldElement Box(string export, bool on) =>
+            new() { Rect = R(0, 0, 10, 10), Value = on ? export : "Off", Spec = new FieldSpec { Kind = FormFieldKind.CheckBox, Name = "a", ExportValue = export } };
+        Assert.True(FieldLinks.ShareOneValue([Text("x")]));
+        Assert.True(FieldLinks.ShareOneValue([Text("x"), Text("x"), Text("x")]));
+        Assert.False(FieldLinks.ShareOneValue([Text("x"), Text("x"), Text("y")]));
+        Assert.False(FieldLinks.ShareOneValue([Text("x"), Text("")]));
+        Assert.True(FieldLinks.ShareOneValue([Box("Ja", true), Box("Ja", true)]));
+        Assert.True(FieldLinks.ShareOneValue([Box("Ja", false), Box("Ja", false)]));
+        Assert.False(FieldLinks.ShareOneValue([Box("Ja", true), Box("Ja", false)]));
+        Assert.True(FieldLinks.ShareOneValue([Box("A", true), Box("B", false)]));
+        Assert.False(FieldLinks.ShareOneValue([Box("A", true), Box("B", true)]));
+    }
+
     /// <summary>
     /// A text field needs its text style (/DA) as the field, inherited or from the form (ISO 32000-2, 12.7.4.3): the new field of a linked
     /// group takes it from its first widget — before, only the widgets had it (docs/FEHLERGEDAECHTNIS.md, No. 365).

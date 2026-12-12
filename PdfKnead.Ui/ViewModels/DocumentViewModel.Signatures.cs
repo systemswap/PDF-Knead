@@ -14,7 +14,16 @@ public partial class DocumentViewModel
 {
     private CancellationTokenSource? _signatureCheck;
     private int _signatureGeneration;
-    private int? _intactSignatures;
+    private int? _fileSignatures;
+
+    /// <summary>
+    /// The intact digital signatures of the file the document was opened from or last saved to — not of the document as it stands.
+    /// Redacting, cleaning and text recognition replace the document by a version written anew in memory, whose signatures no longer
+    /// cover its bytes, while the file on disk carries them until it is overwritten: asked of the document as it stands, saving over
+    /// the signed file would go unquestioned after such a step (docs/FEHLERGEDAECHTNIS.md, No. 1338).
+    /// </summary>
+    /// <returns>The number of intact signatures of the file; 0 for a document that has no file yet.</returns>
+    public int IntactSignaturesOfFile() => IsUntitled ? 0 : _fileSignatures ??= DigitalSignatures.CountIntact(_fileDocument ?? Document);
 
     /// <summary>The results of the last check; empty if the file has no digital signatures (or the check is still running).</summary>
     [ObservableProperty]
@@ -85,7 +94,6 @@ public partial class DocumentViewModel
     public Task CheckSignaturesAsync()
     {
         _signatureCheck?.Cancel();
-        _intactSignatures = null;
         var generation = ++_signatureGeneration;
         // also fields that only look signed: the check lists them as broken (the red mark warns of a forged look)
         if (IsUntitled || DigitalSignatures.Find(Document).Count == 0 && DigitalSignatures.Unusable(Document).Count == 0)
@@ -131,8 +139,7 @@ public partial class DocumentViewModel
     private void NoteSignedChange()
     {
         if (_signedEditHintShown || !History.IsModified || IsUntitled) return;
-        _intactSignatures ??= DigitalSignatures.CountIntact(Document);
-        if (_intactSignatures == 0 || AppendsToSigned(null, out var reason)) return;
+        if (IntactSignaturesOfFile() == 0 || AppendsToSigned(null, out var reason)) return;
         _signedEditHintShown = true;
         var hint = Tr.T("Das Dokument ist digital unterschrieben: Speichern macht die Unterschrift ungültig. Mit „Speichern unter“ bleibt das unterschriebene Original erhalten.");
         Notify(reason is null ? hint : reason + " " + hint);

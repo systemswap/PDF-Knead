@@ -211,8 +211,8 @@ public sealed class ContentParser
     }
 
     /// <summary>
-    /// The operands of the operator last returned by <see cref="Next"/>. Valid only until the next call; at most the last 64 operands
-    /// are kept, so garbage without an operator does not accumulate.
+    /// The operands of the operator last returned by <see cref="Next"/>. Valid only until the next call; at most the last
+    /// <see cref="PdfLimits.MaxPendingOperands"/> operands are kept, so garbage without an operator does not accumulate.
     /// </summary>
     public IReadOnlyList<Operand> Operands => _operands;
 
@@ -290,7 +290,7 @@ public sealed class ContentParser
             if (first is (>= (byte)'0' and <= (byte)'9') or (byte)'-' or (byte)'+' or (byte)'.' && TryNumber(data, length, ref pos, out var number))
             {
                 _operands.Add(new Operand(number));
-                if (_operands.Count > 64) _operands.RemoveAt(0);
+                if (_operands.Count > PdfLimits.MaxPendingOperands) _operands.RemoveAt(0);
                 continue;
             }
 
@@ -337,7 +337,7 @@ public sealed class ContentParser
                     break;
             }
             pos = (int)_lexer.Position;
-            if (_operands.Count > 64) _operands.RemoveAt(0);   // do not collect garbage without an operator indefinitely
+            if (_operands.Count > PdfLimits.MaxPendingOperands) _operands.RemoveAt(0);   // do not collect garbage without an operator indefinitely
         }
     }
 
@@ -470,8 +470,11 @@ public sealed class ContentParser
                         var value = _lexer.Next();
                         if (value.Kind is PdfTokenKind.DictionaryEnd or PdfTokenKind.EndOfFile) return ParseScratch.ToDictionary(entries);
                         if (EndsOperand(value)) return Unfinished(value);
-                        entries.Add((key, ParseObject(value, depth + 1)));
+                        var entry = ParseObject(value, depth + 1);
                         if (_unfinished) return PdfNull.Instance;
+                        // an entry whose value is null is no entry, as in the dictionaries of the file (ISO 32000-2, 7.3.7;
+                        // docs/FEHLERGEDAECHTNIS.md, No. 1360)
+                        if (entry is not PdfNull) entries.Add((key, entry));
                     }
                 }
                 finally
@@ -511,7 +514,9 @@ public sealed class ContentParser
             if (token.IsKeyword("ID")) break;
             if (token.Kind != PdfTokenKind.Name) continue;
             var key = token.Name!;
-            dict.Set(key, ParseObject(_lexer.Next(), 1));
+            // an entry whose value is null is no entry (ISO 32000-2, 7.3.7): kept, "/F null" counted as a filter, and the end of
+            // unfiltered data was searched for instead of taken from the size of the image (docs/FEHLERGEDAECHTNIS.md, No. 1360)
+            if (ParseObject(_lexer.Next(), 1) is { } value and not PdfNull) dict.Set(key, value);
             // an array of the image dictionary not closed before "ID": it goes, "ID" is read next (No. 931)
             _unfinished = false;
         }

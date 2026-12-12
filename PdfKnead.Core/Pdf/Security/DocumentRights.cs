@@ -50,9 +50,24 @@ public readonly struct DocumentRights
             : new DocumentRights(false, security.Permissions & PdfPermissions.All, security.Revision);
 
     /// <summary>
+    /// What the file grants one who opens it without the owner password — asked also of a file that is open with the owner password or
+    /// whose restrictions have been lifted here, where <see cref="Of(PdfDocument, bool)"/> allows everything. For showing what a file
+    /// allows: the effect of its bits by the one rule, not the bits themselves — a file that allows annotating lets its forms be filled
+    /// in also where it clears bit 9, and revision 2 does not know bits 9 to 12, whatever the file sets (before, the list of the
+    /// permissions showed each bit as allowed or locked; docs/FEHLERGEDAECHTNIS.md, No. 1342).
+    /// </summary>
+    /// <param name="document">The document.</param>
+    /// <returns>The rights; every right for a file without encryption.</returns>
+    public static DocumentRights OfFile(PdfDocument document) =>
+        document.Security is not { } security ? Everything
+        : FileBits(document) is var bits && bits == PdfPermissions.All ? Everything
+        : new DocumentRights(false, bits, security.Revision);
+
+    /// <summary>
     /// The permission bits the file itself sets (/P) — also when it is opened with the owner password, where everything is allowed.
     /// Encrypted for recipients there is no /P: the permissions of the recipient list that opened it count (ISO 32000-2, 7.6.5.2;
-    /// docs/FEHLERGEDAECHTNIS.md, No. 1119). A value to show and to edit bit by bit; what may be done is asked of <see cref="Of(PdfDocument, bool)"/>.
+    /// docs/FEHLERGEDAECHTNIS.md, No. 1119). A value to edit bit by bit; what may be done is asked of <see cref="Of(PdfDocument, bool)"/>, what the
+    /// file allows of <see cref="OfFile"/>.
     /// </summary>
     /// <param name="document">The document.</param>
     /// <returns>The bits; all of them for a file without encryption or without /P.</returns>

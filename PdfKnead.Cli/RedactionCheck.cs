@@ -477,12 +477,6 @@ internal static class RedactionCheck
 
     private static bool Inside(PdfRectangle r, TextGlyph g) => Contains(r, Center(g));
 
-    /// <summary>
-    /// Middle of each character with text as the reader meets it: of the drawn shape for a visible character — a shape drawn mostly
-    /// beside its text box (a distorted font matrix) is seen there, and a bar over the box hides nothing of it —, of the text box for
-    /// an invisible one (text mode 3, a layer that is off), which can only be found by selecting it.
-    /// </summary>
-    /// <returns>Per character its text, the middle and the bounds of its drawn shape (of the text box without a shape).</returns>
     /// <summary>How often <paramref name="word"/> stands in <paramref name="text"/>, ignoring case.</summary>
     private static int Occurrences(string text, string word)
     {
@@ -570,6 +564,12 @@ internal static class RedactionCheck
         }
     }
 
+    /// <summary>
+    /// Middle of each character with text as the reader meets it: of the drawn shape for a visible character — a shape drawn mostly
+    /// beside its text box (a distorted font matrix) is seen there, and a bar over the box hides nothing of it —, of the text box for
+    /// an invisible one (text mode 3, a layer that is off), which can only be found by selecting it.
+    /// </summary>
+    /// <returns>Per character its text, the middle and the bounds of its drawn shape (of the text box without a shape).</returns>
     private static List<(string Text, double X, double Y, PdfRectangle Ink)> Shapes(PdfDocument doc, PdfPage page)
     {
         // what each character really draws, from the entries tagged with its number (the glyph of a Type 3 font may paint beyond its box)
@@ -1355,12 +1355,6 @@ internal static class RedactionCheck
     }
 
     /// <summary>
-    /// A case from a real file: on up to <paramref name="maxPages"/> pages, bars over a few words (as „Text schwärzen“ marks them) and,
-    /// sometimes, over an area, and all hidden text marked. Words that occur once in the document and nowhere outside the pages must go;
-    /// other unique words must stay. Null if the file has no text to redact.
-    /// </summary>
-    /// <summary>The case of an expectation file (see <see cref="Check"/>): "weg"/"bleibt" lines, "balken" lines, "verborgen".</summary>
-    /// <summary>
     /// Only the bars of the cases (--nur-balken): no marks over hidden content, and of the words that must go only those under a bar —
     /// to compare with other programs, which know no such marks (tools/vergleich, 29.10.2026).
     /// </summary>
@@ -1427,6 +1421,7 @@ internal static class RedactionCheck
         return layers;
     }
 
+    /// <summary>The case of an expectation file (see <see cref="Check"/>): "weg"/"bleibt" lines, "balken" lines, "verborgen".</summary>
     internal static RedactionCase FromSidecar(string name, byte[] data, string[] lines)
     {
         var bars = new Dictionary<int, List<PdfRectangle>>();
@@ -1474,6 +1469,11 @@ internal static class RedactionCheck
         })];
     }
 
+    /// <summary>
+    /// A case from a real file: on up to <paramref name="maxPages"/> pages, bars over a few words (as „Text schwärzen“ marks them) and,
+    /// sometimes, over an area, and all hidden text marked. Words that occur once in the document and nowhere outside the pages must go;
+    /// other unique words must stay. Null if the file has no text to redact.
+    /// </summary>
     private static RedactionCase? FromFile(string file, string? password, int maxPages)
     {
         var data = File.ReadAllBytes(file);

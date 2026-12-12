@@ -37,8 +37,15 @@ internal static class VersionKeys
         ColorSpaceKey = PdfName.Get("ColorSpace"), Opi = PdfName.Get("OPI"), XObjectType = PdfName.Get("XObject"),
         FunctionType = PdfName.Get("FunctionType");
 
-    /// <summary>Field flags (bits 23–27, 1-based) introduced with PDF 1.5 (ISO 32000-2, Tables 228, 230, 232).</summary>
-    private const long Flags15 = (1L << 22) | (1L << 23) | (1L << 24) | (1L << 25) | (1L << 26);
+    /// <summary>
+    /// Field flags introduced with PDF 1.5 (bits 25 to 27, 1-based): Comb and RichText of a text field (ISO 32000-2, Table 231), RadiosInUnison
+    /// of a button field (Table 229), CommitOnSelChange of a choice field (Table 233).
+    /// </summary>
+    /// <remarks>
+    /// Bits 23 and 24 (DoNotSpellCheck, DoNotScroll) are of PDF 1.4, the lowest version written, and stay out of this mask: with them in it,
+    /// a file saved as 1.4 was raised to 1.5 for nothing and a conversion to PDF/A-1 cleared the two flags (docs/FEHLERGEDAECHTNIS.md, No. 1339).
+    /// </remarks>
+    private const long Flags15 = (1L << 24) | (1L << 25) | (1L << 26);
 
     /// <summary>
     /// The object as the version has it; the object itself if nothing changes.
@@ -50,9 +57,10 @@ internal static class VersionKeys
     /// <param name="structureOrder">The copy is tagged: a page's /Tabs /S (tab order of the structure) stays below 1.5.</param>
     public static PdfObject Filter(PdfObject obj, PdfVersion version, bool pdfA, Action<PdfVersion, string> needs, bool structureOrder = false)
     {
-        var below15 = version < PdfVersion.V15;
-        var below16 = version < PdfVersion.V16;
-        var below20 = version < PdfVersion.V20;
+        // what the version written has, and what it has left behind (the table of the versions, PdfFeatures)
+        bool Has(PdfFeature feature) => PdfFeatures.Has(feature, version);
+        bool Outdated(PdfFeature feature) => PdfFeatures.Outdated(feature, version);
+        var calCmykGone = Outdated(PdfFeature.CalCmyk);
         return Walk(obj, 0);
 
         PdfObject Walk(PdfObject value, int depth)
@@ -65,9 +73,9 @@ internal static class VersionKeys
                 case PdfDictionary dict:
                     return Dict(dict, depth, false) ?? dict;
                 // CalCMYK, never more than DeviceCMYK, is not in 2.0 (ISO 32000-2, 8.6.5.1; No. 1127)
-                case PdfArray { Count: >= 1 } cal when !below20 && cal[0] is PdfName { Value: "CalCMYK" }:
+                case PdfArray { Count: >= 1 } cal when calCmykGone && cal[0] is PdfName { Value: "CalCMYK" }:
                     return DeviceCmyk;
-                case PdfName { Value: "CalCMYK" } when !below20 && depth > 0:
+                case PdfName { Value: "CalCMYK" } when calCmykGone && depth > 0:
                     return DeviceCmyk;
                 case PdfArray array:
                     List<PdfObject>? items = null;
@@ -103,69 +111,62 @@ internal static class VersionKeys
             }
             // visibility expressions are of PDF 1.6 (ISO 32000-2, 8.11.2.2): named, not dropped; locked layers in the catalogue
             // (docs/FEHLERGEDAECHTNIS.md, No. 1124)
-            if (below16 && !pdfA && type == "OCMD" && dict.GetRaw(PdfName.Get("VE")) is not null and not PdfNull)
-                needs("1.6", Localization.Tr.T("Ebenen (Sichtbarkeitsausdrücke, gesperrte Ebenen)"));
-            if (below15)
+            if (!Has(PdfFeature.VisibilityExpressions) && !pdfA && type == "OCMD" && dict.GetRaw(PdfName.Get("VE")) is not null and not PdfNull)
+                needs(PdfFeatures.Since(PdfFeature.VisibilityExpressions), Localization.Tr.T("Ebenen (Sichtbarkeitsausdrücke, gesperrte Ebenen)"));
+            if (!Has(PdfFeature.PageTabOrder) && type == "Page" && !(structureOrder && dict.GetRaw(Tabs) is PdfName { Value: "S" })) Drop(Tabs);
+            if (!Has(PdfFeature.Type3FontDescriptor) && subtype == "Type3") Drop(FontDescriptor);
+            if (!Has(PdfFeature.FieldFlagsOf15) && dict.GetRaw(Ff) is PdfInteger flags && (flags.Value & Flags15) != 0 &&
+                (dict.ContainsKey(FT) || dict.ContainsKey(PdfName.Get("T")) || dict.ContainsKey(PdfName.Kids)))
             {
-                if (type == "Page" && !(structureOrder && dict.GetRaw(Tabs) is PdfName { Value: "S" })) Drop(Tabs);
-                if (subtype == "Type3") Drop(FontDescriptor);
-                if (dict.GetRaw(Ff) is PdfInteger flags && (flags.Value & Flags15) != 0 && (dict.ContainsKey(FT) || dict.ContainsKey(PdfName.Get("T")) ||
-                                                                                          dict.ContainsKey(PdfName.Kids)))
-                {
-                    if (pdfA) (set ??= []).Add((Ff, PdfInteger.Of(flags.Value & ~Flags15)));
-                    else needs("1.5", Localization.Tr.T("Formularfeld-Eigenschaften"));
-                }
+                if (pdfA) (set ??= []).Add((Ff, PdfInteger.Of(flags.Value & ~Flags15)));
+                else needs(PdfFeatures.Since(PdfFeature.FieldFlagsOf15), Localization.Tr.T("Formularfeld-Eigenschaften"));
             }
-            if (below20)
+            // keys of a graphics state only
+            if (!Has(PdfFeature.BlackPointCompensationKey)) Drop(UseBlackPtComp);
+            if (!Has(PdfFeature.HalftoneOriginKey)) Drop(Hto);
+            if (Outdated(PdfFeature.ProcSet)) Drop(ProcSet);
+            // not that of a Type 3 font: ISO 32000-2 deprecates /Name in Table 109 (simple fonts) but not in Table 110, and the model asks
+            // its descriptor's /FontName to equal it — it is the font's only name (docs/FEHLERGEDAECHTNIS.md, No. 812)
+            if (type == "Font" && subtype != "Type3" && Outdated(PdfFeature.FontName)) Drop(Name);
+            if ((type == "XObject" || subtype is "Image" or "Form" or "PS") && Outdated(PdfFeature.XObjectName)) Drop(Name);
+            if (type == "FontDescriptor" || dict.ContainsKey(PdfName.Get("FontFile")) || dict.ContainsKey(PdfName.Get("FontFile2")) ||
+                dict.ContainsKey(PdfName.Get("FontFile3")) || dict.ContainsKey(PdfName.Get("Ascent")))
             {
-                // keys of a graphics state only
-                Drop(UseBlackPtComp);
-                Drop(Hto);
+                if (Outdated(PdfFeature.FontDescriptorCharSet)) Drop(CharSet);
+                if (Outdated(PdfFeature.FontDescriptorCidSet)) Drop(CidSet);
             }
-            else
+            if (Outdated(PdfFeature.Suspects)) Drop(Suspects);
+            if (Outdated(PdfFeature.NeedsRendering)) Drop(NeedsRendering);
+            // deprecated or gone in 2.0 (No. 1127): PostScript in forms (ISO 32000-2, 8.10.2), transfer functions of a graphics state
+            // (Table 57; the /TR of a soft mask is another thing and stays), a blend mode as an array of choices (11.3.5) — the name the
+            // display takes
+            if (subtype == "Form" && Outdated(PdfFeature.FormPostScript))
             {
-                Drop(ProcSet);
-                // not that of a Type 3 font: ISO 32000-2 deprecates /Name in Table 109 (simple fonts) but not in Table 110, and the model asks
-                // its descriptor's /FontName to equal it — it is the font's only name (docs/FEHLERGEDAECHTNIS.md, No. 812)
-                if ((type == "Font" && subtype != "Type3") || type == "XObject" || subtype is "Image" or "Form" or "PS") Drop(Name);
-                if (type == "FontDescriptor" || dict.ContainsKey(PdfName.Get("FontFile")) || dict.ContainsKey(PdfName.Get("FontFile2")) ||
-                    dict.ContainsKey(PdfName.Get("FontFile3")) || dict.ContainsKey(PdfName.Get("Ascent")))
-                {
-                    Drop(CharSet);
-                    Drop(CidSet);
-                }
-                Drop(Suspects);
-                Drop(NeedsRendering);
-                // deprecated or gone in 2.0 (No. 1127): PostScript in forms (ISO 32000-2, 8.10.2), transfer functions of a graphics state
-                // (Table 57; the /TR of a soft mask is another thing and stays), a blend mode as an array of choices (11.3.5) — the name the
-                // display takes
-                if (subtype == "Form")
-                {
-                    Drop(Ps);
-                    Drop(Subtype2);
-                }
-                // only where the value is a transfer function: a dictionary without /Type is also a role map or a class map, whose /TR is the
-                // table row of the structure (docs/FEHLERGEDAECHTNIS.md, No. 1135)
-                if (subtype is null && (type is null or "ExtGState") && !PdfACheck.IsSoftMask(dict))
-                {
-                    if (dict.GetRaw(Tr) is { } tr && IsTransfer(tr, dict, true)) Drop(Tr);
-                    if (dict.GetRaw(Tr2) is { } tr2 && IsTransfer(tr2, dict, true)) Drop(Tr2);
-                }
-                if (dict.GetRaw(Bm) is PdfArray choices) (set ??= []).Add((Bm, PdfName.Get(Content.BlendModes.Name(Content.BlendModes.From(choices)))));
-                // /Compatible is deprecated in 2.0: a writer names /Normal (ISO 32000-2, 11.3.5.2; docs/FEHLERGEDAECHTNIS.md, No. 1253)
-                else if (dict.GetRaw(Bm) is PdfName { Value: "Compatible" }) (set ??= []).Add((Bm, PdfName.Get("Normal")));
-                // OPI of images and forms is deprecated (ISO 32000-2, 8.9.5.1, 8.10.2): proxies for prepress, which no reader shows (No. 1131)
-                if (subtype is "Image" or "Form") Drop(Opi);
-                // NChannel with Lab as its process space: allowed in 1.x, not in 2.0 (ISO 32000-2, 8.6.6.5) — written as plain DeviceN attributes, its
-                // components become ordinary colorants through the tint transform, as the display draws them (docs/FEHLERGEDAECHTNIS.md, No. 1128)
-                if (subtype == "NChannel" && dict.GetRaw(Process) is PdfDictionary process
-                    && process.GetRaw(ColorSpaceKey) is PdfName { Value: "Lab" } or PdfArray { Count: >= 1 } and [PdfName { Value: "Lab" }, ..])
-                {
-                    Drop(Process);
-                    (set ??= []).Add((Subtype, PdfName.Get("DeviceN")));
-                }
-                if (dict.ContainsKey(Xfa) && dict.Get(Fields) is PdfArray { Count: > 0 }) Drop(Xfa);
+                Drop(Ps);
+                Drop(Subtype2);
             }
+            // only where the value is a transfer function: a dictionary without /Type is also a role map or a class map, whose /TR is the
+            // table row of the structure (docs/FEHLERGEDAECHTNIS.md, No. 1135)
+            if (Outdated(PdfFeature.TransferFunctions) && subtype is null && (type is null or "ExtGState") && !PdfACheck.IsSoftMask(dict))
+            {
+                if (dict.GetRaw(Tr) is { } tr && IsTransfer(tr, dict, true)) Drop(Tr);
+                if (dict.GetRaw(Tr2) is { } tr2 && IsTransfer(tr2, dict, true)) Drop(Tr2);
+            }
+            if (Outdated(PdfFeature.BlendModeArray) && dict.GetRaw(Bm) is PdfArray choices)
+                (set ??= []).Add((Bm, PdfName.Get(Content.BlendModes.Name(Content.BlendModes.From(choices)))));
+            // /Compatible is deprecated in 2.0: a writer names /Normal (ISO 32000-2, 11.3.5.2; docs/FEHLERGEDAECHTNIS.md, No. 1253)
+            else if (Outdated(PdfFeature.BlendModeCompatible) && dict.GetRaw(Bm) is PdfName { Value: "Compatible" }) (set ??= []).Add((Bm, PdfName.Get("Normal")));
+            // OPI of images and forms is deprecated (ISO 32000-2, 8.9.5.1, 8.10.2): proxies for prepress, which no reader shows (No. 1131)
+            if (subtype is "Image" or "Form" && Outdated(PdfFeature.OpiDictionaries)) Drop(Opi);
+            // NChannel with Lab as its process space: allowed in 1.x, not in 2.0 (ISO 32000-2, 8.6.6.5) — written as plain DeviceN attributes, its
+            // components become ordinary colorants through the tint transform, as the display draws them (docs/FEHLERGEDAECHTNIS.md, No. 1128)
+            if (subtype == "NChannel" && Outdated(PdfFeature.NChannelLabProcess) && dict.GetRaw(Process) is PdfDictionary process
+                && process.GetRaw(ColorSpaceKey) is PdfName { Value: "Lab" } or PdfArray { Count: >= 1 } and [PdfName { Value: "Lab" }, ..])
+            {
+                Drop(Process);
+                (set ??= []).Add((Subtype, PdfName.Get("DeviceN")));
+            }
+            if (Outdated(PdfFeature.XfaForms) && dict.ContainsKey(Xfa) && dict.Get(Fields) is PdfArray { Count: > 0 }) Drop(Xfa);
             // a form with another /Type than XObject (ISO 32000-2, 8.10.2), in every version: the display does not read it, the meaning stays
             // (No. 1131) — not a tiling pattern that also says /Subtype /Form, which is drawn as a pattern by its /Type
             if (stream && subtype == "Form" && dict.GetRaw(Type) is PdfName { Value: not "XObject" } && !dict.ContainsKey(PdfName.Get("PatternType")))

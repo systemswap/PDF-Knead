@@ -223,7 +223,7 @@ public static partial class PdfWriter
             if (state.Profile is PdfNull)
             {
                 // the own sRGB as version 4 in PDF/A-4 (PDF 2.0), as version 2 in the parts before (docs/FEHLERGEDAECHTNIS.md, No. 1133)
-                state.Profile = Fresh(IccStream(CalibratedProfile.Srgb(Pdf20), 3));
+                state.Profile = Fresh(IccStream(CalibratedProfile.Srgb(VersionHas(PdfFeature.IccProfilesOf2010)), 3));
                 state.ProfileSpace = IccProfile.RgbSpace;
             }
             state.Usage = usage;
@@ -238,7 +238,7 @@ public static partial class PdfWriter
                 state.MissingFont = new OutputReference(n);
             }
             if (cmyk && state.ProfileSpace != IccProfile.CmykSpace) state.Cmyk = new PdfArray([IccBased, Fresh(IccStream(CmykProfile.Bytes(), 4))]);
-            if (rgb && state.ProfileSpace != IccProfile.RgbSpace) state.Rgb = new PdfArray([IccBased, Fresh(IccStream(CalibratedProfile.Srgb(Pdf20), 3))]);
+            if (rgb && state.ProfileSpace != IccProfile.RgbSpace) state.Rgb = new PdfArray([IccBased, Fresh(IccStream(CalibratedProfile.Srgb(VersionHas(PdfFeature.IccProfilesOf2010)), 3))]);
         }
 
         private static PdfStream IccStream(byte[] profile, int components)
@@ -971,7 +971,7 @@ public static partial class PdfWriter
                     // as for DeviceRGB in content (/DefaultRGB) — the artwork has no resources (docs/FEHLERGEDAECHTNIS.md, No. 518)
                     if (dict.GetName(PdfName.Type)?.Value == "3D" && dict.Get(PdfName.Get("ColorSpace")) is PdfName { Value: "DeviceRGB" } &&
                         _pdfA!.Part.Part() == 4 && _pdfA.ProfileSpace != IccProfile.RgbSpace)
-                        Writable().Set(PdfName.Get("ColorSpace"), _pdfA.Rgb ??= new PdfArray([IccBased, Fresh(IccStream(CalibratedProfile.Srgb(Pdf20), 3))]));
+                        Writable().Set(PdfName.Get("ColorSpace"), _pdfA.Rgb ??= new PdfArray([IccBased, Fresh(IccStream(CalibratedProfile.Srgb(VersionHas(PdfFeature.IccProfilesOf2010)), 3))]));
                     // the field hierarchy is a tree as well (ISO 32000-2, 12.7.4): no child reached before in /Kids, /Parent the field it is
                     // reached from — a field its own child or parent made a reference validator give up (docs/FEHLERGEDAECHTNIS.md, No. 514)
                     if (number > 0 && (dict.ContainsKey(PdfName.Get("Kids")) || dict.ContainsKey(PdfName.Get("Parent"))) &&

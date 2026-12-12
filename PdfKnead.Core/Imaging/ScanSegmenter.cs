@@ -649,7 +649,6 @@ public static class ScanSegmenter
         return bins;
     }
 
-    /// <summary>Paper lightness of a whole row, like <see cref="Interpolate"/>, but with the column weights computed only once (computing them per pixel was the most expensive part).</summary>
     /// <summary>
     /// What the layers take out of the scan, per spot: its pixels and the one-pixel margin around the kept ink, which the background replaces
     /// with paper (a margin pixel counts for the first kept neighbour found).
@@ -758,6 +757,7 @@ public static class ScanSegmenter
         return result;
     }
 
+    /// <summary>Paper lightness of a whole row, like <see cref="Interpolate"/>, but with the column weights computed only once (computing them per pixel was the most expensive part).</summary>
     private sealed class PaperRows
     {
         private readonly int[] _grid, _x0, _x1;

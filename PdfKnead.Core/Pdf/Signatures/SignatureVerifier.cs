@@ -448,6 +448,9 @@ public static class SignatureVerifier
                     break;
                 case "adbe.pkcs7.sha1":
                     // Older method: the CMS block signs the SHA-1 digest of the bytes, carried inside the block
+                    // S-B B59: PDF 2.0 deprecates the method (ISO 32000-2, 12.8.3.3.1), and what is deprecated should be passed over in a
+                    // file of that version (3.15) — it is verified there as in any other file: a signed file without a statement about its
+                    // signature would be worse (SHA-1 is reported as outdated either way)
                     cms = new SignedCms();
                     cms.Decode(der);
                     // the same rule as for the detached methods (RFC 5652, 5.3): a signature algorithm is no digest algorithm
@@ -927,7 +930,6 @@ public static class SignatureVerifier
         return revision;
     }
 
-    /// <summary>What the file's validation data says about the chains of a signature (signer and time-stamping authority).</summary>
     /// <summary>
     /// Whether the platform reads the block at all: a block it cannot read is broken, not a signature over other bytes (its check would say
     /// „changed“ otherwise).
@@ -1485,9 +1487,6 @@ public static class SignatureTexts
         _ => null,
     };
 
-    /// <summary>Whether the result counts as good (valid, also with unconfirmed identity).</summary>
-    /// <param name="check">The result.</param>
-    /// <returns>true if valid.</returns>
     /// <summary>
     /// The result in the terms of ETSI EN 319 102-1 (5.1.3, Tab. 5 and 6), derived here and nowhere else (docs/ABLAUFPLAN.md, 2.5, step 11): valid
     /// is TOTAL-PASSED; „identity not confirmed“ and „not confirmed“ are INDETERMINATE with their cause; invalid is TOTAL-FAILED, a damaged
@@ -1540,6 +1539,9 @@ public static class SignatureTexts
         { } due => due.LocalDateTime.ToString("d", Tr.Culture),
     };
 
+    /// <summary>Whether the result counts as good (valid, also with unconfirmed identity).</summary>
+    /// <param name="check">The result.</param>
+    /// <returns>true if valid.</returns>
     public static bool IsValid(SignatureCheck check) =>
         check.Outcome is SignatureOutcome.Valid or SignatureOutcome.ValidIdentityUnknown || check is { Outcome: SignatureOutcome.Unconfirmed, Unproven: false };
 

@@ -12,17 +12,6 @@ public static partial class PdfWriter
         private const int MaxStructureSteps = 200_000;
 
         /// <summary>
-        /// The structure trees of the files merged into a tagged copy (docs/ABLAUFPLAN.md, 6.5 steps 1–5 and 17; ISO 32000-2, 14.7.2, 14.7.5.4,
-        /// 14.8.4.3; ISO 14289-2, 8.2.5.2; docs/FEHLERGEDAECHTNIS.md, No. 638 and 639): each tagged source is pruned to its pages written
-        /// (<see cref="TreePruner"/>), its keys get a range of their own (<see cref="Source.StructKeyOffset"/>, written into its pages,
-        /// annotations and forms), its pairs go into the one parent tree built anew, its roles, classes and IDs join those of the copy — renamed
-        /// where they clash (<see cref="MergedNames"/>) — and its top elements hang under the top Document of the copy: one element per run of
-        /// its pages in a row (Part; in 2.0 with the namespace for PDF 2.0 a DocumentFragment, or a Document for the whole file), at the place
-        /// in the reading order the pages give. A source the steps built so far cannot take (namespaces, <see cref="MergeableTree"/>; an element
-        /// meaning a standard type the copy maps to another, <see cref="TakesRemappedType"/>) keeps what it had before: its keys go, its content
-        /// belongs to no element (the save says so).
-        /// </summary>
-        /// <summary>
         /// The pages of a merged file whose tree does not come along (<see cref="Source.StructKeyOffset"/> null): their marked content loses its
         /// /MCID — in the content streams, in the property lists named in /Properties and in the forms they draw (which also lose their
         /// /StructParents) — as their /StructParents went (No. 435): a page with structural content items needs a key into the parent tree
@@ -146,6 +135,17 @@ public static partial class PdfWriter
             }
         }
 
+        /// <summary>
+        /// The structure trees of the files merged into a tagged copy (docs/ABLAUFPLAN.md, 6.5 steps 1–5 and 17; ISO 32000-2, 14.7.2, 14.7.5.4,
+        /// 14.8.4.3; ISO 14289-2, 8.2.5.2; docs/FEHLERGEDAECHTNIS.md, No. 638 and 639): each tagged source is pruned to its pages written
+        /// (<see cref="TreePruner"/>), its keys get a range of their own (<see cref="Source.StructKeyOffset"/>, written into its pages,
+        /// annotations and forms), its pairs go into the one parent tree built anew, its roles, classes and IDs join those of the copy — renamed
+        /// where they clash (<see cref="MergedNames"/>) — and its top elements hang under the top Document of the copy: one element per run of
+        /// its pages in a row (Part; in 2.0 with the namespace for PDF 2.0 a DocumentFragment, or a Document for the whole file), at the place
+        /// in the reading order the pages give. A source the steps built so far cannot take (namespaces, <see cref="MergeableTree"/>; an element
+        /// meaning a standard type the copy maps to another, <see cref="TakesRemappedType"/>) keeps what it had before: its keys go, its content
+        /// belongs to no element (the save says so).
+        /// </summary>
         private void MergeStructure()
         {
             // the copy's tree — or a new one where the copy is untagged (6.5 c)

@@ -814,6 +814,10 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
                 if (index < 0) return null;
                 var at = stm.First + stm.Header[index].Offset;
                 var value = new PdfParser(new PdfLexer(stm.Source, at), this).ParseObject();
+                // An object in an object stream stands without „obj“ and „endobj“ (ISO 32000-2, 7.3.10 and 7.5.7). Where a file writes
+                // them and the offset points at the object number, that number is not the object: the value behind „obj“ is. No object
+                // of a well-formed stream can be followed by a number and „obj“, so nothing else is read differently (S-A A294).
+                if (value is PdfInteger own && own.Value == number && ValueBehindObj(stm.Source, at) is { } behind) value = behind;
                 // an object ends before the next one begins — white space between them is not required (ISO 32000-2, 7.5.7, corrected in
                 // 2020): a number, name, true, false or null would run into a following one, so these are read again up to the next offset
                 if (value is PdfInteger or PdfReal or PdfName or PdfBoolean or PdfNull && index + 1 < stm.Header.Count
@@ -825,6 +829,17 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
             default:
                 return PdfNull.Instance;
         }
+    }
+
+    /// <summary>
+    /// The value of an object written with its head inside an object stream: behind „number generation obj“ at
+    /// <paramref name="at"/>; <see langword="null"/> where no such head stands there.
+    /// </summary>
+    private PdfObject? ValueBehindObj(PdfSource source, long at)
+    {
+        var lexer = new PdfLexer(source, at);
+        if (lexer.Next().Kind != PdfTokenKind.Integer || lexer.Next().Kind != PdfTokenKind.Integer || !lexer.Next().IsKeyword("obj")) return null;
+        return new PdfParser(new PdfLexer(source, lexer.Position), this).ParseObject();
     }
 
     private Func<PdfObjectId, byte[], byte[]>? DecryptStringFor()
@@ -1108,9 +1123,10 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
     /// <returns>The decoded data and its format; a damaged stream yields the readable part and adds a problem to <see cref="Problems"/>.</returns>
     public StreamFilters.DecodeResult DecodeStream(PdfStream stream, int sizeHint = 0)
     {
-        // PDF 2.0: /DL gives the decoded length
-        if (sizeHint <= 0 && stream.Dictionary.GetInteger(DecodedLength) is > 0 and <= int.MaxValue and var dl) sizeHint = (int)dl;
-        var result = StreamFilters.Decode(GetRawStreamData(stream), stream.Dictionary, sizeHint);
+        // /DL (since PDF 1.5) names the decoded length; it is a hint only (ISO 32000-2, 7.3.8.2, Table 5): it sizes the buffer and
+        // limits nothing
+        var estimate = sizeHint <= 0 && stream.Dictionary.GetInteger(DecodedLength) is > 0 and <= int.MaxValue and var dl ? (int)dl : 0;
+        var result = StreamFilters.Decode(GetRawStreamData(stream), stream.Dictionary, sizeHint, estimate);
         if (result.Truncated)
             AddProblem(Tr.T("Mindestens ein Datenstrom ist beschädigt und nur teilweise lesbar."));
         return result;

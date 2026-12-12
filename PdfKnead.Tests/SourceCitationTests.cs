@@ -282,6 +282,39 @@ public sealed class SourceCitationTests
         Assert.True(faults.Count == 0, "Quelldateien mit Steuerzeichen (als Escape schreiben):\n" + string.Join("\n", faults));
     }
 
+    /// <summary>
+    /// A documentation block — consecutive lines of documentation comment — describes the one member that follows it: it opens one
+    /// summary. A second one is a description left behind when its member moved, was renamed or went; it reads as if it belonged to the
+    /// member below and says something else (over all sources, the tests included).
+    /// </summary>
+    [Fact]
+    public void DocumentationBlocks_OpenOneSummary()
+    {
+        var root = Root();
+        var faults = new List<string>();
+        var files = 0;
+        foreach (var folder in Directory.EnumerateDirectories(root).Where(f => Directory.EnumerateFiles(f, "*.csproj").Any()).Order(StringComparer.Ordinal))
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+            {
+                var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
+                if (relative.Contains("/obj/") || relative.Contains("/bin/")) continue;
+                files++;
+                var lines = File.ReadAllLines(file);
+                for (var i = 0; i < lines.Length; i++)
+                {
+                    if (!lines[i].TrimStart().StartsWith("///", StringComparison.Ordinal)) continue;
+                    var (first, summaries) = (i, 0);
+                    for (; i < lines.Length && lines[i].TrimStart().StartsWith("///", StringComparison.Ordinal); i++)
+                        summaries += Regex.Matches(lines[i], "<summary>").Count;
+                    if (summaries > 1) faults.Add($"{relative}:{first + 1}-{i} ({summaries}) → {(i < lines.Length ? lines[i].Trim() : "")}");
+                }
+            }
+        }
+        Assert.True(files > 1000, $"nur {files} Quelldateien gelesen unter {root}");
+        Assert.True(faults.Count == 0, $"{faults.Count} Kommentarblöcke mit mehr als einer Zusammenfassung:\n" + string.Join("\n", faults));
+    }
+
     private static string Root([System.Runtime.CompilerServices.CallerFilePath] string source = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, ".."));
 }

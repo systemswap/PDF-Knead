@@ -213,6 +213,43 @@ public sealed class ContentEditCopyTests
         Assert.Equal(225, ContentObjectEditor.ObjectsOf(PageItem.From(doc)[0]).VisibleOf(0) is var v ? (v.Left + v.Right) / 2 : 0, 1);
     }
 
+    /// <summary>
+    /// Content nested deeper than the levels the compacting follows comes out with as many Q as q: a q beyond the limit stays an
+    /// operator of its level and takes its own Q with it. That Q closed a level instead, and the outermost Q fell away
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1359).
+    /// </summary>
+    [Theory]
+    [InlineData(600)]
+    [InlineData(5000)]
+    public void Compact_NestedDeeperThanItsLevels_ComesOutPaired(int depth)
+    {
+        var content = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Repeat("q ", depth)) + "0 0 10 10 re f " + string.Concat(Enumerable.Repeat("Q ", depth)) +
+            "q 1 0 0 rg 0 0 5 5 re f Q");
+        var operators = Encoding.ASCII.GetString(Redactor.Compact(content)).Split((char[])[' ', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(depth + 1, operators.Count(o => o == "q"));
+        Assert.Equal(depth + 1, operators.Count(o => o == "Q"));
+        Assert.Equal("Q q 1 0 0 rg 0 0 5 5 re f Q", string.Join(" ", operators[^13..]));
+    }
+
+    /// <summary>The states saved by q: up to the limit; a q beyond it saves nothing, and its Q restores nothing.</summary>
+    [Fact]
+    public void SavedStates_AQBeyondTheLimit_TakesItsOwnQWithIt()
+    {
+        var saved = new PdfKnead.Core.Pdf.Content.SavedStates<int>();
+        for (var i = 0; i < PdfKnead.Core.Pdf.PdfLimits.MaxGraphicsStateDepth; i++) Assert.True(saved.Save(i));
+        Assert.False(saved.Save(-1));
+        Assert.False(saved.Save(-2));
+        Assert.False(saved.TryRestore(out _));
+        Assert.False(saved.TryRestore(out _));
+        for (var i = PdfKnead.Core.Pdf.PdfLimits.MaxGraphicsStateDepth - 1; i >= 0; i--)
+        {
+            Assert.True(saved.TryRestore(out var state));
+            Assert.Equal(i, state);
+        }
+        Assert.False(saved.TryRestore(out _));
+        Assert.Equal(0, saved.Count);
+    }
+
     [Fact]
     public void Compact_DropsWhatPaintsNothing_KeepsMarkedContentBalanced()
     {

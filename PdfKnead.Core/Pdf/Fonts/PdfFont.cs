@@ -1026,10 +1026,6 @@ internal sealed partial class CompositeFont : PdfFont
             ? (ot, cid => _cidToGid is { } map ? MappedGid(map, cid) : cid)
             : null;
 
-    /// <summary>
-    /// Text if ToUnicode is missing: the inverted cmap of the embedded font and, for a font with Arabic, the forms its shaping puts in place of a
-    /// letter (<see cref="Core.Fonts.Layout.GlyphTexts"/>; docs/FEHLERGEDAECHTNIS.md, No. 920).
-    /// </summary>
     /// <summary>A CID read as a Unicode value (No. 1205, 1235); null for 0, surrogates and values beyond the basic plane.</summary>
     private static string? CidAsUnicode(int cid) => cid is >= 1 and <= 0xD7FF or >= 0xE000 and <= 0xFFFF ? ((char)cid).ToString() : null;
 
@@ -1056,6 +1052,10 @@ internal sealed partial class CompositeFont : PdfFont
         return GlyphNames.ToUnicode(name) is { Length: > 0 } text && sub.GlyphForText(text) is > 0 and var found ? found : -1;
     }
 
+    /// <summary>
+    /// Text if ToUnicode is missing: the inverted cmap of the embedded font and, for a font with Arabic, the forms its shaping puts in place of a
+    /// letter (<see cref="Core.Fonts.Layout.GlyphTexts"/>; docs/FEHLERGEDAECHTNIS.md, No. 920).
+    /// </summary>
     private string? ReverseCmap(OpenTypeFont ot, int gid) =>
         _toUnicode is null && Core.Fonts.Layout.GlyphTexts.Of(ot).TryGetValue(gid, out var text) ? text : null;
 }

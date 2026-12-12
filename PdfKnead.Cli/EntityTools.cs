@@ -36,13 +36,13 @@ internal static class EntityTools
         "MBA", "M.A.", "B.A.", "M.Sc.", "B.Sc.", "LL.M.", "Esq.",
     ];
 
+    /// <summary>„--plz-formate“: take the postal code formats of all countries into the lexicon (measured worse; for trying only).</summary>
+    public static bool WithPostcodeFormats { get; set; }
+
     /// <summary>
     /// "pdf-knead lexikon &lt;listen&gt; &lt;ausgabe.br&gt;": reads the source lists (layout as in <c>tools/ner-messung/LIESMICH.md</c>) and writes
     /// the packed lexicon; prints the size of every list.
     /// </summary>
-    /// <summary>„--plz-formate“: take the postal code formats of all countries into the lexicon (measured worse; for trying only).</summary>
-    public static bool WithPostcodeFormats { get; set; }
-
     public static int BuildLexicon(string folder, string output)
     {
         var lists = new Dictionary<LexiconList, IEnumerable<string>>();

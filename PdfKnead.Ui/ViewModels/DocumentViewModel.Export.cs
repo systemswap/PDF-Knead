@@ -33,19 +33,19 @@ public sealed partial class DocumentViewModel
     }
 
     /// <summary>
-    /// Writes and checks a PDF/A copy in memory (KONZEPT.md, section 5.21), with what the next save would write (cleaned items, flattening);
-    /// redactions were applied beforehand („Schwärzen zuerst“).
-    /// </summary>
-    /// <param name="part">The part and level.</param>
-    /// <param name="accessibility">Level a: the language and the answers for the figures.</param>
-    /// <returns>The copy and the rules it does not meet (fonts without a readable program embedded as their substitute: <see cref="PdfAResult.SubstitutedFonts"/>).</returns>
-    /// <summary>
     /// The document has attached files (/Names /EmbeddedFiles in the main file): the PDF/A parts that keep them fit it best
     /// (<see cref="PdfAViewModel"/>).
     /// </summary>
     public bool HasAttachments =>
         Document.Catalog?.GetDictionary(Core.Pdf.Objects.PdfName.Get("Names"))?.ContainsKey(Core.Pdf.Objects.PdfName.Get("EmbeddedFiles")) == true;
 
+    /// <summary>
+    /// Writes and checks a PDF/A copy in memory (KONZEPT.md, section 5.21), with what the next save would write (cleaned items, flattening);
+    /// redactions were applied beforehand („Schwärzen zuerst“).
+    /// </summary>
+    /// <param name="part">The part and level.</param>
+    /// <param name="accessibility">Level a: the language and the answers for the figures.</param>
+    /// <returns>The copy and the rules it does not meet (fonts without a readable program embedded as their substitute: <see cref="PdfAResult.SubstitutedFonts"/>).</returns>
     public async Task<PdfAResult> WritePdfAAsync(PdfAConformance part, PdfAAccessibility? accessibility)
     {
         var pages = History.Pages.ToArray();

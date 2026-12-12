@@ -41,11 +41,11 @@ public sealed class ShaperLimitTests
 
     internal static readonly byte[] Liberation = EmbeddedFonts.LoadStandard("LiberationSans-Regular.ttf");
 
-    /// <summary>Liberation Sans with the GSUB given and without GPOS, and its glyph of „a“.</summary>
     /// <summary>Liberation Sans with the GPOS given (under the feature „kern“) and without GSUB and the kern table.</summary>
     internal static TextShaper WithGpos(byte[] gpos) =>
         TextShaper.For(OpenTypeFont.Parse(ColorFontBuilder.WithTables(Liberation, new Dictionary<string, byte[]?> { ["GPOS"] = gpos, ["GSUB"] = null, ["kern"] = null })));
 
+    /// <summary>Liberation Sans with the GSUB given and without GPOS, and its glyph of „a“.</summary>
     internal static (TextShaper Shaper, int A) With(Func<int, byte[]> gsub)
     {
         var a = OpenTypeFont.Parse(Liberation).GlyphForUnicode('a');

@@ -126,7 +126,7 @@ public static partial class PdfACheck
     /// one, three or four components, of a major version the part allows); null otherwise.
     /// </summary>
     /// <param name="data">The profile.</param>
-    /// <param name="maxMajor">The highest major version (<see cref="PdfALimits.IccMajor"/>).</param>
+    /// <param name="maxMajor">The highest major version (<see cref="PdfVersionLimits.IccMajor"/>).</param>
     internal static uint? UsableProfile(byte[] data, int maxMajor)
     {
         if (data.Length < 132 || IccProfile.Parse(data) is null || data[8] > maxMajor) return null;
@@ -154,7 +154,7 @@ public static partial class PdfACheck
     /// output or colour space (scnr, mntr, prtr, spac), colour space Gray, RGB, CMYK or Lab, a major version the part allows.
     /// </summary>
     /// <param name="data">The profile.</param>
-    /// <param name="maxMajor">The highest major version (<see cref="PdfALimits.IccMajor"/>).</param>
+    /// <param name="maxMajor">The highest major version (<see cref="PdfVersionLimits.IccMajor"/>).</param>
     internal static bool IccProfileHeaderValid(byte[] data, int maxMajor)
     {
         // the profile signature 'acsp' as well (ICC.1 7.2.9; before, a profile without it passed — docs/FEHLERGEDAECHTNIS.md, No. 1126)
@@ -211,7 +211,7 @@ public static partial class PdfACheck
     /// PDF/A-1: PDF Reference 1.4, 9.7.4, without THead, TBody, TFoot and Annot.
     /// </summary>
     internal static bool StandardStructureType(string type, int part) =>
-        Accessibility.StandardStructure.IsStandard(type, Accessibility.StructureSpace.Pdf17) && !(part == 1 && type is "THead" or "TBody" or "TFoot" or "Annot");
+        Accessibility.StandardStructure.IsStandard(type, Accessibility.StructureSpace.Pdf17) && !(type is "THead" or "TBody" or "TFoot" or "Annot" && !PdfFeatures.Has(PdfFeature.StructureTypesOf15, PdfAParts.BaseVersionOf(part)));
 
     /// <summary>
     /// A language identifier as level a asks (ISO 19005-2, 6.7.4: ISO 32000-1, 14.9.2; ISO 19005-1, 6.8.4: RFC 1766): empty, or a primary tag
@@ -250,11 +250,6 @@ public static partial class PdfACheck
         dict.GetName(PdfName.Type)?.Value == "Mask" || dict.GetName(PdfName.Get("S"))?.Value is "Luminosity" or "Alpha" && dict.ContainsKey(PdfName.Get("G"));
 
     /// <summary>
-    /// Whether a part allows an action (ISO 19005-2, 6.5.1; ISO 19005-4, 6.6.1): GoTo, GoToR, GoToE, Thread, URI, SubmitForm and the four named
-    /// page actions; part 4 also scripts, the actions of rich media and of document parts, PDF/A-4e also those of layers and 3D views; part 1
-    /// (ISO 19005-1, 6.6.1) not GoToE, which PDF 1.4 does not know.
-    /// </summary>
-    /// <summary>
     /// Whether the /A of a dictionary is an action by its place: an annotation's (it has a /Rect and a /Subtype) or an outline item's (a /Title)
     /// — also without /S, which then makes it an action of no allowed type. Elsewhere /A is something else (the attributes of a structure
     /// element).
@@ -262,6 +257,11 @@ public static partial class PdfACheck
     internal static bool HoldsAction(PdfDictionary owner) =>
         owner.ContainsKey(PdfName.Get("Rect")) && owner.ContainsKey(PdfName.Subtype) || owner.ContainsKey(PdfName.Get("Title")) && !owner.ContainsKey(PdfName.Get("S"));
 
+    /// <summary>
+    /// Whether a part allows an action (ISO 19005-2, 6.5.1; ISO 19005-4, 6.6.1): GoTo, GoToR, GoToE, Thread, URI, SubmitForm and the four named
+    /// page actions; part 4 also scripts, the actions of rich media and of document parts, PDF/A-4e also those of layers and 3D views; part 1
+    /// (ISO 19005-1, 6.6.1) not GoToE, which PDF 1.4 does not know.
+    /// </summary>
     internal static bool AllowedAction(PdfDictionary action, PdfAConformance part) =>
         action.GetName(PdfName.Get("S"))?.Value is "GoTo" or "GoToR" or "Thread" or "URI" or "SubmitForm" ||
         action.GetName(PdfName.Get("S"))?.Value == "GoToE" && part.Part() != 1 ||
@@ -470,7 +470,7 @@ public static partial class PdfACheck
     /// Whether a part allows a filter in streams (ISO 19005-2, 6.1.7.2: the filters of ISO 32000-1, 7.4 but LZW and Crypt; PDF/A-1, 6.1.10,
     /// not JPEG 2000 either, which PDF 1.4 does not know).
     /// </summary>
-    internal static bool IsStandardFilter(string name, PdfAConformance part) => StandardFilters.Contains(name) && !(name == "JPXDecode" && part.Part() == 1);
+    internal static bool IsStandardFilter(string name, PdfAConformance part) => StandardFilters.Contains(name) && !(name == "JPXDecode" && !PdfFeatures.Has(PdfFeature.Jpeg2000, part.BaseVersion()));
 
     /// <summary>
     /// The filter names of a stream as they stand in the file (/Filter: a name or an array of names) — the abbreviations of inline images

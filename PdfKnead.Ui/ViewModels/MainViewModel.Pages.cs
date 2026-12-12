@@ -1066,13 +1066,16 @@ public sealed partial class MainViewModel
     /// <summary>
     /// Saving rewrites the whole file, so the signed bytes change and every intact digital signature becomes invalid (KONZEPT.md,
     /// section 5.17, step S0). Asks first; over the open file the default is to save as a new file and keep the signed original.
+    /// Counted are the signatures of the file, not only those of the document as it stands: after redacting, cleaning or text
+    /// recognition in the document the latter has none left, and the signed file would be overwritten without the question
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1338).
     /// </summary>
     /// <returns>Whether to continue with this save, and whether the document was saved elsewhere instead.</returns>
     /// <param name="failure">Why appending failed after all (then the file is written anew if confirmed); null = asked beforehand.</param>
     private async Task<(bool Proceed, bool Saved)> ConfirmSignedSaveAsync(DocumentViewModel doc, string path,
         PdfKnead.Core.Pdf.Writing.CompressionSettings? compression, string? failure = null)
     {
-        var count = PdfKnead.Core.Pdf.Signatures.DigitalSignatures.CountIntact(doc.Document);
+        var count = Math.Max(PdfKnead.Core.Pdf.Signatures.DigitalSignatures.CountIntact(doc.Document), doc.IntactSignaturesOfFile());
         if (count == 0) return (true, false);
         var overwrites = SavesOverOpenFile(doc, path);
         // Without a view (tests without an answer): save nothing

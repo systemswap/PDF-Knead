@@ -606,11 +606,6 @@ public static class PdfImageDecoder
     }
 
     /// <summary>
-    /// The colour space of a JPEG 2000 image: /ColorSpace where it fits the channels, otherwise the colour specification of the JP2 wrapper
-    /// (its ICC profile, or by the number of channels) — with the rendering intent and black point compensation of the image like any other
-    /// space (docs/FEHLERGEDAECHTNIS.md, No. 592; before, the wrapper's space ignored /Intent).
-    /// </summary>
-    /// <summary>
     /// The colour space of a decoded JPEG 2000 image: the declared one if it fits the channels, otherwise the one the data gives (ICC profile,
     /// CIELab; grey, RGB or CMYK by the number of channels, ISO 32000-2, 7.4.9).
     /// </summary>
@@ -619,6 +614,11 @@ public static class PdfImageDecoder
             : jpx.Color == Filters.Jpx.JpxColor.Lab && jpx.SpaceObject() is { } lab ? ColorSpace.Create(lab, null, doc).WithRendering(renderingIntent, blackPoint)
             : JpxSpace(null, jpx.Channels, jpx is { Color: Filters.Jpx.JpxColor.Icc, IccProfile: { } icc } ? icc : null, doc, renderingIntent, blackPoint);
 
+    /// <summary>
+    /// The colour space of a JPEG 2000 image: /ColorSpace where it fits the channels, otherwise the colour specification of the JP2 wrapper
+    /// (its ICC profile, or by the number of channels) — with the rendering intent and black point compensation of the image like any other
+    /// space (docs/FEHLERGEDAECHTNIS.md, No. 592; before, the wrapper's space ignored /Intent).
+    /// </summary>
     internal static ColorSpace JpxSpace(ColorSpace? declared, int channels, byte[]? icc, PdfDocument doc, byte renderingIntent, byte blackPoint) =>
         declared is not null && declared.Components == channels ? declared
             : (icc is not null && ColorSpace.FromProfile(icc, channels, doc) is { } managed ? managed : ByCount(channels, doc)).WithRendering(renderingIntent, blackPoint);
@@ -947,7 +947,6 @@ public static class PdfImageDecoder
         return ImageDepth.Read(data, bit, bpc);   // 1, 2, 4 within a byte; other depths across byte boundaries (No. 1134)
     }
 
-    /// <summary>The codec already returned RGB or grey: only expand to RGBA (RGBA: unchanged, without a copy).</summary>
     /// <summary>
     /// Colour key on the 8-bit samples a codec delivered (<paramref name="stride"/> bytes per pixel, the first <paramref name="n"/> of them the
     /// components): pixels whose values all lie within the ranges become transparent (ISO 32000-2, 8.9.6.4; before, JPEGs kept them,
@@ -968,6 +967,7 @@ public static class PdfImageDecoder
         }
     }
 
+    /// <summary>The codec already returned RGB or grey: only expand to RGBA (RGBA: unchanged, without a copy).</summary>
     private static byte[] Expand(byte[] samples, int width, int height, int components)
     {
         if (components == 4 && samples.Length == width * height * 4) return samples;

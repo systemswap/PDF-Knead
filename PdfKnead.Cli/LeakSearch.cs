@@ -271,8 +271,11 @@ internal static class LeakSearch
     private static string Describe(PdfDictionary dict) =>
         string.Join(" ", new[] { dict.GetName(PdfName.Type)?.Value, dict.GetName(PdfName.Subtype)?.Value }.Where(n => n is not null)) is { Length: > 0 } s ? s : "ohne Typ";
 
-    /// <summary>Every "stream … endstream" block of the raw file, decompressed with zlib (at most about 64 MB per stream); blocks that do not decompress are skipped.</summary>
-    /// <summary>Every Flate stream of the raw file: where its data begins, the inflated data, and whether its dictionary says it is an image.</summary>
+    /// <summary>
+    /// Every Flate stream of the raw file: where its data begins, the inflated data, and whether its dictionary says it is an image. Every
+    /// "stream … endstream" block is tried, decompressed with zlib or as raw Deflate (<see cref="Inflate"/>; at most about 64 MB per
+    /// stream); blocks that do not decompress are skipped.
+    /// </summary>
     private static IEnumerable<(long, byte[], bool)> RawStreams(byte[] data)
     {
         var marker = "stream"u8.ToArray();

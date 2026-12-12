@@ -201,8 +201,6 @@ public static partial class PdfACheck
             _blendProfile = inner;
         }
 
-        /// <summary>Walks a content stream.</summary>
-        /// <returns>The faults of its syntax, and whether it names resources (a font, an image, a graphics state …).</returns>
         /// <summary>The marked content open in the content walked: whether each has a replacement text (/ActualText).</summary>
         private Stack<bool> _marks = new();
 
@@ -246,6 +244,8 @@ public static partial class PdfACheck
             if (withText) _actualText++;
         }
 
+        /// <summary>Walks a content stream.</summary>
+        /// <returns>The faults of its syntax, and whether it names resources (a font, an image, a graphics state …).</returns>
         private (ContentFaults Faults, bool Named) Content(byte[] data, PdfDictionary? resources, int depth)
         {
             // marked content does not reach beyond its stream (a form drawn inside it is inside it as well)
@@ -267,7 +267,7 @@ public static partial class PdfACheck
         {
             if (depth > MaxFormNestingHere) return (ContentFaults.None, false);
             var parser = new ContentParser(data);
-            var states = new Stack<State>();
+            var states = new SavedStates<State>();
             var state = new State();
             var nesting = 0;
             string? op;
@@ -281,19 +281,19 @@ public static partial class PdfACheck
                 var operands = parser.Operands;
                 // (a smoothed inline image is reported by InlineImage; the writer writes such content anew)
                 faults |= ContentConformance.Faults(op, operands, data, before, parser.Position, op == "BI" ? parser.InlineImage : null, _part.Limits().Real,
-                    _part.Limits().String, _part.Part() == 1 ? 8191 : int.MaxValue);
+                    _part.Limits().String, _part.Limits().ArrayItems);
                 before = parser.Position;
                 named |= NamesResource(op, operands);
                 switch (op)
                 {
                     case "q":
-                        states.Push(state.Copy());
+                        states.Save(state.Copy());
                         if (++nesting <= MaxNesting) break;
                         if (Deep is not null) Deep.UnionWith(_streams);
                         else Add(PdfARules.SaveNesting, Tr.T("Grafikzustände sind tiefer als 28 Ebenen geschachtelt."));
                         break;
                     case "Q":
-                        if (states.TryPop(out var saved)) state = saved;
+                        if (states.TryRestore(out var saved)) state = saved;
                         nesting = Math.Max(0, nesting - 1);
                         break;
                     case "rg" or "RG":
@@ -490,10 +490,6 @@ public static partial class PdfACheck
         }
 
         /// <summary>
-        /// An operator names a resource its content does not have (ISO 19005-4, 6.2.2: the resources a content stream uses are defined in the
-        /// dictionary associated with it). Where resources are borrowed (none of its own), the writer gives them; this is a name not even there.
-        /// </summary>
-        /// <summary>
         /// A named resource as the display finds it: in the resources of the content, else in those of the content around it (a form or pattern
         /// whose own resources lack the name: the display reads the page's). Strict readers count such a name as inherited (6.2.2-2): the writer
         /// gives the content the entry (<see cref="Borrowed"/>), the check reports it. Null if the name is nowhere (part 4: 6.2.2-3).
@@ -530,6 +526,10 @@ public static partial class PdfACheck
             _ => true,
         };
 
+        /// <summary>
+        /// An operator names a resource its content does not have (ISO 19005-4, 6.2.2: the resources a content stream uses are defined in the
+        /// dictionary associated with it). Where resources are borrowed (none of its own), the writer gives them; this is a name not even there.
+        /// </summary>
         private void Missing(PdfDictionary? resources, string category, PdfName name)
         {
             // part 4 only (6.2.2-3): with a resource dictionary of its own, a name it lacks does not count as inherited (6.2.2-2) — asked of

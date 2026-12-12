@@ -124,6 +124,47 @@ public sealed class PermissionRulesUiTests
         });
     }
 
+    /// <summary>The rows of „Berechtigungen“ that are allowed, by their labels.</summary>
+    private static List<string> Allowed(DocumentViewModel doc) => [.. doc.Rights.Where(r => r.Allowed).Select(r => r.Label)];
+
+    /// <summary>
+    /// The list „Berechtigungen“ shows what the file lets be done, not the bits of /P (docs/FEHLERGEDAECHTNIS.md, No. 1342): every row
+    /// says what the command behind it says. Before, a file that allows annotating stood there with „Formulare ausfüllen“ locked, one
+    /// that allows changing with „Seiten zusammenstellen“ locked, and a file of revision 2 with the bits 9 to 12 it sets.
+    /// </summary>
+    [Fact]
+    public void ListOfPermissions_ShowsWhatTheFileLetsBeDone_NotItsBits()
+    {
+        // bit 6 without bit 9: forms can be filled in
+        WithDocument(Revision3With(PdfPermissions.Annotate), 3, doc =>
+        {
+            Assert.Equal([Tr.T("Kommentieren"), Tr.T("Formulare ausfüllen")], Allowed(doc));
+            Assert.True(doc.CanFillForms);
+            Assert.DoesNotContain(Tr.T("Formulare ausfüllen"), doc.LockedRightsText);
+        });
+        // bit 4 without bit 11: pages can be assembled
+        WithDocument(Revision3With(PdfPermissions.Modify), 3, doc =>
+        {
+            Assert.Equal([Tr.T("Ändern"), Tr.T("Seiten zusammenstellen")], Allowed(doc));
+            Assert.True(doc.CanEditPages);
+        });
+        // bit 3 without bit 12 from revision 3 on: printing, not in high resolution
+        WithDocument(Revision3With(PdfPermissions.Print), 3, doc => Assert.Equal([Tr.T("Drucken")], Allowed(doc)));
+        // revision 2 does not know bits 9 to 12: set, they grant nothing — and printing is not limited to a low resolution
+        WithDocument(EncryptionNormTests.Revision2File(unchecked((int)0xFFFFFFD4)), 2, doc =>
+        {
+            Assert.Equal([Tr.T("Drucken"), Tr.T("Drucken in hoher Auflösung"), Tr.T("Kopieren")], Allowed(doc));
+            Assert.False(doc.CanFillForms || doc.CanEditPages);
+        });
+        // revision 2 with every bit it knows: nothing is locked, whatever bits 9 to 12 say
+        WithDocument(EncryptionNormTests.Revision2File(unchecked((int)0xFFFFF0FC)), 2, doc =>
+        {
+            Assert.All(doc.Rights, r => Assert.True(r.Allowed));
+            Assert.Equal("", doc.LockedRightsText);
+            Assert.Equal(Tr.T("Die Datei erlaubt alles."), doc.RightsNote);
+        });
+    }
+
     // ------------------------------------------------------------ „Sicher“ tab: flattening, saving as images, cleaning, redacting
 
     /// <summary>The message of every action the rights forbid.</summary>

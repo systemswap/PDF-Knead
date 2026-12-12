@@ -13,7 +13,7 @@ public static partial class PdfWriter
         /// with it), the element's file keeps its tree in the copy (the main file, or a merged one whose tree comes along) and the element is
         /// not left out (pruned, taken out of the tree).
         /// </summary>
-        private bool WritesStructureElement(Source source, PdfObject? element) => Pdf20 && WritesElement(source, element);
+        private bool WritesStructureElement(Source source, PdfObject? element) => VersionHas(PdfFeature.StructureDestinations) && WritesElement(source, element);
 
         /// <summary>Whether the copy writes a structure element of a source (its tree in the copy, the element not left out) — any version.</summary>
         private bool WritesElement(Source source, PdfObject? element) =>

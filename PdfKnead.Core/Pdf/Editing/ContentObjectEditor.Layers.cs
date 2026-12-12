@@ -184,7 +184,7 @@ public static partial class ContentObjectEditor
     private static List<Place> Places(byte[] content)
     {
         var places = new List<Place>();
-        var stack = new Stack<Matrix>();
+        var stack = new Content.SavedStates<Matrix>();
         var ctm = Matrix.Identity;
         var text = false;
         var path = false;
@@ -199,10 +199,10 @@ public static partial class ContentObjectEditor
             {
                 case "q":
                     if (free) places.Add(new Place(op, before, ctm));
-                    stack.Push(ctm);
+                    stack.Save(ctm);
                     break;
                 case "Q":
-                    if (stack.Count > 0) ctm = stack.Pop();
+                    if (stack.TryRestore(out var restored)) ctm = restored;
                     break;
                 case "cm" when parser.Operands.Count >= 6:
                     var o = parser.Operands;

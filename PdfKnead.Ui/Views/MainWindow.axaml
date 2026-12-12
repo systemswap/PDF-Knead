@@ -1579,8 +1579,9 @@
                     <c:RibbonButton Classes="icon" Icon="{StaticResource Icon.ZoomOut}" Padding="3" Command="{Binding ZoomOutCommand}">
                         <ToolTip.Tip><l:T Text="Verkleinern (Strg+Minus)" /></ToolTip.Tip>
                     </c:RibbonButton>
-                    <Slider Width="120" Minimum="10" Maximum="800" VerticalAlignment="Center" Margin="4,0"
-                            Value="{Binding SelectedDocument.ZoomPercent, FallbackValue=100}" />
+                    <Slider Width="120" Minimum="{x:Static vm:DocumentViewModel.ZoomSliderMin}" Maximum="{x:Static vm:DocumentViewModel.ZoomSliderMax}"
+                            VerticalAlignment="Center" Margin="4,0"
+                            Value="{Binding SelectedDocument.ZoomSliderPercent, FallbackValue=100}" />
                     <c:RibbonButton Classes="icon" Icon="{StaticResource Icon.ZoomIn}" Padding="3" Command="{Binding ZoomInCommand}">
                         <ToolTip.Tip><l:T Text="Vergrößern (Strg+Plus, Strg+Mausrad)" /></ToolTip.Tip>
                     </c:RibbonButton>

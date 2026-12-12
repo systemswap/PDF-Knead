@@ -142,10 +142,6 @@ public sealed class GlyphLimitTests
     }
 
     /// <summary>
-    /// A glyph number of int.MaxValue (from a damaged map) reads as no glyph: checking it by adding one overflowed, passed, and the read went
-    /// beyond the table (found by the redaction focus of the fuzzer; docs/FEHLERGEDAECHTNIS.md, No. 379).
-    /// </summary>
-    /// <summary>
     /// Without a glyph count in maxp a font has as many glyphs as loca holds — but never more than 65 535, the most a glyph number names:
     /// a loca of 12 MB (zeros, a few kilobytes compressed) gave three million glyphs, which the PDF/A check, the CIDSet and the subset
     /// went through (docs/FEHLERGEDAECHTNIS.md, No. 1138).
@@ -244,6 +240,10 @@ public sealed class GlyphLimitTests
         Assert.False(first.Outline(0).IsEmpty);
     }
 
+    /// <summary>
+    /// A glyph number of int.MaxValue (from a damaged map) reads as no glyph: checking it by adding one overflowed, passed, and the read went
+    /// beyond the table (found by the redaction focus of the fuzzer; docs/FEHLERGEDAECHTNIS.md, No. 379).
+    /// </summary>
     [Fact]
     public void GlyphNumberAtTheLimitOfInt_ReadsAsNoGlyph()
     {

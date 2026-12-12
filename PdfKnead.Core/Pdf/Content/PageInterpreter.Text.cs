@@ -589,6 +589,8 @@ public sealed partial class PageInterpreter
         if (_type3Depth >= MaxType3Depth || !_activeForms.Add(procedure)) return;
         var saved = _gs.Clone();
         var savedStack = _stack.Count;
+        var savedUnsaved = _unsaved;
+        _unsaved = 0;
         var savedHidden = _hiddenStack.Count;
         var (savedTm, savedTlm, savedUncolored) = (_tm, _tlm, _uncolored);
         var observer = _observer;
@@ -614,6 +616,7 @@ public sealed partial class PageInterpreter
             _serialPause--;
             _activeForms.Remove(procedure);
             while (_stack.Count > savedStack) _stack.Pop();
+            _unsaved = savedUnsaved;
             while (_hiddenStack.Count > savedHidden)
                 if (_hiddenStack.Pop()) _hiddenDepth--;
             EndActualText();

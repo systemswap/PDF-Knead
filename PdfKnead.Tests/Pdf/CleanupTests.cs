@@ -471,12 +471,6 @@ public sealed class CleanupTests
     }
 
     /// <summary>
-    /// Invisible text in the appearance stream of an annotation (a stamp whose /AP shows a frame, a visible line and, in mode 3, a
-    /// sentence, plus a form with invisible text of its own): before, „Bereinigen“ with „Unsichtbarer Text“ left it there — only the
-    /// page content and its forms were cleaned. Now the appearance loses the invisible text, also in the form it calls; frame and
-    /// visible line stay, the annotation stays, and the finding counts the page.
-    /// </summary>
-    /// <summary>
     /// A damaged file whose page tree points at a JavaScript action (the public test file issue15590 has this form): read as a page, its
     /// script went into the cleaned file with it (docs/FEHLERGEDAECHTNIS.md, No. 246). „Skripte“ removes the script from any dictionary.
     /// </summary>
@@ -495,6 +489,41 @@ public sealed class CleanupTests
         Assert.False(cleaned.Pages[0].Dictionary.ContainsKey(PdfName.Get("S")));
     }
 
+    /// <summary>
+    /// „Unsichtbarer Text“ in an appearance whose inner form hides text too: the inner form is rewritten and stays a form — what it
+    /// draws visibly is still there. Before, the rewritten form reached the file as a dictionary without its data, and everything it
+    /// drew was gone (docs/FEHLERGEDAECHTNIS.md, No. 1345).
+    /// </summary>
+    [Fact]
+    public void InvisibleTextInAFormInsideAnAppearance_Goes_AndWhatTheFormShowsStays()
+    {
+        var pdf = TestPdf.Simple(1);
+        var inner = pdf.Add(TestPdf.FlateStream("BT /F1 10 Tf 2 2 Td (Innen sichtbar) Tj 3 Tr 0 12 Td (Innen versteckt) Tj ET"u8.ToArray(), TestPdf.Dict(
+            ("Type", TestPdf.N("XObject")), ("Subtype", TestPdf.N("Form")), ("BBox", TestPdf.Box(0, 0, 200, 40)),
+            ("Resources", TestPdf.Dict(("Font", TestPdf.Dict(("F1", TestPdf.Ref(3)))))))));
+        var look = pdf.Add(TestPdf.FlateStream("BT /F1 12 Tf 5 20 Td (Stempel sichtbar) Tj ET /Fm0 Do"u8.ToArray(),
+            TestPdf.Dict(("Type", TestPdf.N("XObject")), ("Subtype", TestPdf.N("Form")), ("BBox", TestPdf.Box(0, 0, 200, 40)),
+                ("Resources", TestPdf.Dict(("Font", TestPdf.Dict(("F1", TestPdf.Ref(3)))), ("XObject", TestPdf.Dict(("Fm0", TestPdf.Ref(inner)))))))));
+        var stamp = pdf.Add(TestPdf.Dict(("Type", TestPdf.N("Annot")), ("Subtype", TestPdf.N("Stamp")), ("Rect", TestPdf.Box(72, 600, 272, 640)),
+            ("AP", TestPdf.Dict(("N", TestPdf.Ref(look))))));
+        ((PdfDictionary)pdf.Get(5)).Set(PdfName.Get("Annots"), new PdfArray([TestPdf.Ref(stamp)]));
+        using var doc = PdfDocument.Open(pdf.Build());
+
+        using var output = new MemoryStream();
+        PdfWriter.Write(doc, output, new PdfSaveOptions { Cleanup = CleanupItems.InvisibleText });
+        using var saved = PdfDocument.Open(output.ToArray());
+        var all = RedactionTests.Everything(saved);
+        Assert.DoesNotContain("Innen versteckt", all);
+        Assert.Contains("Stempel sichtbar", all);
+        Assert.Contains("Innen sichtbar", all);
+    }
+
+    /// <summary>
+    /// Invisible text in the appearance stream of an annotation (a stamp whose /AP shows a frame, a visible line and, in mode 3, a
+    /// sentence, plus a form with invisible text of its own): before, „Bereinigen“ with „Unsichtbarer Text“ left it there — only the
+    /// page content and its forms were cleaned. Now the appearance loses the invisible text, also in the form it calls; frame and
+    /// visible line stay, the annotation stays, and the finding counts the page.
+    /// </summary>
     [Fact]
     public void InvisibleTextInAnnotationAppearance_Removed()
     {

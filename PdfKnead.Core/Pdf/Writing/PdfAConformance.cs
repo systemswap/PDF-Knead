@@ -47,12 +47,6 @@ public enum PdfAConformance
     A1a,
 }
 
-/// <summary>
-/// The limits of a part (ISO 19005-1, 6.1.12, 6.2.2, 6.2.3.2; ISO 19005-2, 6.1.13, 6.2.3, 6.2.4.2): the largest real, the longest string in
-/// bytes, the most colourants of a DeviceN space, the highest major version of an ICC profile.
-/// </summary>
-internal readonly record struct PdfALimits(double Real, int String, int Colourants, int IccMajor);
-
 /// <summary>What a PDF/A part and level asks for.</summary>
 public static class PdfAParts
 {
@@ -66,12 +60,28 @@ public static class PdfAParts
     /// <summary>The flags as PDF/A asks for them: printed, and none of <see cref="FlagsNotAllowed"/>; the others stay.</summary>
     internal static Document.AnnotationFlags Printable(Document.AnnotationFlags flags) => (flags | Document.AnnotationFlags.Print) & ~FlagsNotAllowed;
 
-    /// <summary>The limits of the part: PDF/A-1 those of PDF 1.4 (reals ±32 767, strings 65 535 bytes, 8 colourants, ICC version 2), the
-    /// later parts those of PDF 1.7.</summary>
+    /// <summary>The limits of the part (ISO 19005-1, 6.1.12, 6.2.2, 6.2.3.2; ISO 19005-2, 6.1.13, 6.2.3, 6.2.4.2) — the largest real, the
+    /// longest string in bytes, the most colourants of a DeviceN space, the highest major version of an ICC profile, the most items of an
+    /// array: PDF/A-1 those of PDF 1.4 (reals ±32 767, strings 65 535 bytes, 8 colourants, ICC version 2, 8 191 items), the later parts
+    /// those of PDF 1.7. The values stand with the versions (<see cref="PdfFeatures.LimitsOf"/>).</summary>
     /// <param name="conformance">The part and level.</param>
     /// <returns>The limits.</returns>
-    internal static PdfALimits Limits(this PdfAConformance conformance) =>
-        conformance.Part() == 1 ? new PdfALimits(32767, 65535, 8, 2) : new PdfALimits(3.403e38, 32767, 32, 4);
+    internal static PdfVersionLimits Limits(this PdfAConformance conformance) => PdfFeatures.LimitsOf(conformance.BaseVersion());
+
+    /// <summary>The version of PDF a part builds on: PDF 1.4 for PDF/A-1, PDF 1.7 for PDF/A-2 and PDF/A-3, PDF 2.0 for PDF/A-4.</summary>
+    /// <param name="conformance">The part and level.</param>
+    /// <returns>The version; PDF 1.7 for <see cref="PdfAConformance.None"/>.</returns>
+    public static PdfVersion BaseVersion(this PdfAConformance conformance) => BaseVersionOf(conformance.Part());
+
+    /// <summary>The version of PDF a part builds on, by its number (<see cref="BaseVersion"/>).</summary>
+    /// <param name="part">The part of ISO 19005 (1 to 4).</param>
+    /// <returns>The version; PDF 1.7 for any other number.</returns>
+    public static PdfVersion BaseVersionOf(int part) => part switch
+    {
+        1 => PdfVersion.V14,
+        4 => PdfVersion.V20,
+        _ => PdfVersion.V17,
+    };
 
     /// <summary>The part of ISO 19005 (1, 2, 3 or 4); 0 for <see cref="PdfAConformance.None"/>.</summary>
     /// <param name="conformance">The part and level.</param>

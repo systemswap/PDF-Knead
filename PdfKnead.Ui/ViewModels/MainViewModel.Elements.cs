@@ -423,11 +423,6 @@ public sealed partial class MainViewModel
     /// <summary>Shows the window „EU-Vertrauensliste“ (set by the view).</summary>
     public Func<TrustListViewModel, Task>? ShowTrustList { get; set; }
 
-    /// <summary>
-    /// The certificate for signing on saving, as chosen in „Zertifikat“: the own one (created on first use with the name of the
-    /// signature; without a name the window opens), a file (its password is asked every time) or one from the system store.
-    /// </summary>
-    /// <returns>The certificate (owned by the caller), or null if there is none or the user cancelled; then the reason is shown.</returns>
     /// <summary>How often the password of a certificate file is asked before giving up with the reason.</summary>
     internal const int MaxPasswordAttempts = 3;
 
@@ -446,7 +441,12 @@ public sealed partial class MainViewModel
         return rows;
     }
 
+    /// <summary>
+    /// The certificate for signing on saving, as chosen in „Zertifikat“: the own one (created on first use with the name of the
+    /// signature; without a name the window opens), a file (its password is asked every time) or one from the system store.
+    /// </summary>
     /// <param name="chosen">A certificate chosen for one signature (<see cref="DigitalSigning.With"/>); null: the default of the settings.</param>
+    /// <returns>The certificate (owned by the caller), or null if there is none or the user cancelled; then the reason is shown.</returns>
     private async Task<SigningCertificate?> SigningCertificateAsync(SigningCertificateChoice? chosen = null)
     {
         var settings = Services.UserSettings.Current;

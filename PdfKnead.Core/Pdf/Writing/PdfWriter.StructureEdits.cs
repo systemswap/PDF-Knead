@@ -69,7 +69,7 @@ public static partial class PdfWriter
 
             public PdfDictionary SourceRoot => sourceRoot;
 
-            public bool Pdf20 => session.Pdf20;
+            public bool Namespaces => session.VersionHas(PdfFeature.StructureNamespaces);
 
             public int PageCount => session._pages.Count;
 

@@ -60,6 +60,9 @@ public sealed class HiddenContentTests
         foreach (var widget in widgets)
         {
             widget.Set(PdfName.Get("P"), TestPdf.Ref(5));
+            // the appearance is a stream and so an object of its own (ISO 32000-2, 7.3.8.1)
+            if (widget.GetDictionary(PdfName.Get("AP")) is { } looks && looks.GetRaw(PdfName.Get("N")) is PdfStream look)
+                looks.Set(PdfName.Get("N"), TestPdf.Ref(pdf.Add(look)));
             refs.Add(TestPdf.Ref(pdf.Add(widget)));
         }
         page.Set(PdfName.Get("Annots"), refs);

@@ -51,10 +51,6 @@ internal static class DataKeepCheck
     /// <summary>Attributes of a field a widget inherits (ISO 32000-2, 12.7.4.1 and 12.7.4.3, Tables 226, 228, 231).</summary>
     private static readonly string[] FieldInherited = ["FT", "Ff", "V", "DV", "DA", "Q", "DS", "RV", "MaxLen"];
 
-    /// <summary>
-    /// The writer's own decisions about keys of the standard, by kind (the key and what happened, the start of the path), each with the entry
-    /// in docs/FEHLERGEDAECHTNIS.md that decided it.
-    /// </summary>
     /// <summary>The entries of a font descriptor (ISO 32000-2, Tables 120–122).</summary>
     private static readonly HashSet<string> FontDescriptorKeys =
     [
@@ -63,6 +59,10 @@ internal static class DataKeepCheck
         "Style", "Lang", "FD", "CIDSet",
     ];
 
+    /// <summary>
+    /// The writer's own decisions about keys of the standard, by kind (the key and what happened, the start of the path), each with the entry
+    /// in docs/FEHLERGEDAECHTNIS.md that decided it.
+    /// </summary>
     private static readonly (string Kind, string Path, string Reason)[] Decisions =
     [
         ("/Producer Wert anders", "Info", "eigenes /Producer und /ModDate beim Speichern (FG 613, 810)"),
@@ -251,7 +251,7 @@ internal static class DataKeepCheck
                     // 2.0: a PostScript XObject becomes an empty form, so that its "Do" still names an XObject (ISO 32000-2, 8.8.2; FG 1127, 1128) — the
                     // whole object, its box and data, is that form
                     if (s.Dictionary.GetName(PdfName.Subtype)?.Value == "PS" && t.Dictionary.GetName(PdfName.Subtype)?.Value == "Form" &&
-                        version >= PdfVersion.V20)
+                        PdfFeatures.Outdated(PdfFeature.PostScriptXObjects, version))
                     {
                         Note(strict, "als leere Form", path, "in PDF 2.0 gibt es keine PostScript-XObjects: als leere Form geschrieben (ISO 32000-2, 8.8.2; FG 1127, 1128)");
                         return;
@@ -302,7 +302,7 @@ internal static class DataKeepCheck
                     if (v is not PdfArray br)
                     {
                         // 2.0: a blend mode as an array of choices becomes the name the display takes (ISO 32000-2, 11.3.5; FG 1127)
-                        Note(strict, "Typ anders", path, LastKey(path) == "BM" && v is PdfName && version >= PdfVersion.V20
+                        Note(strict, "Typ anders", path, LastKey(path) == "BM" && v is PdfName && PdfFeatures.Outdated(PdfFeature.BlendModeArray, version)
                             ? "in PDF 2.0 ist /BM ein Name: der, den die Anzeige nimmt (ISO 32000-2, 11.3.5; FG 1127)" : null);
                         return;
                     }
@@ -329,7 +329,7 @@ internal static class DataKeepCheck
                     }
                     // 2.0: /Compatible is no blend mode of ISO 32000-2 — written as /Normal, which is how it acts (11.3.5; FG 1253)
                     if (LastKey(path) == "BM" && u is PdfName { Value: "Compatible" } && v is PdfName { Value: "Normal" } &&
-                        version >= PdfVersion.V20)
+                        PdfFeatures.Outdated(PdfFeature.BlendModeCompatible, version))
                     {
                         Note(strict, "Wert anders", path, "in PDF 2.0 gibt es /BM /Compatible nicht: als /Normal geschrieben, wie es wirkt (ISO 32000-2, 11.3.5; FG 1253)");
                         return;
@@ -343,11 +343,11 @@ internal static class DataKeepCheck
         private string? Deprecated20(PdfDictionary owner, string path, string key, PdfObject value)
         {
             var subtype = owner.GetName(PdfName.Subtype)?.Value;
-            if (key is "PS" or "Subtype2" && subtype == "Form") return "in PDF 2.0 veraltet: PostScript an Formen (ISO 32000-2, 8.10.2; FG 1127)";
-            if (key == "OPI" && subtype is "Form" or "Image") return "in PDF 2.0 veraltet: OPI an Bildern und Formen (ISO 32000-2, 8.9.5.1, 8.10.2; FG 1131)";
+            if (key is "PS" or "Subtype2" && subtype == "Form" && PdfFeatures.Outdated(PdfFeature.FormPostScript, version)) return "in PDF 2.0 veraltet: PostScript an Formen (ISO 32000-2, 8.10.2; FG 1127)";
+            if (key == "OPI" && subtype is "Form" or "Image" && PdfFeatures.Outdated(PdfFeature.OpiDictionaries, version)) return "in PDF 2.0 veraltet: OPI an Bildern und Formen (ISO 32000-2, 8.9.5.1, 8.10.2; FG 1131)";
             var graphicsState = owner.GetName(PdfName.Type)?.Value == "ExtGState" || path.Contains("/ExtGState/", StringComparison.Ordinal);
             var softMask = owner.GetName(PdfName.Type)?.Value == "Mask" || owner.GetName(PdfName.Get("S"))?.Value is "Luminosity" or "Alpha" && owner.ContainsKey(PdfName.Get("G"));
-            if (key is "TR" or "TR2" && graphicsState && !softMask && Transfer(value, true))
+            if (PdfFeatures.Outdated(PdfFeature.TransferFunctions, version) && key is "TR" or "TR2" && graphicsState && !softMask && Transfer(value, true))
                 return "in PDF 2.0 veraltet: Transferfunktionen des Grafikzustands (ISO 32000-2, Tabelle 57; FG 1127)";
             return null;
 
@@ -381,7 +381,7 @@ internal static class DataKeepCheck
                 return;
             }
             // 2.0: /Name of a font goes, also where its kind does not know it (Type 0) or /Subtype is missing — every font but Type 3 (FG 702, 812)
-            if (key == "Name" && version >= PdfVersion.V20 && owner?.GetName(PdfName.Type)?.Value == "Font" &&
+            if (key == "Name" && PdfFeatures.Outdated(PdfFeature.FontName, version) && owner?.GetName(PdfName.Type)?.Value == "Font" &&
                 owner.GetName(PdfName.Subtype)?.Value != "Type3")
             {
                 Note(false, "fehlt", path, "in PDF 2.0 veraltet bei Schriften außer Typ 3 (FG 702, 812)");
@@ -389,7 +389,7 @@ internal static class DataKeepCheck
             }
             // 2.0: what chapter 8 deprecates goes (FG 1127, 1131) — /PS and /Subtype2 of a form, /TR and /TR2 of a graphics state (not of a soft
             // mask, and only a transfer function: the /TR of a role map stays, FG 1135), /OPI of images and forms
-            if (version >= PdfVersion.V20 && owner is not null && Deprecated20(owner, path, key, u) is { } deprecated)
+            if (owner is not null && Deprecated20(owner, path, key, u) is { } deprecated)
             {
                 Note(false, "fehlt", path, deprecated);
                 return;
@@ -579,7 +579,7 @@ internal static class DataKeepCheck
         /// it, the widgets of a form that asks readers to draw them (/NeedAppearances, deprecated) get theirs anew (FG 373, 815).
         /// </summary>
         private bool Settled(PdfDictionary annotation) =>
-            version >= PdfVersion.V20 && (!(Resolve(a, annotation.GetRaw(PdfName.Get("AP"))) is PdfDictionary ap &&
+            PdfFeatures.Has(PdfFeature.AppearanceStreamRequired, version) && (!(Resolve(a, annotation.GetRaw(PdfName.Get("AP"))) is PdfDictionary ap &&
                                                              Resolve(a, ap.GetRaw(PdfName.Get("N"))) is PdfStream or PdfDictionary { Count: > 0 }) ||
                 annotation.GetName(PdfName.Subtype)?.Value == "Widget" && a.Catalog?.GetDictionary(PdfName.Get("AcroForm"))?.GetBoolean(PdfName.Get("NeedAppearances")) == true);
 
@@ -651,7 +651,7 @@ internal static class DataKeepCheck
             try
             {
                 // with the repairs that keep the meaning, as written for the version (FG 1131: „F“, dash phase, /L of inline images in 2.0)
-                return ContentConformance.CanonicalSyntax(a.GetStreamData(s), version >= PdfVersion.V20) is { } canonical &&
+                return ContentConformance.CanonicalSyntax(a.GetStreamData(s), PdfFeatures.Has(PdfFeature.InlineImageLength, version)) is { } canonical &&
                        canonical.AsSpan().SequenceEqual(b.GetStreamData(t));
             }
             catch (Exception e) when (e is Core.Pdf.PdfException or InvalidDataException or InvalidOperationException)
@@ -689,15 +689,15 @@ internal static class DataKeepCheck
         /// </summary>
         private byte[]? InlineImagesPlaced(byte[] content)
         {
-            var pdf20 = version >= PdfVersion.V20;
+            var sizeLimit = PdfFeatures.Has(PdfFeature.InlineImageSizeLimit, version);
             var names = new List<PdfName>();
             var rewritten = InlineImageConformance.Rewrite(content, content.Length, _ =>
             {
                 var name = InlineImageConformance.FreeName(n => names.Contains(n));
                 names.Add(name);
                 return name;
-            }, pdf20);
-            return rewritten is null ? null : ContentConformance.CanonicalSyntax(rewritten, pdf20) ?? rewritten;
+            }, sizeLimit);
+            return rewritten is null ? null : ContentConformance.CanonicalSyntax(rewritten, PdfFeatures.Has(PdfFeature.InlineImageLength, version)) ?? rewritten;
         }
 
         /// <summary>The page's content streams as the writer joins them before it places inline images: each decoded, a line feed after each (also after a single one).</summary>

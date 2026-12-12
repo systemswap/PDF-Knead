@@ -87,6 +87,11 @@ internal static class PredefinedCMaps
     /// Whether the ordering (CIDSystemInfo) is one of the CJK character collections Japan1, GB1, CNS1, Korea1 or KR (Adobe-KR-9, which
     /// ISO 32000-2, 9.7.5.2 requires a reader to support; its CIDs differ from Korea1; docs/FEHLERGEDAECHTNIS.md, No. 570).
     /// </summary>
+    /// <remarks>
+    /// S-B B60: Adobe-Korea1 (and Adobe-Japan2, which has no predefined CMap here and is read from the data of the file) is deprecated
+    /// (ISO 32000-2, 4.2), and what is deprecated should be passed over in a file of version 2.0 (3.15) — such fonts are read in every
+    /// version: passing them over would leave the text of the file unreadable and unsearchable.
+    /// </remarks>
     public static bool IsCjk(string? ordering) => ordering is "Japan1" or "GB1" or "CNS1" or "Korea1" or "KR";
 
     /// <summary>

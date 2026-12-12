@@ -7,7 +7,6 @@ using PdfKnead.Rendering;
 
 namespace PdfKnead.ViewModels;
 
-/// <summary>A page in the page panel: number, format, aspect ratio for the placeholder.</summary>
 /// <summary>The symbol at the top right of a tile.</summary>
 public enum PageBadge
 {
@@ -19,6 +18,7 @@ public enum PageBadge
     Discarded,
 }
 
+/// <summary>A page in the page panel: number, format, aspect ratio for the placeholder.</summary>
 public sealed partial class PageViewModel(PageItem item, int index) : ObservableObject
 {
     /// <summary>Width of the placeholder in the page panel; the height follows the aspect ratio.</summary>
@@ -139,7 +139,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
 
     /// <summary>Zoom factor; 1 = 100 % (one inch of paper = one inch on screen at 96 dpi).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ZoomPercent), nameof(ZoomText))]
+    [NotifyPropertyChangedFor(nameof(ZoomPercent), nameof(ZoomSliderPercent), nameof(ZoomText))]
     public partial double Zoom { get; set; } = 1;
 
     /// <summary>Zoom mode; on opening the whole page is visible (A0 plans are scaled down as well).</summary>
@@ -166,6 +166,28 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
         {
             ZoomMode = ZoomMode.Custom;
             Zoom = Math.Clamp(value / 100, MinZoom, MaxZoom);
+        }
+    }
+
+    /// <summary>The left end of the zoom slider in the status bar, in percent.</summary>
+    public const double ZoomSliderMin = 10;
+
+    /// <summary>The right end of the zoom slider in the status bar, in percent.</summary>
+    public const double ZoomSliderMax = 800;
+
+    /// <summary>
+    /// The zoom as the slider in the status bar shows it: the zoom in percent, held at the nearest end of the slider where the
+    /// zoom lies beyond it. The slider covers the part of the span that is set by hand; a zoom outside it — a destination, the
+    /// mouse wheel, a very large page fitted into the window — leaves the slider at its end and is not pulled back into its
+    /// range (docs/FEHLERGEDAECHTNIS.md, No. 1368). Setting it sets <see cref="ZoomPercent"/>, unless the value is the one shown.
+    /// </summary>
+    public double ZoomSliderPercent
+    {
+        get => Math.Clamp(Zoom * 100, ZoomSliderMin, ZoomSliderMax);
+        set
+        {
+            if (Math.Abs(value - ZoomSliderPercent) < 1e-9) return;
+            ZoomPercent = value;
         }
     }
 

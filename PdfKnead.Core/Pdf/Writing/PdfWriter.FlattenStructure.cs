@@ -107,7 +107,7 @@ public static partial class PdfWriter
             attributes.Set(PdfName.Get("O"), PdfName.Get("PrintField"));
             attributes.Set(PdfName.Get("Role"), PdfName.Get(role));
             if (role is "rb" or "cb")
-                attributes.Set(PdfName.Get(Pdf20 ? "Checked" : "checked"),
+                attributes.Set(PdfName.Get(VersionHas(PdfFeature.PrintFieldCheckedCapitalised) ? "Checked" : "checked"),
                     PdfName.Get(widget.GetName(PdfName.Get("AS")) is { } state && state.Value != "Off" ? "on" : "off"));
             if (FieldValue(widget, PdfName.Get("TU")) is PdfString { Bytes.Length: > 0 } tooltip) attributes.Set(PdfName.Get("Desc"), tooltip);
             return attributes;

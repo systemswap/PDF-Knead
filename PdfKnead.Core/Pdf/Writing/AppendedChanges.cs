@@ -133,7 +133,9 @@ public static class AppendedChanges
         using var buffer = SaveBuffer.Create(main.FileSize);
         // the content of the file as stored: an appearance only the repairs of saving changed would count as changed and be appended — the
         // update carries what is new, new content of its own is written as the version asks (docs/FEHLERGEDAECHTNIS.md, No. 1131)
-        PdfWriter.Write(main, pages, buffer, options with { ObjectStreams = false, ContentAsStored = true }, cancel);
+        // in the version of the file appended to, whatever version was asked for: the new parts go into that file, and a part written as
+        // another version has it would not belong there (docs/FEHLERGEDAECHTNIS.md, No. 1340)
+        PdfWriter.Write(main, pages, buffer, options with { ObjectStreams = false, ContentAsStored = true, Version = PdfWriter.WritableVersion(main.Version) }, cancel);
         using var rewritten = PdfDocument.Open(SaveBuffer.Source(buffer));
         if (rewritten.PageCount != main.PageCount) throw NotAppendable();
         var update = new IncrementalUpdate(main);

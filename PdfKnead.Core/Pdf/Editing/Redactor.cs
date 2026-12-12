@@ -571,19 +571,6 @@ public static partial class Redactor
     }
 
     /// <summary>
-    /// A point a path passes through (end points of m and l — also a lone m —, and 16 steps along each curve; not the control points, which
-    /// may lie anywhere in its hull) that lies under an area beyond a seam at its edge — 0.5 pt, for a stroke its width more (cutting leaves
-    /// a stroke reach + 0.5 pt short of the area, and a thick stroke over a narrow area is not cut at all) — and not on the edge of an area
-    /// or a piece (a cut fill ends on the edge; where areas overlap that point lies inside the other). The invariant of cutting paths: no
-    /// coordinate of what was redacted stays in the content. The same rule the check of the command line applies (docs/FEHLERGEDAECHTNIS.md,
-    /// No. 449).
-    /// </summary>
-    /// <param name="ctm">User space → page.</param>
-    /// <param name="lineWidth">The line width in user space; 0 for a fill or a path that paints nothing.</param>
-    /// <param name="areas">The areas (page space).</param>
-    /// <param name="edges">The edges a point may lie on.</param>
-    /// <returns>The point and its area; null if there is none.</returns>
-    /// <summary>
     /// Whether the line of a path comes within <paramref name="reach"/> (page space) of an area: its straight pieces exactly (against the
     /// area grown by the reach), a curve by the box of its control points; a subpath of a single point as that point (a cap paints a dot).
     /// A path whose line is nowhere near paints nothing under the areas when only stroked (<see cref="Observer.StrokeLine"/>).
@@ -663,6 +650,19 @@ public static partial class Redactor
         }
     }
 
+    /// <summary>
+    /// A point a path passes through (end points of m and l — also a lone m —, and 16 steps along each curve; not the control points, which
+    /// may lie anywhere in its hull) that lies under an area beyond a seam at its edge — 0.5 pt, for a stroke its width more (cutting leaves
+    /// a stroke reach + 0.5 pt short of the area, and a thick stroke over a narrow area is not cut at all) — and not on the edge of an area
+    /// or a piece (a cut fill ends on the edge; where areas overlap that point lies inside the other). The invariant of cutting paths: no
+    /// coordinate of what was redacted stays in the content. The same rule the check of the command line applies (docs/FEHLERGEDAECHTNIS.md,
+    /// No. 449).
+    /// </summary>
+    /// <param name="ctm">User space → page.</param>
+    /// <param name="lineWidth">The line width in user space; 0 for a fill or a path that paints nothing.</param>
+    /// <param name="areas">The areas (page space).</param>
+    /// <param name="edges">The edges a point may lie on.</param>
+    /// <returns>The point and its area; null if there is none.</returns>
     internal static (double X, double Y, RectD Area)? PathPointUnder(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<float> points, Matrix ctm, double lineWidth,
         IReadOnlyList<RectD> areas, IReadOnlyList<RectD> edges)
     {
@@ -917,11 +917,11 @@ public static partial class Redactor
     /// under a bar stayed because its shape lay below it (docs/FEHLERGEDAECHTNIS.md, No. 196). <paramref name="verify"/>: the
     /// thresholds of the cross-check.
     /// </summary>
-    /// <summary>
+    /// <remarks>
     /// Whether a character goes under the bars: by its shape (<paramref name="ink"/>) together with its cell — an invisible one, and one whose
     /// shape is empty (an outline without area, as a damaged font program gives it), by its cell alone: an empty shape counted as the point of
     /// its origin, which lay beside the bar, and the character's text stayed in the file under it (docs/FEHLERGEDAECHTNIS.md, No. 377).
-    /// </summary>
+    /// </remarks>
     internal static bool GlyphRemoved(List<RectD> rects, RectD cell, RectD ink, Matrix cellToPage, bool verify = false, bool invisible = false)
     {
         var (fraction, rotated, inkAlone) = verify ? (VerifyCoverage, VerifyCoverage, 0.9) : (GlyphCoverage, RotatedGlyphCoverage, InkAloneCoverage);
@@ -1304,7 +1304,6 @@ public static partial class Redactor
         return copy;
     }
 
-    /// <summary>Page content concatenated (as the interpreter reads it).</summary>
     /// <summary>
     /// The content of a page as the display reads it (<see cref="PageInterpreter.PageContent(PdfDocument, PdfDictionary)"/>): the rewriter numbers
     /// the operators as the display reported them. It read them with a function of its own — a part that could not be decoded broke the
@@ -2474,7 +2473,7 @@ public static partial class Redactor
             var paint = new ResourceUsage.PatternState();
             // a moved block: the move of its patterns (default space of this stream) while it lasts, with q/Q
             Matrix? heldPatterns = null;
-            var patternStack = new Stack<Matrix?>();
+            var patternStack = new SavedStates<Matrix?>();
             var tainted = new HashSet<PdfName>();    // patterns with text or images under an area
             // Text as a clip (modes 4–7, as the display has them: scope.ClipGlyphs): if every character of a text object that adds to the
             // clip goes, the clip must become empty — readers differ on a text clip without characters (some clip nothing), and what was
@@ -2758,7 +2757,7 @@ public static partial class Redactor
                 switch (op)
                 {
                     case "q":
-                        if (patternStack.Count < 4096) patternStack.Push(heldPatterns);
+                        patternStack.Save(heldPatterns);
                         if (scope.Transforms.TryGetValue(number, out var blockMove))
                         {
                             // a moved block (an image or drawing with its clip): the matrix right after its "q"
@@ -2769,7 +2768,7 @@ public static partial class Redactor
                         }
                         break;
                     case "Q":
-                        if (patternStack.Count > 0) heldPatterns = patternStack.Pop();
+                        if (patternStack.TryRestore(out var restoredPatterns)) heldPatterns = restoredPatterns;
                         break;
                     case "BT":
                         clipEmptied = clipKept = false;
@@ -3577,12 +3576,6 @@ public static partial class Redactor
                     key.Resources is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(key.Resources));
         }
 
-        /// <summary>
-        /// Image with blacked-out pixels under the areas, as a new image XObject (for this page only); null if it cannot be read
-        /// (it is then dropped entirely). Image XObjects and inline images are blacked out in their own samples (<see cref="ImageBlanker"/>;
-        /// an inline image as a stream of its own, written back as an XObject) — JPEG and JPEG 2000 through the own decoders in their own
-        /// channels; only what they cannot read goes the way of the display, refined the same way.
-        /// </summary>
         /// <summary>The work left for the images of this page (<see cref="ImageBlanker.PageBudget"/>).</summary>
         private readonly ImageBlanker.PageBudget _budget = new();
 
@@ -3621,6 +3614,12 @@ public static partial class Redactor
         private static readonly PdfName AlternatesKey = PdfName.Get("Alternates"), DefaultForPrintingKey = PdfName.Get("DefaultForPrinting"),
             AlternateImageKey = PdfName.Get("Image"), OptionalContentKey = PdfName.Get("OC");
 
+        /// <summary>
+        /// Image with blacked-out pixels under the areas, as a new image XObject (for this page only); null if it cannot be read
+        /// (it is then dropped entirely). Image XObjects and inline images are blacked out in their own samples (<see cref="ImageBlanker"/>;
+        /// an inline image as a stream of its own, written back as an XObject) — JPEG and JPEG 2000 through the own decoders in their own
+        /// channels; only what they cannot read goes the way of the display, refined the same way.
+        /// </summary>
         private PdfStream? BlankOwnImage(Matrix imageToPage, PdfStream? stream, InlineImage? inline, PdfDictionary? resources)
         {
             // an inline image in its own samples too: its dictionary as that of an XObject (full keys and values only — kept abbreviations
@@ -4146,11 +4145,6 @@ public static partial class Redactor
             }
         }
 
-        /// <summary>
-        /// The redacted copy of the tiling pattern the path operator paints with (its cell, <see cref="Scope.PatternCells"/>), with what
-        /// is under the areas removed as in a form; null if nothing in it is affected. The original is written only if something else
-        /// still paints with it.
-        /// </summary>
         /// <summary>Two moves of patterns one after the other: <paramref name="inner"/> (of the object), then <paramref name="outer"/> (of its block).</summary>
         private static Matrix? Along(Matrix? inner, Matrix? outer) =>
             inner is { } i ? outer is { } o ? i * o : i : outer;
@@ -4223,6 +4217,11 @@ public static partial class Redactor
             return pattern is PdfStream stream ? new PdfStream(dict, StreamContent(doc, stream)) : dict;
         }
 
+        /// <summary>
+        /// The redacted copy of the tiling pattern the path operator paints with (its cell, <see cref="Scope.PatternCells"/>), with what
+        /// is under the areas removed as in a form; null if nothing in it is affected. The original is written only if something else
+        /// still paints with it.
+        /// </summary>
         private PdfStream? CellCopy(Scope scope, int op, bool stroke)
         {
             if (!scope.PatternCells.TryGetValue((op, stroke), out var cell) || !cell.Scope.HasWork) return null;
@@ -4251,7 +4250,6 @@ public static partial class Redactor
             WriteOperator(output, [new Operand(m.A), new Operand(m.B), new Operand(m.C), new Operand(m.D), new Operand(m.E), new Operand(m.F)], "cm");
         }
 
-        /// <summary>New images before an operator: each in q … Q, cut to its clip (four corners in the space there) if it has one.</summary>
         /// <summary>The clips to set before an operator (<see cref="ContentEditPlan.ClipsBefore"/>), those with finite corners; null if none.</summary>
         private static List<(double X, double Y)[]>? ClipsBefore(Scope scope, int op) =>
             scope.ClipsBefore.TryGetValue(op, out var clips) && clips.Where(c => c.Length >= 3 && c.All(p => double.IsFinite(p.X) && double.IsFinite(p.Y))).ToList() is
@@ -4265,6 +4263,7 @@ public static partial class Redactor
             output.Write("h W n\n"u8);
         }
 
+        /// <summary>New images before an operator: each in q … Q, cut to its clip (four corners in the space there) if it has one.</summary>
         private void WriteInserts(MemoryStream output, PdfDictionary resources, List<(PdfStream Image, Matrix Place, (double X, double Y)[]? Clip)> inserts)
         {
             foreach (var (image, place, clip) in inserts)

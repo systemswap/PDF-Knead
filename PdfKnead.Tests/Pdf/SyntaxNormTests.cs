@@ -59,14 +59,14 @@ public sealed partial class SyntaxNormTests
     }
 
     /// <summary>
-    /// 7.2.3: curly braces are delimiters only in PostScript calculator functions, elsewhere regular characters. PDF-Knead reads them as
-    /// delimiters everywhere, as widely used readers do (sonderregeln.md, S-A A64), and writes them in names only as #7B and #7D — so every
-    /// reader reads the same name.
+    /// 7.2.3: curly braces are delimiters only in PostScript calculator functions, elsewhere regular characters. PDF-Knead reads them
+    /// so and writes them in names only as #7B and #7D — readers in use end a name at a brace, the written form every reader reads as
+    /// the same name.
     /// </summary>
     [Fact]
-    public void CurlyBraces_ReadAsDelimiters_WrittenEscapedInNames()
+    public void CurlyBraces_AreRegularCharacters_WrittenEscapedInNames()
     {
-        Assert.Equal(["a", "{", "b"], Tokens("/a{b").Select(t => t.Text));
+        Assert.Equal(["a{b"], Tokens("/a{b").Select(t => t.Text));
         Assert.Equal("/a#7Bb#7D", Encoding.ASCII.GetString(Written(PdfName.Get("a{b}"))));
     }
 
@@ -180,7 +180,7 @@ public sealed partial class SyntaxNormTests
 
     /// <summary>
     /// 7.3.4.2: the writer escapes unbalanced parentheses and the backslash, and writes CR and LF as \r and \n — a raw CR would be read back as
-    /// LF. Every byte value survives writing and reading.
+    /// LF. Every byte value survives writing and reading. No end of line stands raw in the string: the writer never splits one over lines.
     /// </summary>
     [Fact]
     public void LiteralString_EveryByte_SurvivesWriting()
@@ -188,6 +188,7 @@ public sealed partial class SyntaxNormTests
         var bytes = Enumerable.Range(0, 256).Select(b => (byte)b).Concat("()\r\n\r)("u8.ToArray()).ToArray();
         var written = Written(new PdfString(bytes));
         Assert.DoesNotContain((byte)'\r', written);
+        Assert.DoesNotContain((byte)'\n', written);
         Assert.Equal(bytes, ((PdfString)Parse(Encoding.Latin1.GetString(written))).Bytes);
     }
 

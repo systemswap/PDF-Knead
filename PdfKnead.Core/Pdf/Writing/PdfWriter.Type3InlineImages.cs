@@ -52,7 +52,7 @@ public static partial class PdfWriter
         /// </summary>
         private void PlanType3InlineImages()
         {
-            if (!Pdf20 || _options.ContentAsStored || _pdfA is not null && _pdfA.Part.Part() != 4) return;
+            if (!VersionHas(PdfFeature.InlineImageSizeLimit) || _options.ContentAsStored || _pdfA is not null && _pdfA.Part.Part() != 4) return;
             var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
             var fonts = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
             foreach (var item in _pages)
@@ -112,7 +112,7 @@ public static partial class PdfWriter
                         var name = Free();
                         images.Add((name, InlineImageConformance.AsXObject(image, fontResources)));
                         return name;
-                    }, pdf20: true);
+                    }, sizeLimit: true);
                     if (rewritten is not null) _glyphPlans[at] = new Type3GlyphPlan([], ContentConformance.CanonicalSyntax(rewritten, true) ?? rewritten);
                     continue;
                 }

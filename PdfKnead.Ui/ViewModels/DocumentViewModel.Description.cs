@@ -62,6 +62,12 @@ public partial class DocumentViewModel
     [RelayCommand]
     private void ApplyDescription()
     {
+        // Title, language and the display of the title are written into the document: bit 4 (ISO 32000-2, 7.6.4.2, Table 22; No. 1350)
+        if (!CanModifyContent)
+        {
+            Notify(Tr.T("Dieses Dokument erlaubt keine Änderungen (Rechte der Datei) — aufheben mit Sicher → Einschränkungen entfernen."));
+            return;
+        }
         var change = new DescriptionChange(EditTitle.Trim(), EditLanguage.Trim(), EditDisplayTitle);
         DescriptionOnSave = change == FileDescription() ? null : change;
         OnPropertyChanged(nameof(Properties));

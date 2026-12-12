@@ -132,6 +132,34 @@ public static class PdfLimits
     /// <summary>Highest object number an appended update may use (ISO 32000-2:2020, Annex C: at most 8,388,607 indirect objects).</summary>
     public const int MaxObjectNumber = 8_388_607;
 
+    /// <summary>
+    /// The largest byte offset an entry of a classic cross-reference table can name: ten decimal digits (ISO 32000-2, 7.5.4;
+    /// ISO 32000-1, Annex C.2, where the limit of 10^10 bytes for a file with such a table is stated). A cross-reference stream
+    /// has no such limit.
+    /// </summary>
+    public const long MaxTableOffset = 9_999_999_999;
+
+    /// <summary>The byte offset of an object as an entry of a classic cross-reference table may name it.</summary>
+    /// <param name="offset">The offset of the object from the start of the file.</param>
+    /// <returns>The offset, unchanged.</returns>
+    /// <exception cref="PdfLimitException">The offset has more than ten digits: the table cannot name it, and a shortened
+    /// entry would point to another place of the file (docs/FEHLERGEDAECHTNIS.md, No. 1356).</exception>
+    public static long TableOffset(long offset) => offset is >= 0 and <= MaxTableOffset
+        ? offset
+        : throw new PdfLimitException(Localization.Tr.T("Die Datei wird größer als 10 GB und lässt sich so nicht speichern: die Querverweistabelle fasst so große Abstände nicht."));
+
+    /// <summary>
+    /// The bytes of a string the program writes into a content stream itself: the length a reader has to take there
+    /// (ISO 32000-1, Annex C.2, Table C.1; a longer text is written as several strings).
+    /// </summary>
+    public const int MaxOwnContentString = 32767;
+
+    /// <summary>
+    /// How many graphics states the operator q may save one above the other while a content stream runs; a q beyond it saves
+    /// nothing, and neither does its Q restore. ISO 32000-1, Annex C.2 expects a reader to take 28.
+    /// </summary>
+    public const int MaxGraphicsStateDepth = 512;
+
     /// <summary>Maximum depth of the page tree.</summary>
     public const int MaxPageTreeDepth = 128;
 
@@ -173,6 +201,13 @@ public static class PdfLimits
 
     /// <summary>The most entries of an /AF array (associated files) that are looked at.</summary>
     public const int MaxAssociatedFiles = 10_000;
+
+    /// <summary>
+    /// The most operands a content stream parser keeps for the next operator; of more only the last are kept, so values
+    /// without an operator do not accumulate. No operator of ISO 32000-2 takes more (the widest take the components of
+    /// a colour, <see cref="MaxComponents"/>, and a pattern name).
+    /// </summary>
+    public const int MaxPendingOperands = 64;
 
     /// <summary>The deepest nesting of colour spaces (a colour space as the base or alternate of another) that is read.</summary>
     public const int MaxColorSpaceNesting = 8;

@@ -55,9 +55,9 @@ public static partial class PdfWriter
                 foreach (var entry in plan.NamespaceEntries())
                     if (entry is PdfReference reference && Current(main, reference) is { } space) _copyNamespaces.Add((plan.Written(entry), space, main));
             }
-            var spaces = new MergedNamespaces { Roles = root.GetDictionary(RoleMapKey), Root = root, To17 = !Pdf20 };
+            var spaces = new MergedNamespaces { Roles = root.GetDictionary(RoleMapKey), Root = root, To17 = !VersionHas(PdfFeature.StructureNamespaces) };
             var own = root.Get(NamespacesKey) as PdfArray;
-            if (!Pdf20 && _copyNamespaces.Count > 0) return null;   // the copy itself with namespaces below 2.0: as before
+            if (!VersionHas(PdfFeature.StructureNamespaces) && _copyNamespaces.Count > 0) return null;   // the copy itself with namespaces below 2.0: as before
             if (spaces.To17)
             {
                 if (own is null) return spaces;

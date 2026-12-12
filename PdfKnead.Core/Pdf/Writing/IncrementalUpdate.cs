@@ -19,6 +19,8 @@ namespace PdfKnead.Core.Pdf.Writing;
 /// cross-reference section has the same form as the newest one of the file (table or stream). An encrypted file is updated with its own
 /// key; <see cref="CanAppend"/> says whether a file qualifies. A file that asks for a MAC (ISO/TS 32004) gets one for the new revision where
 /// MACs are written (<see cref="Security.PdfMac.WritingOn"/>): standalone in the trailer (6.5.1), or attached to the signature the update adds (6.5.2).
+/// The objects the update adds pass the gate of the writer (<see cref="WriteGate"/>) against the version of the file; where they need a later
+/// one, the catalogue of the update says so (<see cref="PassTheGate"/>).
 /// </remarks>
 public sealed class IncrementalUpdate
 {
@@ -28,6 +30,9 @@ public sealed class IncrementalUpdate
     private readonly SortedDictionary<int, (int Generation, PdfObject Value)> _objects = [];
     private readonly Dictionary<int, long> _offsets = [];
     private int _next;
+
+    /// <summary>The first number the update gives out: objects from here on are new, those below replace objects of the file.</summary>
+    private readonly int _firstNew;
 
     /// <summary>The new revision gets a MAC (ISO/TS 32004, 6.5): the file asks for one and MACs are written.</summary>
     private readonly bool _mac;
@@ -51,6 +56,7 @@ public sealed class IncrementalUpdate
         // object under such a number would hide an existing one (S-A A07)
         var size = doc.Trailer.GetInteger(PdfName.Get("Size")) ?? 0;
         _next = (int)Math.Clamp(Math.Max(size, doc.HighestObjectNumber + 1L), 1, PdfLimits.MaxObjectNumber);
+        _firstNew = _next;
     }
 
     /// <summary>
@@ -162,8 +168,36 @@ public sealed class IncrementalUpdate
     /// <exception cref="NotAppendableException">As for <see cref="WriteTo"/>.</exception>
     public long WriteUpdateTo(Stream output) => Write(output, Trailer());
 
+    /// <summary>
+    /// The objects of the update through the gate of the writer (<see cref="WriteGate"/>), against the version of the file appended to: the
+    /// whole chain over the objects the update adds; of a replaced catalogue only what it declares. A replaced object is otherwise written as
+    /// it was handed in — its entries stood in the file before, and a signature covers them. Where the update needs a later version than
+    /// the file has, its catalogue says so with /Version (ISO 32000-2, 7.5.2 and 7.7.2, Table 29: the entry is there for updates) — the
+    /// catalogue the update writes anyway, or a copy of the file's (docs/FEHLERGEDAECHTNIS.md, No. 1340).
+    /// </summary>
+    private void PassTheGate()
+    {
+        var target = WriteTarget.OfFile(_doc);
+        var needed = target.Version;
+        var context = new GateContext(target, (version, _) => needed = PdfVersion.Max(needed, version));
+        var root = _doc.Trailer.GetRaw(PdfName.Root) as PdfReference;
+        foreach (var number in _objects.Keys.ToList())
+        {
+            var (generation, value) = _objects[number];
+            if (number >= _firstNew) _objects[number] = (generation, WriteGate.Pass(value, context));
+            else if (number == root?.Id.Number) WriteGate.DeclaredExtensions(value, context);
+        }
+        if (needed <= target.Version || root is null) return;
+        var written = _objects.TryGetValue(root.Id.Number, out var replaced) ? replaced.Value as PdfDictionary : _doc.Catalog;
+        if (written is null) return;
+        var catalog = IncrementalParts.Copy(written);
+        catalog.Set(PdfName.Version, PdfName.Get(needed.Text));
+        _objects[root.Id.Number] = (root.Id.Generation, catalog);
+    }
+
     private long Write(Stream output, PdfDictionary trailer)
     {
+        PassTheGate();
         if (!_mac) return WriteCore(output, trailer);
         if (MacSignature is { } signature)
         {
@@ -208,7 +242,8 @@ public sealed class IncrementalUpdate
         }
         else
         {
-            section = counter.Position;
+            // the appended table lies within the size a file with a classic table may have (docs/FEHLERGEDAECHTNIS.md, No. 1363)
+            section = PdfLimits.TableOffset(counter.Position);
             trailer.Set(PdfName.Get("Size"), PdfInteger.Of(_next));
             WriteXRefTable(counter, trailer);
         }
@@ -263,11 +298,6 @@ public sealed class IncrementalUpdate
         return trailer;
     }
 
-    /// <summary>
-    /// Writes one object; in an encrypted file its strings and its stream data with the file's key and the object's number and generation —
-    /// the plain /Contents of a signature dictionary left out (ISO 32000-2, 7.6.2), a metadata stream left plain where the file says so (/EncryptMetadata
-    /// false), and a stream that names its own crypt filter written as it is (docs/FEHLERGEDAECHTNIS.md, No. 543).
-    /// </summary>
     /// <summary>The number of the document's metadata stream after the update (its catalogue replaced or not); null without.</summary>
     private int? DocumentXmpNumber()
     {
@@ -276,6 +306,11 @@ public sealed class IncrementalUpdate
         return (catalog?.GetRaw(PdfName.Metadata) as PdfReference)?.Id.Number;
     }
 
+    /// <summary>
+    /// Writes one object; in an encrypted file its strings and its stream data with the file's key and the object's number and generation —
+    /// the plain /Contents of a signature dictionary left out (ISO 32000-2, 7.6.2), a metadata stream left plain where the file says so (/EncryptMetadata
+    /// false), and a stream that names its own crypt filter written as it is (docs/FEHLERGEDAECHTNIS.md, No. 543).
+    /// </summary>
     /// <param name="documentXmp">The object is the document's metadata stream: plain where the file says so (/EncryptMetadata false; that of
     /// pages and images is encrypted all the same, docs/FEHLERGEDAECHTNIS.md, No. 551).</param>
     private static void WriteObject(CountingStream output, int number, int generation, PdfObject value, Security.StandardSecurityHandler? security,
@@ -315,7 +350,7 @@ public sealed class IncrementalUpdate
         {
             text.Append(run.First).Append(' ').Append(run.Count).Append('\n');
             for (var number = run.First; number < run.First + run.Count; number++)
-                text.Append(_offsets[number].ToString("D10", CultureInfo.InvariantCulture)).Append(' ')
+                text.Append(PdfLimits.TableOffset(_offsets[number]).ToString("D10", CultureInfo.InvariantCulture)).Append(' ')
                     .Append(_objects[number].Generation.ToString("D5", CultureInfo.InvariantCulture)).Append(" n\r\n");
         }
         text.Append("trailer\n");

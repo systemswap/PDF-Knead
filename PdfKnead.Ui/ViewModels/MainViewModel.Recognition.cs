@@ -21,6 +21,9 @@ public partial class MainViewModel
     {
         if (!EnsureAllowed("start.ocr")) return;
         if (SelectedDocument is not { } doc || ShowRecognizeText is null) return;
+        // The recognition writes a text layer into the content of the pages: bit 4 (ISO 32000-2, 7.6.4.2, Table 22; No. 1350). The text
+        // stays in the document; taking it out of it is what bit 5 governs, asked where text is copied or shown for copying.
+        if (!CheckRight(doc.CanModifyContent)) return;
         if (doc.IsRecognizing)
         {
             ShowNotice(Tr.T("Die Texterkennung läuft schon — unten in der Statuszeile lässt sie sich abbrechen."));

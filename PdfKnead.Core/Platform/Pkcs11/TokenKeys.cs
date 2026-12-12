@@ -36,13 +36,13 @@ internal sealed class TokenSession(Pkcs11Module module, ulong session, ulong key
     }
 }
 
+/// <summary>The card does not offer the mechanism (CKR_MECHANISM_INVALID): another one may be tried.</summary>
+internal sealed class MechanismUnavailableException(string message, Exception inner) : CryptographicException(message, inner);
+
 /// <summary>
 /// An RSA key on a token for <see cref="System.Security.Cryptography.Pkcs.SignedCms"/> and the own CMS code: the public part from the
 /// certificate, signing (PKCS #1 v1.5) on the card with CKM_RSA_PKCS over the DigestInfo of the hash (RFC 8017, 9.2).
 /// </summary>
-/// <summary>The card does not offer the mechanism (CKR_MECHANISM_INVALID): another one may be tried.</summary>
-internal sealed class MechanismUnavailableException(string message, Exception inner) : CryptographicException(message, inner);
-
 internal sealed class TokenRsa : RSA, IRemoteKey
 {
     private readonly TokenSession _session;

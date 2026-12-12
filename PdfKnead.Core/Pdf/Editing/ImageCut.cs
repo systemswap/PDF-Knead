@@ -252,7 +252,6 @@ internal static class ImageCut
         return new PdfStream(result, data);
     }
 
-    /// <summary>The samples of a <paramref name="w"/> × <paramref name="h"/> image that reach into a part of its unit square (end exclusive).</summary>
     /// <summary>
     /// What <see cref="Cut"/> takes of an image and its masks for a part: their sample ranges, as text. Two parts with the same key give the same
     /// cut image (the fractions may differ in their last digits).
@@ -266,6 +265,7 @@ internal static class ImageCut
         return key.ToString();
     }
 
+    /// <summary>The samples of a <paramref name="w"/> × <paramref name="h"/> image that reach into a part of its unit square (end exclusive).</summary>
     internal static (int X0, int Y0, int X1, int Y1) Range(int w, int h, double left, double top, double right, double bottom)
     {
         var x0 = Math.Clamp((int)Math.Floor(left * w + 1e-6), 0, w - 1);

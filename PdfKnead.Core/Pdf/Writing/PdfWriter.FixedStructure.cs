@@ -78,7 +78,7 @@ public static partial class PdfWriter
             attributes.Set(PdfName.Get("O"), PdfName.Get("PrintField"));
             attributes.Set(PdfName.Get("Role"), PdfName.Get(role));
             if (role is "rb" or "cb")
-                attributes.Set(PdfName.Get(Pdf20 ? "Checked" : "checked"), PdfName.Get(field.Value == ElementAppearance.OnStateOf(spec) ? "on" : "off"));
+                attributes.Set(PdfName.Get(VersionHas(PdfFeature.PrintFieldCheckedCapitalised) ? "Checked" : "checked"), PdfName.Get(field.Value == ElementAppearance.OnStateOf(spec) ? "on" : "off"));
             if (spec.Tooltip.Trim() is { Length: > 0 } tooltip) attributes.Set(PdfName.Get("Desc"), new PdfString(PdfTextEncoding.Encode(tooltip)));
             return attributes;
         }

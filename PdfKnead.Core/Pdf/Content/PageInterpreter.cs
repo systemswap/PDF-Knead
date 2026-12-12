@@ -22,6 +22,9 @@ public sealed partial class PageInterpreter
     // Saved states of the content being run: a form or pattern cell may restore only its own (a "Q" too many there ended the matrix and
     // clip of whoever invoked it — a pasted form with a stray "Q" stood where it was copied from, docs/FEHLERGEDAECHTNIS.md, No. 256)
     private int _stackFloor;
+    // The q operators passed over at the limit of saved states (PdfLimits.MaxGraphicsStateDepth) and not yet closed: each takes
+    // one Q with it, so that the pairs below the limit restore their own states (docs/FEHLERGEDAECHTNIS.md, No. 1357)
+    private int _unsaved;
     private readonly HashSet<PdfStream> _activeForms = new(ReferenceEqualityComparer.Instance);
     private readonly OptionalContent _optional;
 
@@ -530,11 +533,13 @@ public sealed partial class PageInterpreter
             case "q":
                 if (_observer is { WantsSaveState: true } saving)
                     saving.SaveState(_op, _gs.Ctm, _builder.ClipBounds(_gs.Clip), _gs.Clip);
-                if (_stack.Count < 512) _stack.Push(_gs.Clone());
+                if (_stack.Count < PdfLimits.MaxGraphicsStateDepth) _stack.Push(_gs.Clone());
+                else _unsaved++;
                 break;
             case "Q":
                 // S-A A22: a Q without its q is passed over — it never restores below the state at the call of a form or pattern cell
-                if (_stack.Count > _stackFloor) _gs = _stack.Pop();
+                if (_unsaved > 0) _unsaved--;   // the Q of a q that saved nothing restores nothing
+                else if (_stack.Count > _stackFloor) _gs = _stack.Pop();
                 break;
             case "cm" when o.Count >= 6:
                 var m = new Matrix(o[0].Number, o[1].Number, o[2].Number, o[3].Number, o[4].Number, o[5].Number);
@@ -1027,7 +1032,9 @@ public sealed partial class PageInterpreter
         var savedStreamStart = _streamStart;
         var savedStack = _stack.Count;
         var savedFloor = _stackFloor;
+        var savedUnsaved = _unsaved;
         _stackFloor = savedStack;
+        _unsaved = 0;
         var savedHidden = _hiddenStack.Count;
         var (tm, tlm, op, element, pending) = (_tm, _tlm, _op, _showElement, _textClipPending);
         _cellDepth++;
@@ -1051,6 +1058,7 @@ public sealed partial class PageInterpreter
             _activeForms.Remove(pattern);
             while (_stack.Count > savedStack) _stack.Pop();
             _stackFloor = savedFloor;
+            _unsaved = savedUnsaved;
             while (_hiddenStack.Count > savedHidden)
                 if (_hiddenStack.Pop()) _hiddenDepth--;
             EndActualText();
@@ -1790,7 +1798,9 @@ public sealed partial class PageInterpreter
         var savedStreamStart = _streamStart;
         var savedStack = _stack.Count;
         var savedFloor = _stackFloor;
+        var savedUnsaved = _unsaved;
         _stackFloor = savedStack;
+        _unsaved = 0;
         var savedHidden = _hiddenStack.Count;
         var group = -1;
         var savedGroupDevice = _groupDevice;
@@ -1834,6 +1844,7 @@ public sealed partial class PageInterpreter
             _activeForms.Remove(stream);
             while (_stack.Count > savedStack) _stack.Pop();
             _stackFloor = savedFloor;
+            _unsaved = savedUnsaved;
             while (_hiddenStack.Count > savedHidden)
                 if (_hiddenStack.Pop()) _hiddenDepth--;
             EndActualText();
@@ -2001,6 +2012,7 @@ public sealed partial class PageInterpreter
 
         _gs = new GraphicsState();
         _stack.Clear();
+        _unsaved = 0;
         Form(form, a, null);
     }
 }

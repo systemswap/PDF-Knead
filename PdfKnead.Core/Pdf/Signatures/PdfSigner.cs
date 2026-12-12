@@ -150,10 +150,6 @@ public static partial class PdfSigner
         }
     }
 
-    /// <summary>
-    /// Writes the update with a placeholder for the CMS block and fills in /ByteRange; returns the update and the placeholder (positions
-    /// within the update).
-    /// </summary>
     /// <summary>/Prop_Build of a signature: << /App << /Name /PDF-Knead /REx (version) >> >> (ISO 32000-2, 12.8.1; the build properties as
     /// the PDF Signature Build Dictionary Specification names them).</summary>
     internal static PdfDictionary PropBuild()
@@ -166,6 +162,10 @@ public static partial class PdfSigner
         return build;
     }
 
+    /// <summary>
+    /// Writes the update with a placeholder for the CMS block and fills in /ByteRange; returns the update and the placeholder (positions
+    /// within the update).
+    /// </summary>
     private static (byte[] Bytes, (int Start, int End) Gap, bool Mac) Prepare(PdfDocument doc, int pageIndex, PageElement signature, EmptyField? target,
         PdfRectangle box, PdfDocument appearance, SigningCertificate certificate, DateTimeOffset when, int reserve, bool writeMac)
     {
@@ -181,7 +181,7 @@ public static partial class PdfSigner
         sig.Set(PdfName.Get("SubFilter"), PdfName.Get("ETSI.CAdES.detached"));
         sig.Set(ByteRange, new PdfArray { PdfInteger.Of(0), PdfInteger.Of(9_999_999_999), PdfInteger.Of(9_999_999_999), PdfInteger.Of(9_999_999_999) });
         sig.Set(PdfName.Contents, new PdfString(new byte[reserve], isHex: true));
-        sig.Set(PdfName.Get("M"), new PdfString(Encoding.ASCII.GetBytes(Document.PdfDate.Format(when, doc.Version >= PdfVersion.V20))));
+        sig.Set(PdfName.Get("M"), new PdfString(Encoding.ASCII.GetBytes(Document.PdfDate.Format(when, PdfFeatures.Has(PdfFeature.DateWithoutFinalApostrophe, doc.Version)))));
         // /Name only where the name cannot be read from the signature itself: a certificate without a readable name, then the name the
         // signer gave (ISO 32000-2, Table 255; ETSI EN 319 142-1 V1.3.0, 5.3; docs/FEHLERGEDAECHTNIS.md, No. 538)
         if (certificate.Name.Trim().Length == 0 && signature.Digital?.Signer?.Trim() is { Length: > 0 } given)
@@ -189,7 +189,7 @@ public static partial class PdfSigner
         // PDF 2.0: the program that signed, by name and version — recommended by the PAdES draft for ISO 32000-2 signatures (ETSI EN 319 142-1
         // V1.3.0, 5.3; ISO 32000-2, Table 255), direct, nothing about the computer (the program's name is allowed, design decision;
         // docs/FEHLERGEDAECHTNIS.md, No. 532; S-B B35)
-        if (doc.Version >= PdfVersion.V20) sig.Set(PdfName.Get("Prop_Build"), PropBuild());
+        if (PdfFeatures.Has(PdfFeature.SignatureBuildProperties, doc.Version)) sig.Set(PdfName.Get("Prop_Build"), PropBuild());
         var rootRef = (PdfReference)doc.Trailer.GetRaw(PdfName.Root)!;
         // Certifying (DocMDP) only as the first signature of the document; locking fields (FieldMDP) with any (ISO 32000-2:2020, 12.8.2)
         var certify = signature.Digital?.Certify is { } level && DigitalSignatures.Find(doc).Count == 0 ? level : (CertificationLevel?)null;
@@ -424,10 +424,6 @@ public static partial class PdfSigner
     }
 
     /// <summary>
-    /// A page the size of <paramref name="box"/> (the signature, or the field it fills) with the signature on it at its place, written by
-    /// the ordinary writer.
-    /// </summary>
-    /// <summary>
     /// The signature with the holder of the certificate in its origin line — „Zertifikatsinhaber: …“ — where the name the signer gave is
     /// another than the certificate's (a visible name nobody vouches for); unchanged where they are the same or the signer gave none.
     /// </summary>
@@ -448,6 +444,10 @@ public static partial class PdfSigner
         return Words(a).SequenceEqual(Words(b));
     }
 
+    /// <summary>
+    /// A page the size of <paramref name="box"/> (the signature, or the field it fills) with the signature on it at its place, written by
+    /// the ordinary writer.
+    /// </summary>
     private static PdfDocument AppearancePage(PageElement signature, PdfRectangle box)
     {
         var (w, h) = (Math.Abs(box.Width), Math.Abs(box.Height));

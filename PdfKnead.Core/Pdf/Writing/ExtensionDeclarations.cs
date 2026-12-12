@@ -83,9 +83,9 @@ internal static class ExtensionDeclarations
     /// <returns>True if <paramref name="extensions"/> changed.</returns>
     public static bool Raise(PdfDictionary extensions, string prefix, string baseVersion, int level, PdfVersion outputVersion, string? url = null, string? revision = null)
     {
-        var pdf20 = outputVersion >= PdfVersion.V20;
+        var arrays = PdfFeatures.Has(PdfFeature.ExtensionArrays, outputVersion);
         var iso = prefix == "ISO_";
-        if (iso && !pdf20) return false;
+        if (iso && !PdfFeatures.Has(PdfFeature.IsoExtensionPrefix, outputVersion)) return false;
         // the levels of ISO_ name different specifications (32001, 32002, 32003 …), not steps of one: only the same level declares it,
         // and the others stay beside it (No. 536)
         // an ISO_ entry of this level with other values (base version, URL, revision of the specification — ISO/TS 32003, 4 and ISO/TS 32004, 4,
@@ -97,12 +97,12 @@ internal static class ExtensionDeclarations
         entry.Set(PdfName.Type, PdfName.Get("DeveloperExtensions"));
         entry.Set(BaseVersion, PdfName.Get(baseVersion));
         entry.Set(ExtensionLevel, PdfInteger.Of(level));
-        if (pdf20 && url is not null) entry.Set(Url, new PdfString(Encoding.ASCII.GetBytes(url)));
+        if (PdfFeatures.Has(PdfFeature.ExtensionUrl, outputVersion) && url is not null) entry.Set(Url, new PdfString(Encoding.ASCII.GetBytes(url)));
         if (revision is not null) entry.Set(ExtensionRevision, new PdfString(Encoding.ASCII.GetBytes(revision)));
         var name = PdfName.Get(prefix);
         // a lower level of the same base version goes; in 2.0 the other entries stay beside the new one
         var others = EntriesOf(extensions, prefix).Where(e => iso ? LevelOf(e) != level : BaseVersionOf(e) != baseVersion).ToList();
-        extensions.Set(name, pdf20 && (iso || others.Count > 0) ? new PdfArray([.. others, entry]) : entry);
+        extensions.Set(name, arrays && (iso || others.Count > 0) ? new PdfArray([.. others, entry]) : entry);
         return true;
     }
 
@@ -144,14 +144,14 @@ internal static class ExtensionDeclarations
     /// <returns>The prefixes whose declarations were removed (empty if none).</returns>
     public static IReadOnlyList<string> DropAbove(PdfDictionary extensions, PdfVersion outputVersion)
     {
-        var pdf20 = outputVersion >= PdfVersion.V20;
+        var arrays = PdfFeatures.Has(PdfFeature.ExtensionArrays, outputVersion);
         var dropped = new List<string>();
         bool Fits(PdfObject e) => BaseVersionOf(e) is not { } v || v <= outputVersion;
         foreach (var (key, _) in extensions.Entries.ToList())
         {
             if (key == Type) continue;
             var value = extensions.Get(key);
-            if (!pdf20 && key.Value == "ISO_")
+            if (!PdfFeatures.Has(PdfFeature.IsoExtensionPrefix, outputVersion) && key.Value == "ISO_")
             {
                 extensions.Remove(key);
                 dropped.Add(key.Value);
@@ -166,7 +166,7 @@ internal static class ExtensionDeclarations
                 case PdfArray list:
                     var items = Enumerable.Range(0, list.Count).Select(list.Get).ToList();
                     var fitting = items.Where(e => e is not PdfDictionary || Fits(e)).ToList();
-                    if (pdf20)
+                    if (arrays)
                     {
                         if (fitting.Count == items.Count) break;
                         if (fitting.Count == 0) extensions.Remove(key);
@@ -184,6 +184,19 @@ internal static class ExtensionDeclarations
             }
         }
         return dropped;
+    }
+
+    /// <summary>The base version of every declaration, of every prefix (a dictionary or the elements of an array).</summary>
+    /// <param name="extensions">The resolved /Extensions (see <see cref="Resolved"/>).</param>
+    /// <returns>The base versions named, one per declaration that names one.</returns>
+    public static IEnumerable<PdfVersion> BaseVersions(PdfDictionary extensions)
+    {
+        foreach (var (key, _) in extensions.Entries)
+        {
+            if (key == Type) continue;
+            foreach (var entry in EntriesOf(extensions, key.Value))
+                if (BaseVersionOf(entry) is { } version) yield return new PdfVersion(version);
+        }
     }
 
     /// <summary>Whether anything is declared (more than the optional /Type).</summary>

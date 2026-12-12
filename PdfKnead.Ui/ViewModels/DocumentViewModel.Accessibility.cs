@@ -277,6 +277,13 @@ public sealed partial class DocumentViewModel
     [RelayCommand]
     private async Task RepairAccessibility(AccessibilityRow row)
     {
+        // Every repair writes into the document — its description, its conformance claim, the names of its layers, or it removes a
+        // part like „Dokument bereinigen“ does: bit 4 (ISO 32000-2, 7.6.4.2, Table 22; No. 1111, No. 1350)
+        if (!CanModifyContent)
+        {
+            Notify(Tr.T("Dieses Dokument erlaubt keine Änderungen (Rechte der Datei) — aufheben mit Sicher → Einschränkungen entfernen."));
+            return;
+        }
         var shown = DescriptionOnSave ?? FileDescription();
         switch (row.Finding.Repair)
         {
@@ -303,11 +310,6 @@ public sealed partial class DocumentViewModel
                 SetDescription(shown with { DisplayTitle = true });
                 break;
             case AccessibilityRepair.RemoveXfa:
-                if (!CanModifyContent)   // removing parts of the document like „Dokument bereinigen“: bit 4 (ISO 32000-2, Table 22; No. 1111)
-                {
-                    Notify(Tr.T("Dieses Dokument erlaubt keine Änderungen (Rechte der Datei) — aufheben mit Sicher → Einschränkungen entfernen."));
-                    break;
-                }
                 await CleanAsync(CleanupItems.Scripts);
                 break;
             case AccessibilityRepair.RemoveClaim:

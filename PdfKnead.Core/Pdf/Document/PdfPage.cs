@@ -70,6 +70,8 @@ public sealed class PdfPage
         MediaBox = mediaBox;
         CropBox = cropBox is { } c ? c.Intersect(mediaBox) : mediaBox;
         Rotate = ((rotate % 360) + 360) % 360 / 90 * 90;
+        // The entry scales the page whatever version the file names: a file that says 1.5 or less and carries it
+        // was written for a reader that knows it, and common readers do not ask the header either (S-A A297).
         UserUnit = dictionary.GetNumber(PdfName.UserUnit) is { } u && u > 0 && double.IsFinite(u) ? u : 1;
     }
 

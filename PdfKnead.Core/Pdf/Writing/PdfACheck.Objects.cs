@@ -171,7 +171,7 @@ public static partial class PdfACheck
                             if (bits != 1) Add(PdfARules.MaskBits, Tr.T("Eine Bildmaske hat eine andere Farbtiefe als 1 Bit (/BitsPerComponent {0}).", bits));
                         }
                         // PDF 1.4 knows no 16 bits (ISO 19005-1, 6.2.4)
-                        else if (bits is not (1 or 2 or 4 or 8 or 16) || bits == 16 && _part.Part() == 1)
+                        else if (bits is not (1 or 2 or 4 or 8 or 16) || bits == 16 && !PdfFeatures.Has(PdfFeature.SixteenBitSamples, _part.BaseVersion()))
                             Add(PdfARules.ImageBits, Tr.T("Ein Bild hat eine unzulässige Farbtiefe (/BitsPerComponent {0}).", bits));
                     }
                     break;
@@ -296,7 +296,6 @@ public static partial class PdfACheck
             _ => !Four && !AllowedTrigger("", owner, _part),
         };
 
-        /// <summary>The colour space of the first PDF/A output intent with a usable profile; null if none.</summary>
         /// <summary>The profile of the PDF/A output intent in a list; null for none.</summary>
         private static PdfStream? IntentProfileOf(PdfArray intents)
         {
@@ -307,6 +306,7 @@ public static partial class PdfACheck
             return null;
         }
 
+        /// <summary>The colour space of the first PDF/A output intent with a usable profile; null if none.</summary>
         private uint? IntentSpace(PdfArray intents)
         {
             for (var i = 0; i < intents.Count && i < 64; i++)
@@ -316,7 +316,6 @@ public static partial class PdfACheck
             return null;
         }
 
-        /// <summary>The device space a transparency group's colour space stands for (ICC-based by its components, calibrated by kind).</summary>
         /// <summary>
         /// A halftone (ISO 19005-2, 6.2.5): of type 1 or 5, without a name; a /TransferFunction only where ISO 32000 asks for it — for colourants
         /// other than the primaries in a type 5 halftone, never for the primaries or a halftone of its own (<paramref name="colorant"/> null).
@@ -351,6 +350,7 @@ public static partial class PdfACheck
                 ? profile
                 : null;
 
+        /// <summary>The device space a transparency group's colour space stands for (ICC-based by its components, calibrated by kind).</summary>
         private static uint? BlendSpace(PdfObject space) => space switch
         {
             // (a device space is no blending space that allows device colours: it must be device-independent — asked of the reference

@@ -411,6 +411,7 @@ public static class ContentObjects
         // per open "q": its operator, how many things were painted inside, the object if it is the only one, the drawings inside and whether
         // anything else was painted (then it is no graphic)
         var stack = new List<(int Op, int Painted, int Object, List<int>? Drawings, bool Mixed)>();
+        var unsaved = 0;   // q operators passed over at the limit of saved states and not closed yet
         var root = (Painted: 0, Drawings: new List<int>(), Mixed: false);
         var clipping = false;
         var parser = new ContentParser(content);
@@ -429,9 +430,17 @@ public static class ContentObjects
                     if (pathStart < 0) pathStart = start;
                     continue;
                 case "q":
-                    if (stack.Count < 4096) stack.Add((number, 0, -1, null, false));
+                    // a q beyond the limit of saved states is no block and takes its own Q with it, as in the display
+                    // (docs/FEHLERGEDAECHTNIS.md, No. 1359)
+                    if (stack.Count < PdfLimits.MaxGraphicsStateDepth) stack.Add((number, 0, -1, null, false));
+                    else unsaved++;
                     continue;
                 case "Q":
+                    if (unsaved > 0)
+                    {
+                        unsaved--;
+                        continue;
+                    }
                     if (stack.Count == 0) continue;
                     var block = stack[^1];
                     stack.RemoveAt(stack.Count - 1);

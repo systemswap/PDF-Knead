@@ -431,6 +431,12 @@ internal static class RedactionCases
         private readonly List<List<string>> _parentTree = [];
         private int _structureRoot;
 
+        /// <summary>The title word of a description word (unique as it is; derived, so the other words of the case stay the same).</summary>
+        private static string Title(string described) => "titel" + described["beschreibung".Length..];
+
+        /// <summary>The summary word of a description word (as <see cref="Title"/>).</summary>
+        private static string Summary(string described) => "zusammenfassung" + described["beschreibung".Length..];
+
         /// <summary>
         /// Tags the case (docs/FEHLERGEDAECHTNIS.md, No. 617 and 618): on every page one to three small visible words at the top, each in
         /// marked content (sometimes with an /ActualText of its own), and structure elements over them whose descriptions (/ActualText, /Alt)
@@ -441,12 +447,6 @@ internal static class RedactionCases
         /// description of it (No. 134): those words must go, the others stay. Marked hidden content touches none of them (the marked words are
         /// visible).
         /// </summary>
-        /// <summary>The title word of a description word (unique as it is; derived, so the other words of the case stay the same).</summary>
-        private static string Title(string described) => "titel" + described["beschreibung".Length..];
-
-        /// <summary>The summary word of a description word (as <see cref="Title"/>).</summary>
-        private static string Summary(string described) => "zusammenfassung" + described["beschreibung".Length..];
-
         public void Structure(Random srng)
         {
             _structureRoot = Add("");

@@ -203,7 +203,7 @@ public static partial class PdfWriter
         private PdfArray? _srgbSpace;
 
         /// <summary>An ICC-based sRGB space (the own profile), for images written as the display decodes them.</summary>
-        private PdfArray SrgbSpace() => _pdfA!.Rgb ?? (_srgbSpace ??= new PdfArray([IccBased, Fresh(IccStream(CalibratedProfile.Srgb(Pdf20), 3))]));
+        private PdfArray SrgbSpace() => _pdfA!.Rgb ?? (_srgbSpace ??= new PdfArray([IccBased, Fresh(IccStream(CalibratedProfile.Srgb(VersionHas(PdfFeature.IccProfilesOf2010)), 3))]));
 
         /// <summary>
         /// A stream for PDF/A, where its data must change: LZW and the filters PDF/A does not know are not allowed (6.1.7.2) — unpacked and packed
@@ -388,7 +388,7 @@ public static partial class PdfWriter
                 InlineLength = part.Part() == 4,
                 RealLimit = part.Limits().Real,
                 StringLimit = part.Limits().String,
-                ArrayLimit = part.Part() == 1 ? 8191 : int.MaxValue,
+                ArrayLimit = part.Limits().ArrayItems,
                 CodeEnd = (name, bytes, start, room) => CodeEnd(resources, doc, name, bytes, start, room),
                 Codes = (name, text) => WithoutStrayCodes(resources, doc, name, text),
                 Colours = name => ColourChangeOf(resources, doc, name),

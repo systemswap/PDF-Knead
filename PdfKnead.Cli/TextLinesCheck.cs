@@ -14,7 +14,7 @@ namespace PdfKnead.Cli;
 /// raised or lowered) and text. For the second, independent count of the standards
 /// (docs/normabgleich/neupruefung): headings, notes, tables, the page frame and the change marks are told apart by these fields. The output
 /// goes to a pipe, never into a file of the repository (it holds the text of the document). <c>--struktur</c> gives the structure tree
-/// of a tagged file with its text instead.
+/// of a tagged file with its text instead, <c>--markierung</c> the text of the pages by the way the file marks it.
 /// </summary>
 internal static class TextLinesCheck
 {
@@ -274,6 +274,46 @@ internal static class TextLinesCheck
                 writer.WriteNumber("y", Math.Round(node.Y, 1));
                 writer.WriteString("t", node.Text);
             }
+            writer.WriteEndObject();
+            writer.Flush();
+            output.Write(newline);
+            writer.Reset();
+        }
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>--markierung</c>: the text of the pages piece by piece with the way the file marks it, one JSON object per piece — page
+    /// (<c>s</c>), kind (<c>art</c>: „element“ for marked content an element of the structure tree names, „randtext“ for text inside
+    /// an artifact, „ohne“ for text that is neither), the identifier of its marked content where it has one (<c>mcid</c>), where its
+    /// first character begins (<c>x</c>, <c>y</c>) and the text (<c>t</c>). It shows whether the tree carries all the text of a page
+    /// (<see cref="PdfKnead.Core.Pdf.Accessibility.StructureText.Coverage"/>).
+    /// </summary>
+    public static int Marking(PdfDocument doc, int first, int last)
+    {
+        using var output = Console.OpenStandardOutput();
+        return Marking(doc, first, last, output);
+    }
+
+    /// <summary>The marking of the text into <paramref name="output"/> (the tests read it back).</summary>
+    public static int Marking(PdfDocument doc, int first, int last, Stream output)
+    {
+        using var writer = new Utf8JsonWriter(output, new JsonWriterOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        var newline = "\n"u8.ToArray();
+        foreach (var piece in PdfKnead.Core.Pdf.Accessibility.StructureText.Coverage(doc, first, last))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("s", piece.Page);
+            writer.WriteString("art", piece.Marked switch
+            {
+                PdfKnead.Core.Pdf.Accessibility.MarkedAs.Element => "element",
+                PdfKnead.Core.Pdf.Accessibility.MarkedAs.Artifact => "randtext",
+                _ => "ohne",
+            });
+            if (piece.Mcid is { } mcid) writer.WriteNumber("mcid", mcid);
+            writer.WriteNumber("x", Math.Round(piece.X, 1));
+            writer.WriteNumber("y", Math.Round(piece.Y, 1));
+            writer.WriteString("t", piece.Text);
             writer.WriteEndObject();
             writer.Flush();
             output.Write(newline);

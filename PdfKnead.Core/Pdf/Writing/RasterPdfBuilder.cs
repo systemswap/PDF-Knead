@@ -122,10 +122,11 @@ public sealed class RasterPdfBuilder
         Write($"2 0 obj\n<</Type/Pages/Count {_pages.Count}/Kids[{string.Join(' ', _pages.Select(p => $"{p} 0 R"))}]>>\nendobj\n");
         _offsets[0] = _position;
         Write("1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n");
-        var xref = _position;
+        var xref = PdfLimits.TableOffset(_position);
         var sb = new StringBuilder();
         sb.Append("xref\n0 ").Append(_offsets.Count + 1).Append("\n0000000000 65535 f \n");
-        foreach (var offset in _offsets) sb.Append(offset.ToString("D10", CultureInfo.InvariantCulture)).Append(" 00000 n \n");
+        // ten digits per entry: an offset beyond them is refused, never shortened (docs/FEHLERGEDAECHTNIS.md, No. 1356, No. 1363)
+        foreach (var offset in _offsets) sb.Append(PdfLimits.TableOffset(offset).ToString("D10", CultureInfo.InvariantCulture)).Append(" 00000 n \n");
         sb.Append("trailer\n<</Size ").Append(_offsets.Count + 1).Append("/Root 1 0 R>>\nstartxref\n").Append(xref).Append("\n%%EOF\n");
         Write(sb.ToString());
         _output.Flush();

@@ -54,6 +54,12 @@ public abstract class PdfFunction
     }
 
     /// <summary>Clamps to [a, b], also if given the wrong way round (crafted files; Math.Clamp would throw) and without NaN.</summary>
+    /// <remarks>
+    /// A calculation that leaves the range of a real number is an error by ISO 32000-1, C.1; the function goes on
+    /// instead: an overflow is clamped to /Domain or /Range where the function has one, a result that is no number
+    /// counts as 0, and nothing is reported — a page whose shading or tint transform overflows is still drawn
+    /// (S-A A296).
+    /// </remarks>
     private static double Bounded(double v, double a, double b)
     {
         if (double.IsNaN(v)) v = 0;

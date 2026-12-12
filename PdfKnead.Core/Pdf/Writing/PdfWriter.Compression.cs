@@ -23,9 +23,9 @@ public static partial class PdfWriter
             Cleanup = options.Cleanup | CleanupItems.Thumbnails | CleanupItems.PrivateData,
             ObjectStreams = true,
             CompressStreams = true,
-            Version = options.Version >= PdfVersion.V15 ? options.Version
+            Version = PdfFeatures.Has(PdfFeature.ObjectStreams, options.Version) ? options.Version
                 : options.PdfA == PdfAConformance.None && PdfACheck.Declared(main)?.Part() == 1 ? options.Version
-                : "1.5",
+                : PdfFeatures.Since(PdfFeature.ObjectStreams),
         };
 
     private sealed partial class Session

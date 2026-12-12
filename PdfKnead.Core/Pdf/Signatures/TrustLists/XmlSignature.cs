@@ -23,13 +23,13 @@ public static class XmlSignature
     internal const string DsigNs = "http://www.w3.org/2000/09/xmldsig#";
     private const string Enveloped = "http://www.w3.org/2000/09/xmldsig#enveloped-signature";
 
+    /// <summary>The deepest nesting of a list accepted (as for XMP and the invoice XML).</summary>
+    internal const int MaxDepth = 64;
+
     /// <summary>Parses a document safely: no DTD, no external resources, whitespace kept (it is signed), at most 128 M characters.</summary>
     /// <param name="data">The file.</param>
     /// <returns>The document.</returns>
     /// <exception cref="TrustListException">It is not well-formed XML or uses a DTD.</exception>
-    /// <summary>The deepest nesting of a list accepted (as for XMP and the invoice XML).</summary>
-    internal const int MaxDepth = 64;
-
     public static XmlDocument Load(byte[] data)
     {
         var settings = new XmlReaderSettings

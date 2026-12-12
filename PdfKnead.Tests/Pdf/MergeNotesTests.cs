@@ -31,7 +31,7 @@ public sealed class MergeNotesTests
         var appearance = new PdfStream(TestPdf.Dict(("Type", TestPdf.N("XObject")), ("Subtype", TestPdf.N("Form")), ("BBox", TestPdf.Box(0, 0, 150, 20))),
             Encoding.ASCII.GetBytes(""));
         var widget = pdf.Add(TestPdf.Dict(("Type", TestPdf.N("Annot")), ("Subtype", TestPdf.N("Widget")), ("FT", TestPdf.N("Tx")), ("T", S(field)),
-            ("Rect", TestPdf.Box(100, 500, 250, 520)), ("F", PdfInteger.Of(4)), ("P", TestPdf.Ref(5)), ("AP", TestPdf.Dict(("N", appearance)))));
+            ("Rect", TestPdf.Box(100, 500, 250, 520)), ("F", PdfInteger.Of(4)), ("P", TestPdf.Ref(5)), ("AP", TestPdf.Dict(("N", TestPdf.Ref(pdf.Add(appearance)))))));
         page.Set(PdfName.Get("Annots"), new PdfArray([TestPdf.Ref(widget)]));
         catalog.Set(PdfName.Get("AcroForm"), TestPdf.Dict(("Fields", new PdfArray([TestPdf.Ref(widget)]))));
         var root = pdf.Add(new PdfDictionary());

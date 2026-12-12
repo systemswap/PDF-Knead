@@ -516,14 +516,14 @@ public static class InvoiceXml
     }
 
     /// <summary>
-    /// An attachment: decoded into blocks, never held as one string, and joined once at the end — a growing stream copied itself at every
-    /// doubling and took three to four times the data at its peak, the blocks take twice (docs/FEHLERGEDAECHTNIS.md, No. 821).
-    /// </summary>
-    /// <summary>
     /// Decodes a base64 attachment in blocks and joins them once into an array of its exact size. <paramref name="firstBlock"/> is the first
     /// block, shared by all attachments of a reading: a new 64 KB block for each of 1 000 attachments of a few bytes took 100 times the
     /// file's size (FG 829). Only a longer attachment gets blocks of its own, each twice the one before, up to 4 MB.
     /// </summary>
+    /// <remarks>
+    /// An attachment: decoded into blocks, never held as one string, and joined once at the end — a growing stream copied itself at every
+    /// doubling and took three to four times the data at its peak, the blocks take twice (docs/FEHLERGEDAECHTNIS.md, No. 821).
+    /// </remarks>
     private static byte[] ReadBinary(XmlReader reader, InvoiceXmlLimits limits, byte[] firstBlock, CancellationToken cancel)
     {
         var blocks = new List<byte[]>();

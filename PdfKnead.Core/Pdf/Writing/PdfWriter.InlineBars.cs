@@ -32,7 +32,7 @@ public static partial class PdfWriter
         /// </summary>
         private void InlineBarArtifacts()
         {
-            if (_barOriginals.Count == 0 || !Pdf20 || !TaggedCopy() || StructureEdits() is not { Pdf20Types: true } plan) return;
+            if (_barOriginals.Count == 0 || !VersionHas(PdfFeature.StructureNamespaces) || !TaggedCopy() || StructureEdits() is not { Pdf20Types: true } plan) return;
             var main = _sources[_main];
             for (var i = 0; i < _pages.Count; i++)
             {

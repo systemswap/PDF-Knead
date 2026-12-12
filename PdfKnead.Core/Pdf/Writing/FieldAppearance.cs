@@ -108,6 +108,11 @@ internal static class FieldAppearance
     /// <param name="widget">The widget annotation.</param>
     /// <param name="acroForm">The interactive form dictionary of its document.</param>
     /// <returns>The value, or null.</returns>
+    /// <remarks>
+    /// S-B B63: PDF 2.0 deprecates the flag (ISO 32000-2, 12.7.3 Table 224), and what is deprecated should be passed over in a file of that
+    /// version (3.15) — it is followed there as in any other file: a field with a value whose stored appearance is empty or stale would be
+    /// shown without its value, and a copy, which drops the flag, would show it so in every reader (docs/FEHLERGEDAECHTNIS.md, No. 1369).
+    /// </remarks>
     public static string? ConstructedValue(PdfDictionary widget, PdfDictionary? acroForm)
     {
         if (acroForm?.GetBoolean(PdfName.Get("NeedAppearances")) != true ||

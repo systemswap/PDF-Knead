@@ -48,11 +48,11 @@ internal static class InlineImageConformance
 
     /// <summary>Whether the inline image is one to write as an XObject (see the class).</summary>
     /// <param name="image">The inline image.</param>
-    /// <param name="pdf20">Written as PDF 2.0: an image of more than <see cref="MaxInlineData"/> bytes of data as written goes as an XObject as
+    /// <param name="sizeLimit">The version written bounds the data of an inline image (PDF 2.0): an image of more than <see cref="MaxInlineData"/> bytes of data as written goes as an XObject as
     /// well (docs/FEHLERGEDAECHTNIS.md, No. 1131).</param>
-    public static bool Breaks(InlineImage image, bool pdf20 = false)
+    public static bool Breaks(InlineImage image, bool sizeLimit = false)
     {
-        if (pdf20 && image.Data.Length > MaxInlineData) return true;
+        if (sizeLimit && image.Data.Length > MaxInlineData) return true;
         var filters = Filters(image.AsXObjectDictionary());
         // Crypt is not allowed inline either (ISO 32000-2, 8.9.7; before, such an image stayed inline — docs/FEHLERGEDAECHTNIS.md, No. 1128)
         if (filters.Any(f => f is "JPXDecode" or "JBIG2Decode" or "Crypt")) return true;
@@ -118,8 +118,8 @@ internal static class InlineImageConformance
     /// <param name="content">The decoded content.</param>
     /// <param name="length">Number of valid bytes.</param>
     /// <param name="place">Keeps the XObject of an inline image and gives its name.</param>
-    /// <param name="pdf20">Written as PDF 2.0 (<see cref="Breaks"/>).</param>
-    public static byte[]? Rewrite(byte[] content, int length, Func<InlineImage, PdfName> place, bool pdf20 = false)
+    /// <param name="sizeLimit">The version written bounds the data of an inline image (<see cref="Breaks"/>).</param>
+    public static byte[]? Rewrite(byte[] content, int length, Func<InlineImage, PdfName> place, bool sizeLimit = false)
     {
         length = Math.Clamp(length, 0, content.Length);
         if (!MayHold(content.AsSpan(0, length))) return null;
@@ -128,7 +128,7 @@ internal static class InlineImageConformance
         var before = 0;
         while (parser.Next() is { } op)
         {
-            if (op == "BI" && parser.InlineImage is { } image && Breaks(image, pdf20))
+            if (op == "BI" && parser.InlineImage is { } image && Breaks(image, sizeLimit))
             {
                 var start = content.AsSpan(before, parser.Position - before).IndexOf("BI"u8);
                 if (start >= 0) found.Add((before + start, parser.Position, place(image)));

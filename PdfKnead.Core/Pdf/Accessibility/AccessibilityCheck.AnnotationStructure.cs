@@ -112,7 +112,6 @@ public static partial class AccessibilityCheck
                 Add(AccessibilityRules.AnnotationInTree, Tr.T("Eine Anmerkung steht nicht im Strukturbaum — ist sie wirklich nur Schmuck (Artefakt)?"), number);
         }
 
-        /// <summary>A rectangle of no width and no height.</summary>
         /// <summary>A widget of a signature field (/FT /Sig on it or a parent).</summary>
         private static bool IsSignature(PdfDictionary widget)
         {
@@ -141,6 +140,7 @@ public static partial class AccessibilityCheck
             return false;
         }
 
+        /// <summary>A rectangle of no width and no height.</summary>
         private static bool ZeroSize(PdfDictionary annot) =>
             annot.Get(PdfName.Get("Rect")) is PdfArray { Count: 4 } r && Number(r.Get(0)) == Number(r.Get(2)) && Number(r.Get(1)) == Number(r.Get(3));
 

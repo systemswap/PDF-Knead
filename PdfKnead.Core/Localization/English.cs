@@ -1107,6 +1107,7 @@ public static class English
         ["An diese Datei lässt sich nichts anhängen."] = "Nothing can be appended to this file.",
         ["Ein angehängter Datenstrom muss seine Daten im Speicher haben."] = "An appended stream must hold its data in memory.",
         ["Zu viele Objekte."] = "Too many objects.",
+        ["Die Datei wird größer als 10 GB und lässt sich so nicht speichern: die Querverweistabelle fasst so große Abstände nicht."] = "The file would be larger than 10 GB and cannot be saved this way: the cross-reference table cannot hold offsets that large.",
         ["Nach der Querverweistabelle fehlt „trailer“."] = "“trailer” is missing after the cross-reference table.",
         ["Trailer ist kein Dictionary."] = "Trailer is not a dictionary.",
         ["Im Trailer fehlt /Root."] = "/Root is missing in the trailer.",
@@ -1695,6 +1696,7 @@ public static class English
         ["eigene Kryptfilter"] = "crypt filters of their own",
         ["OpenType-Schriften"] = "OpenType fonts",
         ["16-Bit-Bilder"] = "16-bit images",
+        ["Erweiterungen"] = "Extensions",
         ["Die XMP-Metadaten sind nicht lesbar; das Änderungsdatum darin wurde nicht nachgeführt."] = "The XMP metadata cannot be read; the modification date in it was not updated.",
         ["{0} nie gezeichnete Formen ohne eigene Ressourcen blieben ohne: keine Seite nennt sie, ihre Ressourcen sind unbekannt."] =
             "{0} forms that are never drawn stayed without resources of their own: no page names them, their resources are unknown.",

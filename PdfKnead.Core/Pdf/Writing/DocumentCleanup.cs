@@ -1085,10 +1085,6 @@ public static class DocumentCleanup
     private static string Shorten(string text) => text.Length <= 40 ? text : text[..39] + "…";
 
     /// <summary>
-    /// Entries of a name tree (/Names, /Kids): each node once, with a total limit. A depth limit alone is not enough: a node
-    /// that points to itself in /Kids results in exponentially many calls.
-    /// </summary>
-    /// <summary>
     /// The attachments of the whole document: entries of the name tree and files associated with the catalogue (/AF, such as the source of
     /// the document), each counted once — what a file of some pages leaves behind unless the user wants it (docs/FEHLERGEDAECHTNIS.md,
     /// No. 447).
@@ -1120,6 +1116,10 @@ public static class DocumentCleanup
         }
     }
 
+    /// <summary>
+    /// Entries of a name tree (/Names, /Kids): each node once, with a total limit. A depth limit alone is not enough: a node
+    /// that points to itself in /Kids results in exponentially many calls.
+    /// </summary>
     /// <param name="values">Collects the values of the entries (at most what is counted); null: not collected.</param>
     private static int CountNameTree(PdfDictionary? root, List<PdfObject?>? values = null)
     {

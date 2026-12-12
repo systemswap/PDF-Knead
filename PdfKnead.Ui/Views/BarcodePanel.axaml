@@ -59,7 +59,10 @@
                 <Border Margin="12,0,12,8" Padding="10,8" CornerRadius="{DynamicResource RadiusControl}"
                         Background="{DynamicResource DangerSoftBrush}" BorderBrush="{DynamicResource WarnBrush}" BorderThickness="1"
                         IsVisible="{Binding InspectedBarcode.HasWarnings, FallbackValue=False}">
-                    <SelectableTextBlock TextWrapping="Wrap" Text="{Binding InspectedBarcode.Warnings, FallbackValue=''}" />
+                    <Panel>
+                        <SelectableTextBlock TextWrapping="Wrap" Text="{Binding InspectedBarcode.Warnings, FallbackValue=''}" IsVisible="{Binding CopyAllowed}" />
+                        <TextBlock TextWrapping="Wrap" Text="{Binding InspectedBarcode.Warnings, FallbackValue=''}" IsVisible="{Binding !CopyAllowed}" />
+                    </Panel>
                 </Border>
                 <ItemsControl ItemsSource="{Binding InspectedBarcode.Sections, FallbackValue={x:Null}}">
                     <ItemsControl.ItemTemplate>
@@ -72,7 +75,11 @@
                                             <DataTemplate x:DataType="g:ImageInfoRow">
                                                 <Grid ColumnDefinitions="104,*" Margin="0,3">
                                                     <TextBlock Classes="caption" Margin="0,0,8,0" VerticalAlignment="Top" TextWrapping="Wrap" Text="{Binding Label}" />
-                                                    <SelectableTextBlock Grid.Column="1" TextWrapping="Wrap" Text="{Binding Value}" />
+                                                    <!-- What the code holds is text of the document: without the right to copy it is shown, not selectable -->
+                                                    <SelectableTextBlock Grid.Column="1" TextWrapping="Wrap" Text="{Binding Value}"
+                                                                         IsVisible="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).CopyAllowed, FallbackValue=False}" />
+                                                    <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{Binding Value}"
+                                                               IsVisible="{Binding !$parent[UserControl].((vm:DocumentViewModel)DataContext).CopyAllowed, FallbackValue=False}" />
                                                 </Grid>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>

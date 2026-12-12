@@ -26,4 +26,46 @@ public static class FieldLinks
                 : spec.Name;
         return field.Name;
     }
+
+    /// <summary>
+    /// Whether fields of one name and kind carry one value, as the one field they become carries one: text fields and lists show the same
+    /// value; of check boxes at most one on state is chosen, and no box with that on state is off. Fields that carry different values are
+    /// not linked — linked, all but one would lose theirs (docs/FEHLERGEDAECHTNIS.md, No. 1341).
+    /// </summary>
+    /// <param name="fields">The fields: new ones and widgets of the document.</param>
+    /// <returns>True if they can be one field without a value being lost; true for fewer than two.</returns>
+    public static bool ShareOneValue(IReadOnlyList<PageElement> fields)
+    {
+        if (fields.Count < 2) return true;
+        if (Look(fields[0]).Kind == FormFieldKind.CheckBox)
+        {
+            string? chosen = null;
+            foreach (var field in fields)
+                if (ValueOf(field) is { Length: > 0 } state and not "Off")
+                {
+                    if (chosen is not null && chosen != state) return false;
+                    chosen = state;
+                }
+            return chosen is null || fields.All(f => ValueOf(f) == chosen || Look(f).OnState != chosen);
+        }
+        var first = ValueOf(fields[0]);
+        return fields.All(f => ValueOf(f) == first);
+    }
+
+    /// <summary>The value of a field as it currently applies: filled in here, else as the file has it (for a check box its state).</summary>
+    private static string ValueOf(PageElement element) => element switch
+    {
+        FieldElement own => own.Value,
+        ForeignAnnotation foreign when FormField.Of(foreign) is { } field => ElementAppearance.ValueOf(foreign, field),
+        _ => "",
+    };
+
+    /// <summary>The kind of a field as it currently applies, and the state a check box has when it is on.</summary>
+    private static (FormFieldKind? Kind, string? OnState) Look(PageElement element) => element switch
+    {
+        FieldElement own => (own.Spec.Kind, ElementAppearance.OnStateOf(own.Spec)),
+        ForeignAnnotation foreign when FormField.Of(foreign) is { } field =>
+            (foreign.Spec?.Kind ?? field.Kind, foreign.Spec is { } spec && ElementAppearance.NeedsNewLook(foreign) ? ElementAppearance.OnStateOf(spec) : field.OnState),
+        _ => (null, null),
+    };
 }

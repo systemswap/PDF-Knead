@@ -230,10 +230,6 @@ internal static class StandardFontEmbedding
     }
 
     /// <summary>
-    /// Symbol and ZapfDingbats, embedded as the bundled CFF fonts the display draws them with (Type 1 with a compact font program, FontFile3):
-    /// the encoding names every code shown — the names the display looks the glyphs up by — so that no reader depends on the built-in one.
-    /// </summary>
-    /// <summary>
     /// The width the display sets a code of a font without /Widths with (1/1000 em): for the 14 standard fonts their standard metrics — the
     /// substitute's width rounded to whole units, as <c>SimpleFont</c> does (docs/FEHLERGEDAECHTNIS.md, No. 884) —, for the others the
     /// substitute's exact width. Within the tolerance of ISO 19005-2, 6.2.11.5 either way (the rounding stays under a quarter of a unit). Before, the
@@ -242,6 +238,10 @@ internal static class StandardFontEmbedding
     /// </summary>
     private static double Shown(double exact, string baseFont) => StandardFonts.HasStandardMetrics(baseFont) ? Math.Round(exact) : Math.Round(exact, 9);
 
+    /// <summary>
+    /// Symbol and ZapfDingbats, embedded as the bundled CFF fonts the display draws them with (Type 1 with a compact font program, FontFile3):
+    /// the encoding names every code shown — the names the display looks the glyphs up by — so that no reader depends on the built-in one.
+    /// </summary>
     private static Result? Symbolic(string baseFont, string file, bool dingbats, PdfObject? encoding, PdfArray? widths, int first, bool[] used)
     {
         var names = new string?[256];
@@ -409,7 +409,6 @@ internal static class StandardFontEmbedding
         }
     }
 
-    /// <summary>The font descriptor of Symbol and ZapfDingbats (symbolic: the encoding of the font program names the glyphs).</summary>
     /// <summary>
     /// A font descriptor for a simple font that is not embedded, from the bundled substitute the display draws it with (symbolic for Symbol and
     /// ZapfDingbats), without a font program — readers still take their own. For a font whose own /FontDescriptor is no font descriptor at all
@@ -426,6 +425,7 @@ internal static class StandardFontEmbedding
             : Descriptor(EmbeddedFonts.StandardOpenType(file), name, file);
     }
 
+    /// <summary>The font descriptor of Symbol and ZapfDingbats (symbolic: the encoding of the font program names the glyphs).</summary>
     private static PdfDictionary SymbolicDescriptor(PdfName fontName)
     {
         var d = new PdfDictionary();

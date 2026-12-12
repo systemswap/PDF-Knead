@@ -128,7 +128,7 @@ public static partial class PdfWriter
                 f = new PdfString("Anhang"u8.ToArray());
                 Copy().Set(F, f);
             }
-            if (Absent(UfKey) && f is not null && _version >= PdfVersion.V17 && UnambiguousText(f) is { } text)
+            if (Absent(UfKey) && f is not null && VersionHas(PdfFeature.FileSpecificationUnicodeName) && UnambiguousText(f) is { } text)
                 Copy().Set(UfKey, new PdfString(PdfTextEncoding.Encode(text)));
             return copy;
         }
@@ -204,13 +204,13 @@ public static partial class PdfWriter
         /// </summary>
         private void DeclareOwnExtension(PdfDictionary catalog)
         {
-            var own = OwnPrefixRegistered && (_ownKeysWritten || catalog.ContainsKey(Editing.ElementStore.CatalogKey)) && _version >= PdfVersion.V17;
+            var own = OwnPrefixRegistered && (_ownKeysWritten || catalog.ContainsKey(Editing.ElementStore.CatalogKey)) && VersionHas(PdfFeature.DeveloperExtensions);
             var current = catalog.GetRaw(ExtensionDeclarations.Key) as PdfDictionary;   // written directly (ISO 32000-2, 7.12.1)
             if (!own && current?.ContainsKey(PdfName.Get(OwnPrefix)) != true) return;
             var extensions = new PdfDictionary();
             if (current is not null)
                 foreach (var (key, value) in current.Entries) extensions.Set(key, value);
-            if (own) ExtensionDeclarations.Raise(extensions, OwnPrefix, "1.7", 1, _version);
+            if (own) ExtensionDeclarations.Raise(extensions, OwnPrefix, "1.7", 1, _target.Version);
             else extensions.Remove(PdfName.Get(OwnPrefix));
             if (ExtensionDeclarations.Any(extensions)) catalog.Set(ExtensionDeclarations.Key, extensions);
             else catalog.Remove(ExtensionDeclarations.Key);
@@ -237,7 +237,7 @@ public static partial class PdfWriter
                 case PdfString or PdfArray when holder is not null && ByteStringKeys.Contains(holder):
                     return value;
                 // below 2.0 a text string in UTF-8 (new in 2.0, ISO 32000-2, 7.9.2.2) as the lower versions have it (No. 784)
-                case PdfString text when !Pdf20 && Utf8TextAsBefore(text) is { } before:
+                case PdfString text when !VersionHas(PdfFeature.Utf8TextStrings) && Utf8TextAsBefore(text) is { } before:
                     return before;
                 case PdfArray array:
                 {
@@ -248,7 +248,7 @@ public static partial class PdfWriter
                     for (var i = 0; i < array.Count && i < PdfLimits.MaxArrayItems; i++)
                     {
                         var item = array[i];
-                        if (item is PdfString ? Pdf20 || treeKeys && i % 2 == 0 || indexed : item is not (PdfDictionary or PdfArray)) continue;
+                        if (item is PdfString ? VersionHas(PdfFeature.Utf8TextStrings) || treeKeys && i % 2 == 0 || indexed : item is not (PdfDictionary or PdfArray)) continue;
                         // the items of /AF and the values of a name tree are file specifications where they are dictionaries (No. 897)
                         var walked = PartsWalk(item, source, depth + 1, top: false, holder: holder == "AF" || treeKeys && i % 2 == 1 ? holder : null);
                         if (ReferenceEquals(walked, item)) continue;
@@ -287,7 +287,7 @@ public static partial class PdfWriter
                     foreach (var (key, item) in (copy ?? dict).Entries)
                     {
                         NoteOwnKey(key);
-                        if (item is PdfString ? Pdf20 : item is not (PdfDictionary or PdfArray)) continue;
+                        if (item is PdfString ? VersionHas(PdfFeature.Utf8TextStrings) : item is not (PdfDictionary or PdfArray)) continue;
                         var walked = PartsWalk(item, source, depth + 1, top: false, holder: key.Value);
                         // a collection item of a file specification is indirectly referenced (ISO 32000-2, Table 43)
                         if (spec && key == CiKey && walked is PdfDictionary item2) walked = Lifted(item2, source);
@@ -427,7 +427,7 @@ public static partial class PdfWriter
                     if (j < count - 1) largest = Math.Max(largest, b[j]);
                     if (high <= low) continue;
                     // after the point of Domain0: its function ends at Domain0 (2.0) or a hair inside it (1.x, as BoundsInTheDomain)
-                    if (chosenFunctions.Count == 1 && point && low <= d0) low = Pdf20 ? d0 : d0 + Math.Min(inside, (high - d0) / 2);
+                    if (chosenFunctions.Count == 1 && point && low <= d0) low = VersionHas(PdfFeature.StitchingBoundsAtDomainEdge) ? d0 : d0 + Math.Min(inside, (high - d0) / 2);
                     if (chosenFunctions.Count > 0) starts.Add(low);
                     chosenFunctions.Add(j);
                     mapped.Add(Graphics.PdfFunction.Interpolate(low, lowOld, highOld, e[2 * j], e[2 * j + 1]));
@@ -443,12 +443,12 @@ public static partial class PdfWriter
                 b = [.. b];
                 e = [.. e];
                 var inside = Math.Max(1e-5 * (d1 - d0), 0);
-                if (b[0] < d0 || b[0] == d0 && !Pdf20)
+                if (b[0] < d0 || b[0] == d0 && !VersionHas(PdfFeature.StitchingBoundsAtDomainEdge))
                 {
                     var high = count == 2 ? d1 : b[1];
                     if (high > d0)
                     {
-                        var at = Pdf20 ? d0 : d0 + Math.Min(inside, (high - d0) / 2);
+                        var at = VersionHas(PdfFeature.StitchingBoundsAtDomainEdge) ? d0 : d0 + Math.Min(inside, (high - d0) / 2);
                         e[2] = Graphics.PdfFunction.Interpolate(at, b[0], high, e[2], e[3]);
                         e[1] = e[0];
                         b[0] = at;
@@ -464,7 +464,7 @@ public static partial class PdfWriter
                     newEncode = e[..(2 * count - 2)];
                     return count - 1;
                 }
-                if (b[last] == d1 && !Pdf20 && low < d1)
+                if (b[last] == d1 && !VersionHas(PdfFeature.StitchingBoundsAtDomainEdge) && low < d1)
                 {
                     var at = d1 - Math.Min(inside, (d1 - low) / 2);
                     e[2 * last + 1] = Graphics.PdfFunction.Interpolate(at, low, d1, e[2 * last], e[2 * last + 1]);

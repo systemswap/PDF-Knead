@@ -374,7 +374,6 @@ internal static class HiddenRedactCheck
         }
     }
 
-    /// <summary>Words of at least five letters or digits (shorter ones occur everywhere in a file).</summary>
     /// <summary>The text of the characters of a page as drawn, each with its own text (/ActualText not applied), that <paramref name="pick"/>
     /// selects (docs/FEHLERGEDAECHTNIS.md, No. 1251).</summary>
     private static string Drawn(PdfDocument doc, PdfPage page, Func<TextGlyph, bool> pick) =>
@@ -387,6 +386,7 @@ internal static class HiddenRedactCheck
         return a.Left - 1 <= x && x <= a.Right + 1 && a.Bottom - 1 <= y && y <= a.Top + 1;
     }
 
+    /// <summary>Words of at least five letters or digits (shorter ones occur everywhere in a file).</summary>
     private static IEnumerable<string> Words(string text)
     {
         foreach (var word in text.Split([' ', '\n', ',', '.', ';', ':', '(', ')', '/', '"', '\''], StringSplitOptions.RemoveEmptyEntries))

@@ -49,6 +49,28 @@ public sealed class VersionKeysTests
         Assert.DoesNotContain("/HTO", text);
     }
 
+    /// <summary>
+    /// The flags DoNotSpellCheck and DoNotScroll (bits 23 and 24) are of PDF 1.4 (ISO 32000-2, 12.7.5.3, Table 231): a file with them stays
+    /// 1.4, and a conversion to PDF/A-1 keeps them — before, they counted as flags of 1.5 (docs/FEHLERGEDAECHTNIS.md, No. 1339).
+    /// </summary>
+    [Fact]
+    public void FieldFlagsOf14_NeitherRaiseTheVersionNorLeaveAPdfA1()
+    {
+        const long flags = (1L << 22) | (1L << 23);
+        var source = Encoding.Latin1.GetBytes(Encoding.Latin1.GetString(Source()).Replace("/Ff 16777216/MaxLen 6", $"/Ff {flags}"));
+
+        using var doc = PdfDocument.Open(source);
+        using var output = new MemoryStream();
+        var result = PdfWriter.Write(doc, PageItem.From(doc), output, new PdfSaveOptions { Version = "1.4", CompressStreams = false, ObjectStreams = false });
+        Assert.Equal("1.4", result.Version);
+        Assert.Contains($"/Ff {flags}", Encoding.Latin1.GetString(output.ToArray()));
+
+        using var second = PdfDocument.Open(source);
+        using var archive = new MemoryStream();
+        PdfWriter.Write(second, PageItem.From(second), archive, new PdfSaveOptions { PdfA = PdfAConformance.A1b, CompressStreams = false, ObjectStreams = false });
+        Assert.Contains($"/Ff {flags}", Encoding.Latin1.GetString(archive.ToArray()));
+    }
+
     [Fact]
     public void Below20_GraphicsStateKeysOf20Go_AssociatedFilesStay()
     {

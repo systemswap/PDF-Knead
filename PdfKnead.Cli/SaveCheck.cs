@@ -246,12 +246,6 @@ internal static class SaveCheck
     }
 
     /// <summary>
-    /// "Save as image" followed by compression: the first pages (up to the page limit) as an image PDF (300 dpi), compressed with
-    /// <paramref name="settings"/>, reopened and compared with the image PDF. For the compact image PDF (MRC) the 1-bit masks should stay
-    /// as they are and only the background may change; the check itself compares the size (at most 1 % or 1 KB larger) and the mean
-    /// deviation per page (at most 4 per channel).
-    /// </summary>
-    /// <summary>
     /// The redacted copy in <paramref name="output"/> written once more with its first <paramref name="maxPages"/> pages replaced by their images
     /// (<see cref="PdfKnead.Core.Pdf.Editing.PageItem.StandingFor"/>), as „zusätzlich als Bild“ does it; the result replaces the output.
     /// </summary>
@@ -268,6 +262,12 @@ internal static class SaveCheck
         return PdfWriter.Write(applied, pages, output, new PdfSaveOptions { ImageCodec = SkiaImageCodec.Instance });
     }
 
+    /// <summary>
+    /// "Save as image" followed by compression: the first pages (up to the page limit) as an image PDF (300 dpi), compressed with
+    /// <paramref name="settings"/>, reopened and compared with the image PDF. For the compact image PDF (MRC) the 1-bit masks should stay
+    /// as they are and only the background may change; the check itself compares the size (at most 1 % or 1 KB larger) and the mean
+    /// deviation per page (at most 4 per channel).
+    /// </summary>
     private static int AsImageCheck(List<string> files, Dictionary<string, string> passwords, int maxPages, string kind, CompressionSettings settings, string? keep)
     {
         var compact = kind.Equals("kompakt", StringComparison.OrdinalIgnoreCase);
@@ -344,7 +344,6 @@ internal static class SaveCheck
         return failed == 0 ? 0 : 1;
     }
 
-    /// <summary>Unlocked copy: needs a password exactly when the original needed one, grants all permissions and keeps the cipher.</summary>
     /// <summary>
     /// The document's XMP after saving (docs/ABLAUFPLAN.md, 6.1; docs/FEHLERGEDAECHTNIS.md, No. 613): well-formed, and its date of change the
     /// same instant as /ModDate (ISO 32000-2, 14.3.4).
@@ -365,6 +364,7 @@ internal static class SaveCheck
             problems.Add($"XMP-Änderungsdatum {string.Join("/", dates)} ≠ /ModDate");
     }
 
+    /// <summary>Unlocked copy: needs a password exactly when the original needed one, grants all permissions and keeps the cipher.</summary>
     private static void CompareUnlocked(PdfDocument original, PdfDocument copy, List<string> problems)
     {
         static bool NeedsPassword(PdfDocument doc) =>
