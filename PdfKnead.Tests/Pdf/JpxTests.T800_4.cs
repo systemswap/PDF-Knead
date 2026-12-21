@@ -150,8 +150,9 @@ public sealed partial class JpxTests
     // ------------------------------------------------------------ B.1
 
     /// <summary>
-    /// T.800 B.1 (S7): tile-components are coded independently — two tiles of one sample each; damaged packet data in one tile (other data
-    /// and a length beyond its end) leave the sample of the other tile as in the intact codestream, whichever of the two is damaged.
+    /// T.800 B.1 (S7): tile-components are coded independently — two tiles of one sample each; a damaged packet header in one tile (an Lblock
+    /// beyond 32 bits, other data) leaves the sample of the other tile as in the intact codestream, whichever of the two is damaged. (A length
+    /// beyond the end of the tile's data alone is no damage: a tile may end inside its last packet, T.800 B.11.)
     /// </summary>
     [Fact]
     public void TileComponents_DamageInOneTile_LeavesTheOtherAlone()
@@ -164,15 +165,17 @@ public sealed partial class JpxTests
         Assert.Equal(new ushort[] { 224, 32 }, intact.Planes[0]);
         Assert.False(intact.Truncated);
 
+        // included, one coding pass, then 33 increments of Lblock: more than the 32 bits a length may take
+        byte[] Damaged(byte[] data) => [.. AnnexB.Bits("1 1 1 0 " + new string('1', 33) + "0"), .. data];
         var secondDamaged = JpxDecoder.DecodePlanes(Image(t => t == 0
             ? AnnexB.OneBlockPacket(positive)
-            : AnnexB.OneBlockPacket(positive, positive.Length + 1)), long.MaxValue, 0);
+            : Damaged(positive)), long.MaxValue, 0);
         Assert.True(secondDamaged.Truncated);
         Assert.Equal(224, secondDamaged.Planes[0][0]);
         Assert.NotEqual(32, secondDamaged.Planes[0][1]);
 
         var firstDamaged = JpxDecoder.DecodePlanes(Image(t => t == 0
-            ? AnnexB.OneBlockPacket(negative, negative.Length + 1)
+            ? Damaged(negative)
             : AnnexB.OneBlockPacket(negative)), long.MaxValue, 0);
         Assert.True(firstDamaged.Truncated);
         Assert.NotEqual(224, firstDamaged.Planes[0][0]);
@@ -632,7 +635,9 @@ public sealed partial class JpxTests
     public void EmptyPrecinct_ItsPacketStillRead()
     {
         var body = (byte[])[.. AnnexB.OneBlockPacket(AnnexB.SingleCoefficient(true)), 0x00, .. AnnexB.OneBlockPacket(AnnexB.SingleCoefficient(false))];
-        var data = AnnexB.Codestream([1, 1, 0, 0, 1, 1, 0, 0], [(1, 1), (1, 1)], [AnnexB.Cod(0, order: 4), AnnexB.Coc(0, 1), AnnexB.Qcd], 1, _ => body);
+        // QCD with a value for each of the four sub-bands of component 0 (ITU-T T.800, A.6.4)
+        byte[] qcd = AnnexB.Seg(0xFF5C, 0x20, 7 << 3, 7 << 3, 7 << 3, 7 << 3);
+        var data = AnnexB.Codestream([1, 1, 0, 0, 1, 1, 0, 0], [(1, 1), (1, 1)], [AnnexB.Cod(0, order: 4), AnnexB.Coc(0, 1), qcd], 1, _ => body);
         var res = AnnexB.Tile(data).Components[0].Resolutions[1];
         Assert.Equal(1, res.PrecinctCount);
         Assert.All(res.Bands, b => Assert.True(b.X1 <= b.X0 || b.Y1 <= b.Y0));

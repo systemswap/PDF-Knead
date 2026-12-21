@@ -180,6 +180,33 @@ public sealed class SaveTolerancesTests
     }
 
     /// <summary>
+    /// ISO 19005-2, 6.1.10: an inline image may not carry JPXDecode or JBIG2Decode. The PDF/A copy unpacked such an image up to its image filter
+    /// and then left it out — a visible image missing without a word. Now it becomes an image XObject, which goes the way of every image of the
+    /// copy (in PDF/A-1, which has no JPEG 2000, repacked), and the page looks the same, in every part (docs/FEHLERGEDAECHTNIS.md, No. 1458).
+    /// </summary>
+    [TestPdfsTheory]
+    [InlineData(PdfAConformance.A1b)]
+    [InlineData(PdfAConformance.A2b)]
+    [InlineData(PdfAConformance.A4)]
+    public void PdfACopy_InlineJpxAndJbig2_BecomeXObjects(PdfAConformance part)
+    {
+        var codestream = JpxColourTests.Codestream("jp2k-resetprob.pdf");
+        var jbig2 = Jbig2(40, 24, out _);
+        var original = Page(Bytes("q 80 0 0 54 20 20 cm BI /W 40 /H 27 /F /JPXDecode ID ", codestream, " EI Q\n",
+            "q 80 0 0 48 20 200 cm BI /W 40 /H 24 /BPC 1 /CS /G /F /JBIG2Decode ID ", jbig2, " EI Q\n"));
+        using var source = PdfDocument.Open(original);
+        using var output = new MemoryStream();
+        PdfWriter.Write(source, PageItem.From(source), output, new PdfSaveOptions { PdfA = part });
+        var saved = output.ToArray();
+        LooksTheSame(original, saved);
+        using var doc = PdfDocument.Open(saved);
+        Assert.DoesNotMatch(@"\bBI\b", Content(doc, doc.Pages[0]));
+        var images = Images(doc, doc.Pages[0].Resources);
+        Assert.Equal(2, images.Count);
+        Assert.Equal(part != PdfAConformance.A1b, images.Any(i => i.Dictionary.GetName(PdfName.Filter)?.Value == "JPXDecode"));
+    }
+
+    /// <summary>
     /// The test before parsing (FG 993, memory: each part of a page's content in a rented buffer, joined only where one may hold an inline
     /// image): „BI“ counts only as a word of its own, as the parser reads an operator; an inline image whose „BI“ and data lie in two parts of
     /// the content (the display joins them with a line end, 7.8.2) is still found and becomes an XObject; the page looks the same.
@@ -274,8 +301,8 @@ public sealed class SaveTolerancesTests
         var cdef = wrapped.AsSpan().IndexOf("cdef"u8) + 4;
         // N 4; channel 0: colour 1 … channel 2: colour 3; channel 3: opacity (type 1) for the whole image (association 0)
         Assert.Equal(new byte[] { 0, 4, /**/ 0, 0, 0, 0, 0, 1, /**/ 0, 1, 0, 0, 0, 2, /**/ 0, 2, 0, 0, 0, 3, /**/ 0, 3, 0, 1, 0, 0 }, wrapped[cdef..(cdef + 26)]);
-        Assert.Equal("DeviceRGB", PdfAJpeg2000.DeviceSpace(wrapped));
-        Assert.Equal("DeviceGray", PdfAJpeg2000.DeviceSpace(Data("Two")));
+        Assert.Equal(3, Core.Pdf.Filters.Jpx.JpxDecoder.FileColour(wrapped)!.Channels);
+        Assert.Equal(1, Core.Pdf.Filters.Jpx.JpxDecoder.FileColour(Data("Two"))!.Channels);
         // what the display cannot tell is not wrapped: a /ColorSpace named by a resource
         var named = TestPdf.Dict(("ColorSpace", TestPdf.N("CS0")), ("SMaskInData", PdfInteger.Of(1)));
         Assert.Equal(-1, ImageDataConformance.BareOpacity(named, four, null));

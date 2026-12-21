@@ -43,6 +43,28 @@ public static class DisplayNames
     }
 
     /// <summary>
+    /// The name proposed for saving a PDF file: <see cref="FileName"/> with the extension „.pdf“ — kept as written where the name has it,
+    /// put in place of another one, added where there is none (RFC 8118, 8: the file extension of a PDF file) — and, where a note is
+    /// given, with it before the extension („Bericht (Druck).pdf“). Empty where nothing is left of the name
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1392).
+    /// </summary>
+    /// <param name="name">The name of the document: of the file it was opened from, or of an attachment.</param>
+    /// <param name="note">What sets the copy apart, as it is to stand behind the name (with its parentheses); null for the name alone.</param>
+    /// <returns>The name to propose.</returns>
+    public static string PdfFileName(string? name, string? note = null)
+    {
+        const string extension = ".pdf";
+        var clean = FileName(name);
+        var written = Path.GetExtension(clean);
+        var stem = Path.GetFileNameWithoutExtension(clean);
+        // a name that is nothing but an extension („.exe“): what stands behind the full stop is the name
+        if (stem.Length == 0) stem = clean.Trim('.', ' ');
+        if (stem.Length == 0) return "";
+        if (note is { Length: > 0 }) return $"{stem} {note}{extension}";
+        return stem + (written.Equals(extension, StringComparison.OrdinalIgnoreCase) ? written : extension);
+    }
+
+    /// <summary>
     /// A name between FSI and PDI where it holds a right-to-left character or a directional formatting character (otherwise as it is): a PDI
     /// without its initiator, which would close the FSI early, is left out, and every isolate the name leaves open is closed before the final
     /// PDI — the embeddings and overrides inside end with it (UAX #9, X6a). Empty for null.

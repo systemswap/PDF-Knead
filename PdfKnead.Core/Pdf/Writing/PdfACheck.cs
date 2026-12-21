@@ -203,9 +203,6 @@ public static partial class PdfACheck
     /// </summary>
     internal static bool IsFileSpec(PdfDictionary dict) => dict.GetName(PdfName.Type)?.Value == "Filespec" || dict.Get(PdfName.Get("EF")) is PdfDictionary;
 
-    /// <summary>A MIME type as type/subtype (ISO 19005-3, 6.8; unknown files: application/octet-stream).</summary>
-    internal static bool MimeType(string value) => System.Text.RegularExpressions.Regex.IsMatch(value, @"^[-\w+.]+/[-\w+.]+$");
-
     /// <summary>
     /// The standard structure types of PDF/A, those of the namespace for PDF 1.7 (ISO 32000-1, 14.8.4; <see cref="Accessibility.StandardStructure"/>);
     /// PDF/A-1: PDF Reference 1.4, 9.7.4, without THead, TBody, TFoot and Annot.

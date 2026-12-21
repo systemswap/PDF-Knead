@@ -1,4 +1,5 @@
 using PdfKnead.Core.Pdf.Document;
+using PdfKnead.Core.Pdf.Filters;
 using PdfKnead.Core.Pdf.Graphics;
 using PdfKnead.Core.Pdf.Objects;
 using PdfKnead.Core.Localization;
@@ -198,7 +199,7 @@ public static partial class ContentObjectEditor
     /// <summary>
     /// „Dokument bereinigen“ → „Verdeckte Teile von Bildern“ (docs/RECHERCHE-VERSTECKEN.md, B-11): every image of the page cut to the part that can
     /// be seen — within its clips and the visible page —, so that what a frame or the edge of the page hides leaves the file. Looks the same
-    /// afterwards. Images that cannot be cut (stencil masks, too large, unreadable) stay as they are and are counted.
+    /// afterwards. Images that cannot be cut (stencil masks, too large, unreadable, damaged) stay as they are and are counted.
     /// </summary>
     /// <param name="item">The page entry.</param>
     /// <param name="page">The visible area of the page (page space).</param>
@@ -256,7 +257,7 @@ public static partial class ContentObjectEditor
 
     /// <summary>
     /// Cuts each image to its area (see <see cref="Crop"/>). With <paramref name="skipped"/>, an image that cannot be cut stays and is listed
-    /// there; without it, it throws. <paramref name="inPlace"/>: the cut image is drawn under the clips of the old one, otherwise at the start of
+    /// there — a damaged one too —; without it, it throws, and a damaged image is cut from what could be read of it, as the display shows it. <paramref name="inPlace"/>: the cut image is drawn under the clips of the old one, otherwise at the start of
     /// its block, cut to the area.
     /// </summary>
     private static (PageItem Item, IReadOnlyList<PdfStream> Images) Cut(PageItem item, IReadOnlyList<(ContentKey Key, RectD Keep)> cuts, IImageCodec? codec,
@@ -275,7 +276,8 @@ public static partial class ContentObjectEditor
             cancel.ThrowIfCancellationRequested();
             try
             {
-                if (CutOne(item, image, keepOf[image.Key], codec, deleted, inPlace, samePart, budget) is var (key, stream, toPage, kept))
+                if (CutOne(item, image, keepOf[image.Key], codec, deleted, inPlace, samePart, budget, keepDamaged: skipped is not null) is
+                    var (key, stream, toPage, kept))
                     replacements.Add((key, stream, toPage, inPlace ? null : kept, inPlace));
             }
             catch (PdfException) when (skipped is not null)
@@ -290,9 +292,20 @@ public static partial class ContentObjectEditor
 
     /// <summary>One image cut to <paramref name="keep"/>: null if it stays as it is (or is deleted, entirely outside), else its replacement.</summary>
     /// <param name="inPlace">The cut image is drawn where the old one was, in the same state: a stencil mask (its colour comes from there) can be cut too.</param>
+    /// <param name="keepDamaged">An image (or mask) whose decoding reads past damage is not cut: it throws, and what its decoding noted is taken
+    /// back. Cleaning up may leave an image as it is: cut, the filled-in rest would replace for good the data it came from, which another
+    /// reader may read further (docs/FEHLERGEDAECHTNIS.md, No. 1509). Cropping by hand cuts what the display shows (No. 1446).</param>
     private static (ContentKey Key, PdfStream Image, Matrix ToPage, RectD Kept)? CutOne(PageItem item, ContentObject image, RectD keep, IImageCodec? codec,
-        HashSet<ContentKey> deleted, bool inPlace, Dictionary<(PdfStream, string), PdfStream?> samePart, CropBudget budget)
+        HashSet<ContentKey> deleted, bool inPlace, Dictionary<(PdfStream, string), PdfStream?> samePart, CropBudget budget, bool keepDamaged)
     {
+        var damage = DamageTrace.Count;
+        void KeepIfDamaged()
+        {
+            if (!keepDamaged || DamageTrace.Count == damage) return;
+            DamageTrace.Forget(damage);
+            throw new PdfException(Tr.T("Dieses Bild ist beschädigt und bleibt ganz."));
+        }
+
         var visible = image.Visible;
         var kept = visible.Intersect(keep);
         if (kept.IsEmpty || kept.Width < 1e-3 || kept.Height < 1e-3)
@@ -323,8 +336,10 @@ public static partial class ContentObjectEditor
             if (!samePart.TryGetValue(part, out var known))
             {
                 budget.Take(SamplesOf(xobject));
-                samePart[part] = known = ImageCut.Cut(doc, xobject, source.Resources, left, top, right, bottom) ??
+                known = ImageCut.Cut(doc, xobject, source.Resources, left, top, right, bottom) ??
                     ImageCut.CutEncoded(doc, xobject, source.Resources, left, top, right, bottom, codec, ImageInspector.JpegQuality(doc, source) ?? 90);
+                KeepIfDamaged();
+                samePart[part] = known;
             }
             if (known is { } samples)
             {
@@ -340,7 +355,9 @@ public static partial class ContentObjectEditor
             throw new PdfException(Tr.T("Dieses Bild ist zum Zuschneiden zu groß ({0} Megapixel, möglich sind bis zu {1}).",
                 Math.Round(size / 1e6), MaxCropPixels / 1_000_000));
         budget.Take(size);
-        var decoded = PdfImageDecoder.DecodeFull(source, doc, MaxCropPixels) ?? throw new PdfException(Tr.T("Das Bild lässt sich nicht lesen."));
+        var full = PdfImageDecoder.DecodeFull(source, doc, MaxCropPixels);
+        KeepIfDamaged();
+        var decoded = full ?? throw new PdfException(Tr.T("Das Bild lässt sich nicht lesen."));
         // the kept area in the image's unit square (row 0 at the top), widened to whole pixels of the decoded image
         int w = decoded.Width, h = decoded.Height;
         var (x0, y0, x1, y1) = Pixels(image.ImageToPage, kept, w, h);

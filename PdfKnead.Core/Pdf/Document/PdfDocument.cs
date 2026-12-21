@@ -92,6 +92,8 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
     /// <summary>DeviceCMYK of this document (output intent profile or FOGRA39), determined once; see <see cref="ColorSpace.DeviceCmykOf"/>.</summary>
     internal ColorSpace? DeviceCmykSpace { get; set; }
     private readonly List<string> _problems = [];
+    private readonly HashSet<string> _problemsSeen = new(StringComparer.Ordinal);
+    private bool _problemsCut;
     private readonly Lock _repairLock = new();
     private readonly long _headerOffset;
     private XRefTable _xref;
@@ -107,6 +109,7 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
         IReadOnlyList<System.Security.Cryptography.X509Certificates.X509Certificate2>? certificates = null)
     {
         _source = source;
+        _readPast = PdfLimits.ReadPastNextObject(source.Length);
         _knownSecurity = known;
         _certificates = certificates;
         FilePath = filePath;
@@ -137,7 +140,8 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
             if (Catalog is null) throw new PdfException(Tr.T("Die Datei enthält keinen lesbaren Dokumentkatalog."));
             // a version newer than PDF 2.0, the newest PDF-Knead knows: the user is warned that parts may not be shown, and reading goes on
             // (ISO 32000-2, I.2, sentences 10 and 11; docs/FEHLERGEDAECHTNIS.md, No. 998)
-            if (NewerThanKnown(Version)) AddProblem(Tr.T("Die Datei nennt PDF {0}, eine neuere Fassung als 2.0; Teile, die PDF-Knead nicht kennt, zeigt es vielleicht nicht an.", Version));
+            if (NewerThanKnown(Version)) AddProblem(Tr.T("Die Datei nennt PDF {0}, eine neuere Fassung als 2.0; Teile, die PDF-Knead nicht kennt, zeigt es vielleicht nicht an, und beim Ändern oder Speichern können sie verloren gehen.", Version));
+            WarnOfUnknownRequirements();
         }
         catch
         {
@@ -274,6 +278,21 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
     public PdfVersion Version =>
         Catalog?.GetName(PdfName.Version)?.Value is { } name && new PdfVersion(name) is var v && v > HeaderVersion ? v : HeaderVersion;
 
+    /// <summary>
+    /// Whether the object is one a reader before PDF 1.5 does not see: listed in use only in a cross-reference stream behind /XRefStm
+    /// of a hybrid-reference file (ISO 32000-1, 7.5.8.4). Never after the cross-references were rebuilt.
+    /// </summary>
+    /// <param name="number">The object number.</param>
+    internal bool IsHidden(int number) => !_xref.Rebuilt && _xref.Hidden?.Contains(number) == true;
+
+    /// <summary>Whether the file has objects of the kind <see cref="IsHidden"/> names.</summary>
+    internal bool HasHiddenObjects => !_xref.Rebuilt && _xref.Hidden is { Count: > 0 };
+
+    /// <summary>The generation number the cross-references state for an object; 0 for one in an object stream or without entry.</summary>
+    /// <param name="number">The object number.</param>
+    internal int GenerationOf(int number) =>
+        _xref.Entries.TryGetValue(number, out var entry) && entry.Type == XRefEntryType.InFile ? entry.Generation : 0;
+
     /// <summary>Whether a version is a number above 2.0, the newest version PDF-Knead knows (ISO 32000-2, I.2).</summary>
     /// <param name="version">The version, as in the header or the catalogue's /Version.</param>
     /// <returns>True for „2.1“ and later; false for 2.0 and below and for anything that is no version number.</returns>
@@ -336,12 +355,16 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
         if (Interlocked.Exchange(ref _missingCjkFonts, 1) == 0) MissingCjkFontsFound?.Invoke(this);
     }
 
-    /// <summary>Problems noticed while reading (localised, for display); a snapshot copy, without duplicates.</summary>
+    /// <summary>
+    /// Problems noticed while reading (localised, for display); a snapshot copy, without duplicates. Where more than
+    /// <see cref="PdfLimits.MaxProblems"/> different ones came up, the last line says that further ones are not shown.
+    /// </summary>
     public IReadOnlyList<string> Problems
     {
         get
         {
-            lock (_problems) return [.. _problems];
+            lock (_problems)
+                return _problemsCut ? [.. _problems, Tr.T("Weitere Meldungen werden nicht gezeigt.")] : [.. _problems];
         }
     }
 
@@ -475,6 +498,8 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
         var raw = Trailer.GetRaw(PdfName.Encrypt);
         if (raw is null) return;
         if (raw is PdfReference r) _encryptNumber = r.Id.Number;
+        // resolved like any object, also out of an object stream, where ISO 32000-2, 7.5.7 forbids the encryption dictionary to stand:
+        // such a stream is readable only if it is not encrypted, and then the dictionary in it is as plain as anywhere else (S-A A304)
         if (Trailer.Get(PdfName.Encrypt) is not PdfDictionary encrypt) return;
 
         var id = Trailer.Get(PdfName.ID) as PdfArray;
@@ -510,10 +535,10 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
             switch (Integrity.State)
             {
                 case MacState.Invalid:
-                    AddProblem(Tr.T("Integritätsschutz (MAC) verletzt: {0}", Integrity.Detail ?? ""));
+                    AddProblem(Tr.T("Integritätsschutz (MAC) verletzt: {0}", Integrity.Detail ?? ""), always: true);
                     break;
                 case MacState.MissingButRequired:
-                    AddProblem(Tr.T("Die Datei verlangt einen Integritätsschutz (MAC nach ISO/TS 32004), hat aber keinen — nicht normgerecht, die Unversehrtheit ist nicht nachweisbar."));
+                    AddProblem(Tr.T("Die Datei verlangt einen Integritätsschutz (MAC nach ISO/TS 32004), hat aber keinen — nicht normgerecht, die Unversehrtheit ist nicht nachweisbar."), always: true);
                     break;
             }
         }
@@ -545,7 +570,7 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
                 continue;
             }
             if (loaded is not PdfStream { Id: { } streamId } stream || stream.RawData is not null || stream.DataLength < 8 ||
-                stream.Dictionary.IsType(PdfName.XRef) || stream.Dictionary.GetRaw(PdfName.Get("F")) is not null ||
+                stream.Dictionary.IsType(PdfName.XRef) || StreamFilters.HasExternalFile(stream.Dictionary) ||
                 StreamFilters.Chain(stream.Dictionary) is not [("FlateDecode", _)])
                 continue;
             byte[] data;
@@ -653,12 +678,63 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
     }
 
     /// <summary>AES-GCM: a part did not decrypt (its tag does not match) — read as empty, never as garbage (docs/FEHLERGEDAECHTNIS.md, No. 555).</summary>
-    private void Tampered() => AddProblem(Tr.T("Teile der Datei wurden nach dem Verschlüsseln verändert (Prüfsumme passt nicht) — sie bleiben leer."));
+    private void Tampered() => AddProblem(Tr.T("Teile der Datei wurden nach dem Verschlüsseln verändert (Prüfsumme passt nicht) — sie bleiben leer."), always: true);
 
-    internal void AddProblem(string problem)
+    /// <summary>
+    /// The kinds of requirement a document can state (ISO 32000-2, 12.11.2, Table 275). Whether PDF-Knead meets each of them is not
+    /// evaluated here; a kind outside this list is one no reader of PDF 2.0 can meet.
+    /// </summary>
+    private static readonly HashSet<string> KnownRequirements = new(StringComparer.Ordinal)
+    {
+        "OCInteract", "OCAutoStates", "AcroFormInteract", "Navigation", "Markup", "3DMarkup", "Multimedia", "U3D", "PRC", "Action",
+        "EnableJavaScripts", "Attachment", "AttachmentEditing", "Collection", "CollectionEditing", "DigSigValidation", "DigSig", "DigSigMDP",
+        "RichMedia", "Geospatial2D", "Geospatial3D", "DPartInteract", "SeparationSimulation", "Transitions", "Encryption",
+    };
+
+    /// <summary>
+    /// A requirement of a kind the standard does not define cannot be processed: the user is warned that showing, changing or saving the
+    /// document may go wrong, and reading goes on (ISO 32000-2, I.2, sentence 11, its second case; 12.11.1, Table 273, /S). One notice
+    /// names the kinds, at most <see cref="PdfLimits.MaxNamesInNotice"/> of them.
+    /// </summary>
+    private void WarnOfUnknownRequirements()
+    {
+        if (Catalog?.GetArray(PdfName.Get("Requirements")) is not { Count: > 0 } requirements) return;
+        var unknown = new List<string>();
+        for (var i = 0; i < requirements.Count && i < PdfLimits.MaxRequirementsRead; i++)
+        {
+            if (requirements.Get(i) is not PdfDictionary requirement) continue;
+            var kind = requirement.GetName(PdfName.Get("S"))?.Value ?? "?";
+            if (!KnownRequirements.Contains(kind) && !unknown.Contains(kind) && unknown.Count < PdfLimits.MaxNamesInNotice) unknown.Add(kind);
+        }
+        if (unknown.Count > 0)
+            AddProblem(Tr.T("Die Datei stellt Anforderungen an den Leser, die PDF-Knead nicht kennt ({0}); Anzeigen, Ändern oder Speichern gelingt vielleicht nicht.", string.Join(", ", unknown)));
+    }
+
+    /// <summary>Records a problem noticed while reading, once, for the user.</summary>
+    /// <param name="problem">The localised message.</param>
+    /// <param name="always">Whether the message is kept even beyond <see cref="PdfLimits.MaxProblems"/>: for what must never go
+    /// unreported — a violated integrity protection, parts changed after encrypting (ISO 32000-2, I.2, sentence 13). Only for messages
+    /// with a fixed wording, so that their number stays bounded.</param>
+    /// <remarks>
+    /// Every different message is shown once, not only the first (ISO 32000-2, I.2, sentence 12 lets a reader stop after the first;
+    /// S-B B64: the bar mixes kinds of notices, and each tells the user something else) — up to <see cref="PdfLimits.MaxProblems"/>;
+    /// beyond it <see cref="Problems"/> ends with a line saying that further ones are not shown. Messages that carry a text from the
+    /// file's content differ per content: without the limit a crafted file made the list grow without end, and looking each new message
+    /// up in a list took quadratic time (docs/FEHLERGEDAECHTNIS.md, No. 1375).
+    /// </remarks>
+    internal void AddProblem(string problem, bool always = false)
     {
         lock (_problems)
-            if (!_problems.Contains(problem)) _problems.Add(problem);
+        {
+            if (_problemsSeen.Contains(problem)) return;
+            if (!always && _problems.Count >= PdfLimits.MaxProblems)
+            {
+                _problemsCut = true;
+                return;
+            }
+            _problemsSeen.Add(problem);
+            _problems.Add(problem);
+        }
     }
 
     // ------------------------------------------------------------ Objects
@@ -767,6 +843,45 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
         return rebuilt;
     }
 
+    /// <summary>The places of a cross-reference table at which an object head stands, in ascending order (<see cref="ReadUpToNextObject"/>).</summary>
+    private sealed record ObjectStartsOf(XRefTable Table, long[] Starts);
+
+    private ObjectStartsOf? _objectStarts;
+
+    // what the objects of the file may still read beyond the next object head (PdfLimits.ReadPastNextObject), set when the file is opened
+    private long _readPast;
+
+    /// <summary>
+    /// The object at <paramref name="at"/>, read up to the next place of the table at which an object head stands (ISO 32000-2, 7.5.3: objects
+    /// never overlap) and, where it does not end there, again over the whole file while the allowance lasts (<see cref="XRefRebuilder.ReadObject"/>).
+    /// A literal string that is never closed (7.3.4.2) would otherwise run to the end of the file for every object that opens one — a crafted
+    /// file of 431 KB took 15 s, the time growing with the square of its size (docs/FEHLERGEDAECHTNIS.md, No. 1401); a text like a head
+    /// inside a stream or a string, where an entry of a damaged table points, does not cut the object around it short (No. 1403). Only
+    /// places that hold a head bound the read. The places are taken once per table.
+    /// </summary>
+    private (PdfObjectId Id, PdfObject Value)? ReadUpToNextObject(long at)
+    {
+        var known = Volatile.Read(ref _objectStarts);
+        var table = _xref;
+        if (known is null || !ReferenceEquals(known.Table, table))
+        {
+            var places = new List<long>();
+            foreach (var entry in table.Entries.Values)
+            {
+                if (entry.Type != XRefEntryType.InFile) continue;
+                if (XRefRebuilder.IsObjectHead(_source, entry.Offset)) places.Add(entry.Offset);
+                if (_headerOffset > 0 && XRefRebuilder.IsObjectHead(_source, entry.Offset + _headerOffset)) places.Add(entry.Offset + _headerOffset);
+            }
+            places.Sort();
+            var count = 0;
+            for (var i = 0; i < places.Count; i++)
+                if (count == 0 || places[i] != places[count - 1]) places[count++] = places[i];
+            known = new ObjectStartsOf(table, places.GetRange(0, count).ToArray());
+            Volatile.Write(ref _objectStarts, known);
+        }
+        return XRefRebuilder.ReadObject(_source, known.Starts, at, ref _readPast, l => new PdfParser(l, this, DecryptStringFor()));
+    }
+
     private PdfObject? TryLoad(int number)
     {
         // after a rebuild, what an object stream further back in the file holds counts before the earlier definition (IndexObjectStreams)
@@ -775,7 +890,6 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
         switch (entry.Type)
         {
             case XRefEntryType.InFile:
-                var parser = new PdfParser(new PdfLexer(_source), this, DecryptStringFor());
                 (PdfObjectId Id, PdfObject Value)? parsed;
                 try
                 {
@@ -786,13 +900,13 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
                     {
                         try
                         {
-                            parsed = parser.ParseIndirectObject(entry.Offset + _headerOffset);
+                            parsed = ReadUpToNextObject(entry.Offset + _headerOffset);
                         }
                         catch (PdfException ex) when (ex is not PdfLimitException)
                         {
                         }
                     }
-                    if (parsed is not { } found || found.Id.Number != number) parsed = parser.ParseIndirectObject(entry.Offset);
+                    if (parsed is not { } found || found.Id.Number != number) parsed = ReadUpToNextObject(entry.Offset);
                 }
                 catch (PdfLimitException)
                 {
@@ -813,6 +927,8 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
                     index = stm.IndexOf(number);
                 if (index < 0) return null;
                 var at = stm.First + stm.Header[index].Offset;
+                // only the object at the offset is parsed. A stream object, which ISO 32000-2, 7.5.7 keeps out of an object stream, is
+                // therefore read as its dictionary; its data cannot be reached, the other objects of the stream are read (S-A A303)
                 var value = new PdfParser(new PdfLexer(stm.Source, at), this).ParseObject();
                 // An object in an object stream stands without „obj“ and „endobj“ (ISO 32000-2, 7.3.10 and 7.5.7). Where a file writes
                 // them and the offset points at the object number, that number is not the object: the value behind „obj“ is. No object
@@ -902,6 +1018,8 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
         loading.Add((this, number));
         try
         {
+            // any stream a cross-reference entry of type 2 names is read as an object stream, whatever its /Type says or whether it has
+            // one (ISO 32000-2, 7.5.7, Table 16 requires /Type /ObjStm): the entry already says what the stream is (S-A A305)
             if (GetObject(number) is not PdfStream stream) return null;
             // decoded over and over (more than the budget holds, again and again): no more — a crafted file, not a real one (No. 745)
             if (Interlocked.Read(ref _objectStreamsDecoded) > ObjectStreamWork) return null;
@@ -986,20 +1104,30 @@ public sealed class PdfDocument : IPdfResolver, IDisposable
     /// /StmF: a form with a filter of its own came as garbage, an attachment of a file that encrypts only its attachments stayed encrypted,
     /// and the question before redacting searched the encrypted bytes (docs/FEHLERGEDAECHTNIS.md, No. 442).
     /// </summary>
-    internal PdfCipher StreamCipherFor(PdfStream stream)
+    internal PdfCipher StreamCipherFor(PdfStream stream) => StreamCipherFor(stream, out _);
+
+    /// <inheritdoc cref="StreamCipherFor(PdfStream)"/>
+    /// <param name="stream">The stream.</param>
+    /// <param name="fallback">True if the stream names a crypt filter of its own that could not be chosen — one /CF lacks, or faulty
+    /// parameters without a name: then it is read with /StmF, and the bytes may not decrypt with it (docs/FEHLERGEDAECHTNIS.md, No. 1460).</param>
+    internal PdfCipher StreamCipherFor(PdfStream stream, out bool fallback)
     {
+        fallback = false;
         if (Security is not { } security || stream.RawData is not null || stream.Id is null) return PdfCipher.None;
         var dict = stream.Dictionary;
         if (dict.IsType(PdfName.XRef)) return PdfCipher.None;   // cross-reference streams are never encrypted
-        // nor the contents of a stream that refers to an external file (ISO 32000-2, 7.6.2; docs/FEHLERGEDAECHTNIS.md, No. 751)
-        if (dict.GetRaw(PdfName.Get("F")) is not null) return PdfCipher.None;
-        if (StreamFilters.Chain(dict) is [("Crypt", var parms), ..])
+        // nor the contents of a stream that refers to an external file (ISO 32000-2, 7.6.2; docs/FEHLERGEDAECHTNIS.md, No. 751) — an /F
+        // with filter names is none (No. 1459)
+        if (StreamFilters.HasExternalFile(dict)) return PdfCipher.None;
+        if (security.OwnCryptCipher(dict, out fallback) is { } own)
         {
-            var name = parms?.GetName(PdfName.Name);
-            if (security.CipherNamed(name) is { } own) return own;
-            // every filter used must be in /CF (ISO 32000-2, Table 20); read as an ordinary stream, as before, and say so
-            AddProblem(Tr.T("Ein Datenstrom nennt einen Kryptfilter, den die Verschlüsselung nicht kennt („{0}“).", name?.Value ?? "?"));
-            return security.StreamCipher;
+            // parameters not as ISO 32000-2, Table 14 asks are said, never taken silently as /Identity (docs/FEHLERGEDAECHTNIS.md, No. 1460); every
+            // filter
+            // used must be in /CF (ISO 32000-2, Table 20) — read as an ordinary stream, and said
+            var (name, faulty) = StreamFilters.OwnCryptFilter(dict)!.Value;
+            if (faulty) AddProblem(Tr.T("Die Parameter des Kryptfilters eines Datenstroms sind fehlerhaft — er ist mit dem Filter gelesen, den sie nennen, sonst wie ein gewöhnlicher Datenstrom."));
+            else if (fallback) AddProblem(Tr.T("Ein Datenstrom nennt einen Kryptfilter, den die Verschlüsselung nicht kennt („{0}“).", name?.Value ?? "?"));
+            return own;
         }
         // /EncryptMetadata false leaves only the document's metadata plain — that of pages and images is encrypted as any stream (ISO 32000-2,
         // Table 20; docs/FEHLERGEDAECHTNIS.md, No. 551). Tolerated: another metadata stream that is stored plain (its data start as XMP; S-A A57)

@@ -157,11 +157,12 @@ internal static class ImageCut
     }
 
     /// <summary>
-    /// A JPEG or JPEG 2000 image with a mask (/SMask, a /Mask image), cut to a part from <see cref="Region"/>: the colour in its own size and
-    /// colour space — a grey or colour JPEG written as a JPEG again at <paramref name="jpegQuality"/>, a CMYK JPEG and JPEG 2000 without loss in
-    /// their 8-bit channels (the JPEG read by the own decoder in its own channels, as display and redaction read it; docs/FEHLERGEDAECHTNIS.md,
-    /// No. 805) —, and the masks cut in their own samples to the same part (<see cref="Cut"/>). Before, such an image was decoded with its mask
-    /// into RGBA at the finer size and written without loss: far larger, its own colour space gone.
+    /// A JPEG image with a mask (/SMask, a /Mask image), or a JPEG 2000 image, cut to a part from <see cref="Region"/>: the colour in its own size
+    /// and colour space — a grey or colour JPEG written as a JPEG again at <paramref name="jpegQuality"/>, a CMYK JPEG and JPEG 2000 without loss
+    /// in their 8-bit channels, JPEG 2000 at 16 bits where the decoder gives its colours so (<see cref="ImageBlanker.FineOf"/>; the JPEG read by the
+    /// own decoder in its own channels, as display and redaction read it; docs/FEHLERGEDAECHTNIS.md, No. 805) —, and the masks cut in their own
+    /// samples to the same part (<see cref="Cut"/>). Before, such an image was decoded with its mask into RGBA at the finer size and written
+    /// without loss: far larger, its own colour space gone.
     /// </summary>
     /// <param name="doc">The document of the image.</param>
     /// <param name="image">The image XObject.</param>
@@ -172,12 +173,12 @@ internal static class ImageCut
     /// <param name="bottom">Bottom edge.</param>
     /// <param name="codec">Codec that writes the new JPEG.</param>
     /// <param name="jpegQuality">Quality for the new JPEG.</param>
-    /// <returns>The cut image; null if it has no mask, is no JPEG or JPEG 2000, or cannot be read this way (the caller then goes the general way).</returns>
+    /// <returns>The cut image; null if it is a JPEG without a mask, no JPEG or JPEG 2000, or cannot be read this way (the caller then goes the
+    /// general way).</returns>
     public static PdfStream? CutEncoded(PdfDocument doc, PdfStream image, PdfDictionary? resources, double left, double top, double right, double bottom,
         Graphics.IImageCodec? codec, int jpegQuality)
     {
         var dict = image.Dictionary;
-        if (dict.Get(SMask) is not PdfStream && dict.Get(Mask) is not PdfStream) return null;
         int w = (int)Math.Clamp(dict.GetInteger(Width) ?? 0, 0, int.MaxValue), h = (int)Math.Clamp(dict.GetInteger(Height) ?? 0, 0, int.MaxValue);
         StreamFilters.DecodeResult decoded;
         try
@@ -188,6 +189,9 @@ internal static class ImageCut
         {
             return null;
         }
+        // JPEG 2000 also without a mask: through the display its colours went to 8-bit RGB, those beyond sRGB clipped, and the colours the
+        // decoder gives at 16 bits were lost (docs/FEHLERGEDAECHTNIS.md, No. 1461)
+        if (dict.Get(SMask) is not PdfStream && dict.Get(Mask) is not PdfStream && decoded.ImageFilter?.Value != "JPXDecode") return null;
         var spaceObj = dict.Get(ColorSpace);
         int Components(PdfObject space)
         {
@@ -208,6 +212,8 @@ internal static class ImageCut
         // the samples are the raw values in the image's own colour space: its /Decode keeps counting (docs/FEHLERGEDAECHTNIS.md, No. 739); JPEG
         // 2000 in the colour space of its data already ignored it
         bool ownSamples;
+        // bytes per sample: the 16-bit colours of a JPEG 2000 image where the decoder gives them (ImageBlanker.FineOf), otherwise 8 bits
+        var sampleBytes = 1;
         switch (decoded.ImageFilter?.Value)
         {
             // at full size only within the budget of the machine (No. 743; the decoder checks it before it takes memory); otherwise the caller
@@ -220,6 +226,7 @@ internal static class ImageCut
                 break;
             case "JPXDecode" when ImageBlanker.DecodeJpx(image, decoded.Data, own) is { } jpx && (jpx.Image.Width, jpx.Image.Height) == (w, h) && jpx.Alpha is null:
                 (jpeg, n, samples, space) = (false, jpx.Image.Channels, jpx.Image.Samples, jpx.OwnSpace?.Space ?? spaceObj);
+                if (ImageBlanker.FineOf(jpx) is { } fine) (samples, sampleBytes) = (fine, 2);
                 ownSamples = jpx.OwnSpace is null && !(spaceObj is PdfArray { Count: > 0 } indexed && indexed.Get(0) is PdfName { Value: "Indexed" or "I" });
                 break;
             default:
@@ -227,9 +234,10 @@ internal static class ImageCut
         }
         var (x0, y0, x1, y1) = Range(w, h, left, top, right, bottom);
         int cw = x1 - x0, ch = y1 - y0;
-        var cut = new byte[(long)cw * ch * n];
+        var pixelBytes = n * sampleBytes;
+        var cut = new byte[(long)cw * ch * pixelBytes];
         for (var y = 0; y < ch; y++)
-            Array.Copy(samples, ((long)(y0 + y) * w + x0) * n, cut, (long)y * cw * n, (long)cw * n);
+            Array.Copy(samples, ((long)(y0 + y) * w + x0) * pixelBytes, cut, (long)y * cw * pixelBytes, (long)cw * pixelBytes);
         var result = new PdfDictionary(dict.Count);
         foreach (var (key, value) in dict.Entries)
             if (key.Value is not ("Filter" or "DecodeParms" or "DP" or "Length" or "DL" or "Alternates" or "OPI" or "Width" or "Height" or "ColorSpace" or
@@ -238,7 +246,7 @@ internal static class ImageCut
         result.Set(Width, PdfInteger.Of(cw));
         result.Set(Height, PdfInteger.Of(ch));
         result.Set(ColorSpace, space);
-        result.Set(Bpc, PdfInteger.Of(8));
+        result.Set(Bpc, PdfInteger.Of(8 * sampleBytes));
         if (ownSamples && dict.Get(PdfName.Get("Decode")) is PdfArray decodeArray) result.Set(PdfName.Get("Decode"), decodeArray);
         foreach (var maskKey in (ReadOnlySpan<PdfName>)[SMask, Mask])
             if (dict.Get(maskKey) is PdfStream mask)

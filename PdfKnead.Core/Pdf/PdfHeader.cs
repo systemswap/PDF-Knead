@@ -14,6 +14,15 @@ public static class PdfHeader
 
     private static readonly byte[] Marker = "%PDF-"u8.ToArray();
 
+    /// <summary>
+    /// Whether data begins as a PDF file does for this reader: with „%PDF-“ within the first <see cref="SearchLength"/> bytes
+    /// (S-A A03). The one rule for taking data as a PDF file — opening it, searching an attachment, naming the kind of an embedded
+    /// file —, so that what is searched as a PDF file is also called one (docs/FEHLERGEDAECHTNIS.md, No. 1386).
+    /// </summary>
+    /// <param name="start">The first bytes of the data; only the first <see cref="SearchLength"/> are searched.</param>
+    /// <returns>True where the marker of the header line is found.</returns>
+    public static bool IsPdf(ReadOnlySpan<byte> start) => start[..Math.Min(start.Length, SearchLength)].IndexOf(Marker) >= 0;
+
     /// <summary>Finds the version in the header line.</summary>
     /// <param name="start">The first bytes of the file; only the first <see cref="SearchLength"/> are searched.</param>
     /// <returns>The version text (for example "1.7"), or null if no header was found.</returns>

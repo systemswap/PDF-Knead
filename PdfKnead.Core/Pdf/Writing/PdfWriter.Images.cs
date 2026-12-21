@@ -311,10 +311,11 @@ public static partial class PdfWriter
                 var components = Components(dict.Get(ColorSpaceKey));
                 if (components is not (1 or 3)) return null;
                 var wasJpeg = chain.Count > 0 && chain[^1].Name == "DCTDecode";
-                // If the JPEG header states a different size than the PDF (placeholder height of some scanners, length only in the DNL
-                // marker): leave it unchanged without decoding; libjpeg would otherwise work at the header size (test file
-                // issue10880: 10,248 × 65,280, 4.6 s and 860 MB). See docs/FEHLERGEDAECHTNIS.md, No. 72.
-                if (wasJpeg && chain.Count == 1 && JpegSize(raw) is { } header && header != (width, height)) return null;
+                // A JPEG whose frame header, read as the decoder reads it (the lines of a DNL segment count), states another size than the PDF
+                // — a placeholder height of a scanner, 0 lines — stays unchanged without being decoded (test file issue10880: 10,248 × 65,280;
+                // docs/FEHLERGEDAECHTNIS.md, No. 72 and 1530)
+                if (wasJpeg && chain.Count == 1 && JpegDecoder.ReadFrame(raw) is { } header && (header.Width, header.Height) != (width, height))
+                    return null;
 
                 // Decide first, then decode (otherwise every photo would be fully decoded even if nothing is done with it)
                 double scale = 1;
@@ -334,7 +335,7 @@ public static partial class PdfWriter
                     if (cached is { } g) return (g.Data, Copy(g.Dict));
                     (bilevel, bilevelKey) = (false, null);
                 }
-                // Colour JPEG: check on a one-eighth version (almost free with libjpeg) whether it can be black and white at all
+                // Colour JPEG: check on a one-eighth version (the decoder reads it at a fraction of the cost) whether it can be black and white at all
                 if (bilevel && wasJpeg && components == 3 && Colored(raw, dict))
                 {
                     bilevel = false;
@@ -351,7 +352,7 @@ public static partial class PdfWriter
                     if (MrcForm(knownParts, source, dict, raw.Length) is { } knownForm) return knownForm;
                     mrc = false;
                 }
-                // Check a JPEG on the one-eighth version first (almost free with libjpeg): uniform light paper? Otherwise (usually a photo)
+                // Check a JPEG on the one-eighth version first (read at a fraction of the cost): uniform light paper? Otherwise (usually a photo)
                 // do not decode it fully; without this check, every large JPEG, photos included, would be fully decoded and separated
                 if (mrc && wasJpeg && !MayBeScan(raw, dict))
                 {
@@ -363,7 +364,7 @@ public static partial class PdfWriter
                 var (w, h) = scale < 1 ? (Math.Max(1, (int)Math.Round(width * scale)), Math.Max(1, (int)Math.Round(height * scale))) : (width, height);
 
                 // Decoding: fully if black and white is possible (the bits need every pixel); a JPEG that is downsampled is decoded
-                // directly at the smallest libjpeg scale that still has at least the target size
+                // directly at the smallest scale of the decoder that still has at least the target size
                 var full = bilevel || !wasJpeg || mrc;
                 var decoded = Samples(dict, chain, raw, width, height, components, full ? long.MaxValue : JpegPixels(width, height, w, h));
                 if (decoded is not { } image) return null;
@@ -548,7 +549,7 @@ public static partial class PdfWriter
         private (byte[] Data, PdfDictionary Dict) OneBitEncoded(byte[] bits, int width, int height, int rowBytes, PdfDictionary dict, bool gray)
         {
             var jbig2 = _options.Compression?.BilevelCodec == BilevelMethod.Jbig2;
-            var data = jbig2 ? Jbig2Encoder.Generic(bits, width, height, rowBytes, _cancel) : CcittEncoder.EncodeG4(bits, width, height, rowBytes, blackIs1: false);
+            var data = jbig2 ? Jbig2Encoder.Generic(bits, width, height, rowBytes, _cancel) : CcittEncoder.EncodeG4(bits, width, height, rowBytes, blackIs1: false, cancel: _cancel);
             return (data, OneBitDict(dict, width, height, gray, jbig2));
         }
 
@@ -624,7 +625,8 @@ public static partial class PdfWriter
             // Never larger than stated in the PDF: some scanners write a placeholder height into the JPEG header (65,280 rows instead of
             // 3,712, the length only in the DNL marker); the decoder takes /Height then (No. 457), and an image whose size or aspect
             // ratio does not match stays unchanged. See docs/FEHLERGEDAECHTNIS.md, No. 72.
-            if (Jpeg(decoded, height, Math.Min(maxPixels, (long)width * height)) is not { } j || j.Width > width || j.Height > height) return null;
+            // a JPEG read past damage stays as stored: packed anew it would keep only what could be read (docs/FEHLERGEDAECHTNIS.md, No. 1446)
+            if (Jpeg(decoded, height, Math.Min(maxPixels, (long)width * height)) is not { Damaged: false } j || j.Width > width || j.Height > height) return null;
             if (Math.Abs((long)j.Width * height - (long)j.Height * width) > Math.Max(width, height)) return null;
             if (maxPixels == long.MaxValue && (j.Width != width || j.Height != height)) return null;
             // grey and RGB as the colour space has them; CMYK stays a JPEG (the codec writes no four components)
@@ -636,7 +638,8 @@ public static partial class PdfWriter
         {
             try
             {
-                return JpegDecoder.Decode(decoded.Data, new JpegOptions((int?)decoded.ImageParms?.GetInteger(PdfName.Get("ColorTransform")), pdfHeight,
+                var transform = JpegOptions.Transform(decoded.ImageParms?.GetInteger(PdfName.Get("ColorTransform")));
+                return JpegDecoder.Decode(decoded.Data, new JpegOptions(transform, pdfHeight,
                     maxPixels, PdfLimits.Budget(4L << 30)));
             }
             catch (JpegException)
@@ -649,8 +652,8 @@ public static partial class PdfWriter
         /// How far the decoder may downsample (pixel count for <see cref="JpegOptions.MaxPixels"/>): by 2, 4 or 8 to a size that hits the
         /// target exactly, otherwise only so far that averaging by at least a factor of 2 still follows. A remaining factor between 1 and 2
         /// hardly averages and makes fine patterns flicker (a book cover image from the public test collection at 120 dpi). See
-        /// docs/FEHLERGEDAECHTNIS.md, No. 57. (Before, libjpeg in eighths; the own decoder halves — where no power of two fits, it decodes
-        /// at full size and the averaging does the rest, never coarser.)
+        /// docs/FEHLERGEDAECHTNIS.md, No. 57. The decoder halves; where no power of two fits, it decodes at full size and the averaging does
+        /// the rest, never coarser.
         /// </summary>
         private static long JpegPixels(int width, int height, int w, int h)
         {
@@ -686,29 +689,6 @@ public static partial class PdfWriter
             for (var o = 0; o + 2 < pixels.Length; o += 3)
                 if (Math.Abs(pixels[o] - pixels[o + 1]) > 24 || Math.Abs(pixels[o] - pixels[o + 2]) > 24) return true;
             return false;
-        }
-
-        /// <summary>Width and height according to the SOF marker of a JPEG; null if the data does not start with SOI or no SOF precedes the scan data.</summary>
-        internal static (int Width, int Height)? JpegSize(ReadOnlySpan<byte> data)
-        {
-            if (data.Length < 4 || data[0] != 0xFF || data[1] != 0xD8) return null;
-            for (var at = 2; at + 9 < data.Length;)
-            {
-                if (data[at] != 0xFF) return null;
-                var marker = data[at + 1];
-                if (marker == 0xFF)
-                {
-                    at++;
-                    continue;
-                }
-                var length = data[at + 2] << 8 | data[at + 3];
-                // SOF0 … SOF15 except DHT (C4), JPG (C8), DAC (CC)
-                if (marker is >= 0xC0 and <= 0xCF and not (0xC4 or 0xC8 or 0xCC))
-                    return (data[at + 7] << 8 | data[at + 8], data[at + 5] << 8 | data[at + 6]);
-                if (marker == 0xDA || length < 2) return null;
-                at += 2 + length;
-            }
-            return null;
         }
 
         /// <summary>JPEG: can it be a text scan? Checked on the one-eighth version (<see cref="ScanSegmenter.MayBeTextScan"/>); if in doubt, yes.</summary>

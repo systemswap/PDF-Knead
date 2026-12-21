@@ -217,9 +217,9 @@ public sealed partial class JpxColourTests
             [210, 170, 157, 76, 149, 150, 118, 118, 118, 196, 218, 182, 0, 0, 0, 125, 151, 192, 193, 149, 148, 225, 217, 201]),
     };
 
-    /// <summary>A Colour Specification box of the Parameterized method: METH 5, PREC, APPROX, COLPRIMS, TRANSFC, MATCOEFFS, VIDFRNG with the
-    /// seven reserved bits.</summary>
-    private static byte[] Parameterized(int colPrims, int transfer, int matrix, bool fullRange, sbyte precedence = 0, byte approx = 0, int reserved = 0) =>
+    /// <summary>A Colour Specification box of the Parameterized method: METH 5, PREC, APPROX (1 unless given, ITU-T T.801, M.11.7.2), COLPRIMS,
+    /// TRANSFC, MATCOEFFS, VIDFRNG with the seven reserved bits.</summary>
+    private static byte[] Parameterized(int colPrims, int transfer, int matrix, bool fullRange, sbyte precedence = 0, byte approx = 1, int reserved = 0) =>
         Box("colr", [5, (byte)precedence, approx], U16(colPrims), U16(transfer), U16(matrix), [(byte)((fullRange ? 0x80 : 0) | reserved)]);
 
     /// <summary>

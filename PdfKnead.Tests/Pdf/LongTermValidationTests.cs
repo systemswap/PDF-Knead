@@ -393,7 +393,7 @@ public sealed class LongTermValidationTests
     public void IssuerMissing_FetchedFromCaIssuers_OnlyIfItIssued(string mode, bool taken)
     {
         using var ca = new TestCa { IssuerMode = mode };
-        var found = RevocationInfo.Collect([(ca.Signer.Certificate, [])], ca, DateTimeOffset.UtcNow);
+        var found = RevocationInfo.Collect([(ca.Signer.Certificate, [])], ca, DateTimeOffset.UtcNow, chosen: true);
         Assert.Equal(1, ca.IssuerRequests);
         if (taken)
         {
@@ -408,7 +408,7 @@ public sealed class LongTermValidationTests
         }
         // with the issuer at hand nothing is fetched
         using var withRoot = new TestCa();
-        RevocationInfo.Collect([(withRoot.Signer.Certificate, [X509CertificateLoader.LoadCertificate(withRoot.Root.RawData)])], withRoot, DateTimeOffset.UtcNow);
+        RevocationInfo.Collect([(withRoot.Signer.Certificate, [X509CertificateLoader.LoadCertificate(withRoot.Root.RawData)])], withRoot, DateTimeOffset.UtcNow, chosen: true);
         Assert.Equal(0, withRoot.IssuerRequests);
     }
 

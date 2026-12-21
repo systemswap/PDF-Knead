@@ -24,9 +24,13 @@ internal static class AccessibilityClaims
     /// <summary>Reads the claims; null if the packet is not well-formed XMP.</summary>
     /// <param name="packet">The XMP packet.</param>
     /// <returns>The claims.</returns>
-    public static Found? Read(byte[] packet)
+    public static Found? Read(byte[] packet) => PdfAXmp.Read(packet) is { } xml ? Read(xml) : null;
+
+    /// <summary>Reads the claims of a packet that is already taken apart.</summary>
+    /// <param name="xml">The XMP packet as XML.</param>
+    /// <returns>The claims.</returns>
+    internal static Found Read(XmlDocument xml)
     {
-        if (PdfAXmp.Read(packet) is not { } xml) return null;
         int? part = null;
         foreach (var element in xml.GetElementsByTagName("*").OfType<XmlElement>())
         {

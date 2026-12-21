@@ -164,9 +164,9 @@ internal sealed class JpxBlockDecoder
                         CleanupPass<TStore>(mq!, zero, plane, vsc);
                         if ((style & SegmentationSymbols) != 0)
                         {
-                            // the symbol 1010 in the UNIFORM context (ITU-T T.800, D.5): another value means an error in this bit-plane — the block
-                            // is drawn as decoded and counts as damaged (better than the standard asks: before the value was passed over; M2, ITU-T T.800 D.5,
-                            // 23.11.2026)
+                            // the symbol 1010 in the UNIFORM context (ITU-T T.800, D.5): another value shows an error in this bit-plane, which the
+                            // symbol is there to let a decoder detect — the block is drawn as decoded and counts as damaged; passed over, the
+                            // error stayed hidden (docs/FEHLERGEDAECHTNIS.md, No. 1037)
                             var symbol = 0;
                             for (var i = 0; i < 4; i++) symbol = symbol << 1 | mq!.Decode(_contexts, UniformContext);
                             if (symbol != 0b1010) Damaged = true;

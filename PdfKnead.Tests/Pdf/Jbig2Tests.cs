@@ -14,7 +14,12 @@ public sealed partial class Jbig2Tests
 {
     private static byte[] Hex(string hex) => Convert.FromHexString(hex.Replace(" ", ""));
 
-    /// <summary>Builds a segment with header (ITU-T T.88, 7.2): number, type, referred-to segments (1 byte each), page 1, length.</summary>
+    /// <summary>
+    /// Builds a segment with header (ITU-T T.88, 7.2): number, type, referred-to segments (1 byte each), page 1, length. The data do not keep
+    /// every rule of T.88: the retention bits are all 0 — a dictionary referred to later says it is not retained (7.2.4, sentences 48–50), which
+    /// the decoder passes over (S-A A319) —, and every segment belongs to page 1, an end of file segment too (7.3.2: no page; behind an end of
+    /// page it is not read).
+    /// </summary>
     private static byte[] Segment(int number, int type, byte[] data, params byte[] referred)
     {
         var header = new List<byte> { 0, 0, 0, (byte)number, (byte)type, (byte)(referred.Length << 5) };
@@ -68,10 +73,10 @@ public sealed partial class Jbig2Tests
     }
 
     /// <summary>
-    /// ITU-T T.88, 7.2.7 and 7.4.6.4 sentence 90: with an unknown length the row count after the end marker may be smaller than the height of
-    /// the region — here an MMR region of height 3 with two rows; the region has those two rows. Before an MMR region had to have exactly its
-    /// height, the end was not found and the region counted as damaged (docs/FEHLERGEDAECHTNIS.md, No. 977). A row count above the height is
-    /// no end.
+    /// ITU-T T.88 (08/2018), 7.2.7 and 7.4.6.4, sentence 45: with an unknown length the row count after the end marker may be smaller than the
+    /// height of the region — here an MMR region of height 3 with two rows; the region has those two rows. A decoder that asks an MMR region
+    /// for exactly its height does not find the end and counts the region as damaged (docs/FEHLERGEDAECHTNIS.md, No. 977). A row count above
+    /// the height is no end.
     /// </summary>
     [Fact]
     public void GenericRegionWithUnknownLength_FewerRowsThanTheHeight()
@@ -89,7 +94,7 @@ public sealed partial class Jbig2Tests
     }
 
     /// <summary>
-    /// ITU-T T.88, 8.2 step 5 c and 7.4.7.5 sentence 48: an immediate refinement region that refers to no other region replaces its part of the
+    /// ITU-T T.88, 8.2 step 5 c and 7.4.7.5 sentence 4: an immediate refinement region that refers to no other region replaces its part of the
     /// page, whatever the page's operator — before it was composed with the page operator (OR could not clear a pixel; docs/FEHLERGEDAECHTNIS.md,
     /// No. 976). Other direct regions: their own operator where the page allows overriding (bit 6), else the page's.
     /// </summary>
@@ -128,8 +133,8 @@ public sealed partial class Jbig2Tests
     }
 
     /// <summary>
-    /// ITU-T T.88 Amd. 2 (6.2.5.3 Figure 3(b), 6.2.5.4, 7.4.6.3 Figure 50): a generic region with the extended template — four fixed pixels and
-    /// twelve AT pixels from a 24-byte AT field (the text of Amd. 2 says 32 bytes, its Figure 50 and the conformance stream TT7 have 24) —
+    /// ITU-T T.88 (6.2.5.3 Figure 3(b), 6.2.5.4, 7.4.6.3 Figure 50): a generic region with the extended template — four fixed pixels and
+    /// twelve AT pixels from a 24-byte AT field (the text of 7.4.6.3 says 32 bytes, Figure 50 and the conformance stream TT7 have 24) —
     /// decodes the image it was encoded from, with the AT pixels at their nominal places (Table 5) and moved. With an unknown length the end
     /// marker is searched behind the 24-byte field: the moved set holds the pair (−1, −84), the bytes
     /// FF AC, followed by a valid row count, where an 8-byte field would end (docs/FEHLERGEDAECHTNIS.md, No. 966; refused before, No. 730).
@@ -177,7 +182,7 @@ public sealed partial class Jbig2Tests
     }
 
     /// <summary>
-    /// The extended template together with TPGDON (T.88 Amd. 2; 6.2.5.7): the context of SLTP is Figure 8 placed into Figure 3(b) — 0x5749 in
+    /// The extended template together with TPGDON (ITU-T T.88, 6.2.5.7): the context of SLTP is Figure 8 placed into Figure 3(b) — 0x5749 in
     /// the bit order of the decoder (decided on 20.11.2026, S-B B50; docs/FEHLERGEDAECHTNIS.md, No. 990: refused before). An image
     /// with rows equal to the one above (typical rows, coded only by SLTP) and others decodes to the image it was encoded from, with the AT
     /// pixels at their nominal places and moved. No conformance data covers this combination: the encoder here forms SLTP from the same reading
@@ -235,7 +240,7 @@ public sealed partial class Jbig2Tests
     }
 
     /// <summary>
-    /// ITU-T T.88 Amd. 3 and ISO 32000-2, 7.4.7: the colour extension flag (bit 3 of the region segment flags) must be 0 in PDF; a region with it
+    /// ITU-T T.88, 7.4.1.5 and 6.2.7, and ISO 32000-2, 7.4.7: the colour extension flag (bit 3 of the region segment flags) must be 0 in PDF; a region with it
     /// carries colour data the decoder does not read — refused instead of drawn (docs/FEHLERGEDAECHTNIS.md, No. 730).
     /// </summary>
     [Fact]
@@ -378,7 +383,7 @@ public sealed partial class Jbig2Tests
     }
 
     /// <summary>
-    /// T.88, 7.4.3.1.7 with Table 29 and B.3 (the pattern of its Example 1, with own values): 35 run code lengths of four bits (RUNCODE4 two,
+    /// T.88, 7.4.3.1.7 with Table 32 (Table 29 in the 2000 edition) and B.3 (the pattern of its Example 1, with own values): 35 run code lengths of four bits (RUNCODE4 two,
     /// RUNCODE2, 3, 32, 33, 34 three bits — by B.3 00, 010, 011, 100, 101, 110), then RUNCODE34 with 7 bits 1 (twelve lengths 0), RUNCODE2,
     /// RUNCODE3, RUNCODE32 with 2 bits 1 (the 3 four times more), RUNCODE33 with 3 bits 1 (four lengths 0), RUNCODE4 twice: 24 symbols with
     /// lengths 2 (symbol 12), 3 (13–17) and 4 (22, 23) — by B.3 the codes 00, 010 … 110, 1110, 1111; the reader stands on the next byte.
@@ -830,14 +835,14 @@ public sealed partial class Jbig2Tests
         }
         var bitsOf32 = (long v) => Convert.ToString(v, 2).PadLeft(32, '0');
         var segment = Segment(oob: true);
-        var table = Jbig2Huffman.FromSegment(segment, 0, segment.Length);
+        var table = Jbig2Huffman.FromSegment(segment, 0, segment.Length, new Jbig2Budget());
         var reader = Codes("00 0  00 1  01 00  01 11  100 0  100 1  101 " + bitsOf32(0) + " 101 " + bitsOf32(96) + " 1100 " + bitsOf32(0) +
             " 1100 " + bitsOf32(995) + " 1101");
         Assert.Equal([-3, -2, -1, 2, 3, 4, -4, -100, 5, 1000], Enumerable.Range(0, 10).Select(_ => table.Value(reader)));
         Assert.Null(table.Decode(reader));
 
         var plain = Segment(oob: false);
-        var withoutOob = Jbig2Huffman.FromSegment(plain, 0, plain.Length);
+        var withoutOob = Jbig2Huffman.FromSegment(plain, 0, plain.Length, new Jbig2Budget());
         Assert.Equal(-1, withoutOob.Value(Codes("01 00")));
         Assert.Throws<Jbig2Exception>(() => withoutOob.Decode(Codes("1101 0000")));
     }

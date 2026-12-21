@@ -860,13 +860,14 @@ public sealed partial class FileStructureNormTests
 
     /// <summary>
     /// ISO 32000-2, I.2, sentences 10 and 11: a file stating a version newer than 2.0 — in the header or in the catalogue's /Version, which
-    /// counts where it is higher — is read, and the user is warned that parts may not be shown; 2.0 itself and a /Version that is no number
-    /// give no warning (docs/FEHLERGEDAECHTNIS.md, No. 998).
+    /// counts where it is higher — is read, and the user is warned that parts may not be shown and can be lost when the file is changed or
+    /// saved (it is saved as 2.0, S-B B52); 2.0 itself and a /Version that is no number give no warning (docs/FEHLERGEDAECHTNIS.md, No. 998).
     /// </summary>
     [Fact]
     public void NewerVersion_Read_UserWarned()
     {
-        static bool Warned(PdfDocument d) => d.Problems.Any(p => p.Contains("neuere Fassung als 2.0", StringComparison.Ordinal) || p.Contains("newer than 2.0", StringComparison.Ordinal));
+        static bool Warned(PdfDocument d) => d.Problems.Any(p => (p.Contains("neuere Fassung als 2.0", StringComparison.Ordinal) && p.Contains("Speichern", StringComparison.Ordinal))
+            || (p.Contains("newer than 2.0", StringComparison.Ordinal) && p.Contains("saved", StringComparison.Ordinal)));
         using (var header = PdfDocument.Open(TestPdf.Simple(1).Build(version: "2.1")))
         {
             Assert.Equal(1, header.PageCount);
@@ -1084,10 +1085,12 @@ public sealed partial class FileStructureNormTests
         Assert.Equal("2.0", PdfWriter.NewestVersion(["1.4", "2.0", "1.7"]));
         Assert.Equal("1.7", PdfWriter.NewestVersion(["1.7", "abc", "1.3"]));
         Assert.Equal("1.0", PdfWriter.NewestVersion([]));
-        // the command line `zusammenfuegen` without --version: 2.0 where a file is 2.0 or later (one above 2.0 written as 2.0, S-B B52), else 1.7
-        Assert.Equal("1.7", PdfWriter.MergeVersion(["1.4", "1.3"]));
-        Assert.Equal("2.0", PdfWriter.MergeVersion(["1.4", "2.0"]));
-        Assert.Equal("2.0", PdfWriter.MergeVersion(["2.1", "1.4"]));
+        // as written, on every way that puts files together: the newest, at least 1.4, one above 2.0 as 2.0 (S-B B52) — two files of
+        // 1.4 stay 1.4 (docs/FEHLERGEDAECHTNIS.md, No. 1384)
+        Assert.Equal("1.4", PdfWriter.SaveVersion(["1.4", "1.3"]));
+        Assert.Equal("1.6", PdfWriter.SaveVersion(["1.4", "1.6"]));
+        Assert.Equal("2.0", PdfWriter.SaveVersion(["1.4", "2.0"]));
+        Assert.Equal("2.0", PdfWriter.SaveVersion(["2.1", "1.4"]));
     }
 
     // ---- After the probe of the second pass (21.11.2026): rows whose tests did not carry every part of the claim

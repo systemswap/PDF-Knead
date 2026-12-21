@@ -40,23 +40,27 @@ public sealed partial class JpxColourTests
     }
 
     /// <summary>
-    /// T.800 I.2.2 sentence 15: the order of the boxes is not fixed in general — a JP2 Header box behind the Contiguous Codestream box (here with
-    /// the colour specification sYCC) counts as one in front of it: the colours converted to RGB.
+    /// T.800 I.2.2 sentence 13 puts the JP2 Header box before the Contiguous Codestream box. One behind it (here with the colour specification
+    /// sYCC) is read all the same and counts as one in front of it — the colours converted to RGB —, and the file is reported (S-A A321; the
+    /// other places out of order in M2NormTests.Fb_Jp2HeaderBox_OutOfItsPlace_Reported).
     /// </summary>
     [Fact]
     public void JpHeaderBoxBehindTheCodestream_CountsAllTheSame()
     {
         var cs = JpxTests.AnnexG.Lossless8(3, 2, AnnexI.Ycc);
-        var before = JpxDecoder.Decode(AnnexI.Jp2(Box("jp2h", Enumerated(18)), Box("jp2c", cs)), long.MaxValue);
-        var behind = JpxDecoder.Decode(AnnexI.Jp2(Box("jp2c", cs), Box("jp2h", Enumerated(18))), long.MaxValue);
+        byte[] ihdr = [0, 0, 0, 2, 0, 0, 0, 3, 0, 3, 7, 7, 0, 0];
+        var before = JpxDecoder.Decode(AnnexI.Jp2(Box("jp2h", Box("ihdr", ihdr), Enumerated(18)), Box("jp2c", cs)), long.MaxValue);
+        var behind = JpxDecoder.Decode(AnnexI.Jp2(Box("jp2c", cs), Box("jp2h", Box("ihdr", ihdr), Enumerated(18))), long.MaxValue);
         NearSycc(AnnexI.Interleaved(AnnexI.Ycc), before);
+        Assert.False(before.Truncated);
+        Assert.True(behind.Truncated);
         Assert.Equal(before.Color, behind.Color);
         Assert.Equal(before.Samples, behind.Samples);
         Assert.NotEqual(AnnexI.Interleaved(AnnexI.Ycc), behind.Samples);
     }
 
     /// <summary>
-    /// T.800 I.2.3 sentences 10 and 11: the palette is applied before the colour space is interpreted, and the colour specification describes
+    /// T.800 I.2.3 sentences 8 and 9: the palette is applied before the colour space is interpreted, and the colour specification describes
     /// the values of the palette — an index component through a palette of three sYCC entries gives the RGB of those entries, not the entries.
     /// </summary>
     [Fact]
@@ -147,7 +151,9 @@ public sealed partial class JpxColourTests
         byte[] ihdr = [0, 0, 0, 2, 0, 0, 0, 3, 0, 3, 7, 7, 0, 0];
         var file = AnnexI.Jp2(empty, Box("jp2h", empty, Box("ihdr", ihdr), empty, Enumerated(16)), empty, Box("jp2c", cs));
         Assert.Equal(plain, JpxDecoder.Decode(file, long.MaxValue).Samples);
-        Assert.Equal("DeviceRGB", PdfAJpeg2000.DeviceSpace(file));
+        var colour = JpxDecoder.FileColour(file);
+        Assert.NotNull(colour);
+        Assert.Equal((3, 16u), (colour.Channels, colour.Spec!.EnumCs));
         Assert.Null(PdfAJpeg2000.Fault(file));
         Assert.Equal(16, ImageMetadata.FromJpx(file)!.JpxColor);
     }

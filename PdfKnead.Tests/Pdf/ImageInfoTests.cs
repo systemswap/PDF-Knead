@@ -71,6 +71,67 @@ public class ImageInfoTests
         Assert.Equal(6, ImageMetadata.FromJpeg(WithSegments(Jpeg(32, 32, 80), segment))!.Orientation);
     }
 
+    /// <summary>
+    /// TIFF 6.0, section 2: a reader checks the type of an entry. The pointer to the GPS directory as SHORT (in both byte orders) and as IFD
+    /// (13) is followed like the LONG it usually is; as ASCII it is no pointer. Read as LONG whatever the type, the SHORT pointer in Motorola
+    /// order came out 65 536 times too large and the GPS directory was passed over, and the ASCII one was followed (FG 1419).
+    /// </summary>
+    [Theory]
+    [InlineData(false, 3, true)]
+    [InlineData(true, 3, true)]
+    [InlineData(false, 13, true)]
+    [InlineData(true, 13, true)]
+    [InlineData(false, 2, false)]
+    public void Exif_PointerToTheGpsDirectory_ByItsType(bool little, int type, bool followed)
+    {
+        var segment = Exif(little);
+        var entry = 4 + 6 + 8 + 2 + 12 * 8;   // segment header, "Exif" and two zero bytes, TIFF header, entry count, the ninth entry (GPS pointer)
+        Assert.Equal(0x25, segment[entry + (little ? 0 : 1)]);
+        var at = segment.AsSpan(entry + 8);
+        var pointer = little ? BinaryPrimitives.ReadUInt32LittleEndian(at) : BinaryPrimitives.ReadUInt32BigEndian(at);
+        if (little) BinaryPrimitives.WriteUInt16LittleEndian(segment.AsSpan(entry + 2), (ushort)type);
+        else BinaryPrimitives.WriteUInt16BigEndian(segment.AsSpan(entry + 2), (ushort)type);
+        if (type == 3)
+        {
+            at[..4].Clear();
+            if (little) BinaryPrimitives.WriteUInt16LittleEndian(at, (ushort)pointer);
+            else BinaryPrimitives.WriteUInt16BigEndian(at, (ushort)pointer);
+        }
+        var meta = ImageMetadata.FromJpeg(WithSegments(Jpeg(32, 32, 80), segment))!;
+        Assert.Equal(followed, meta.Gps is not null);
+        Assert.Equal("Mustermarke", meta.Make);
+    }
+
+    /// <summary>
+    /// TIFF 6.0, section 2: an ASCII entry may hold several strings, each ended by NUL. All of them are read, joined by "; ", empty ones (the
+    /// space the Exif copyright puts for a missing photographer) left out; before, only the first was (FG 1419).
+    /// </summary>
+    [Theory]
+    [InlineData("Max Mustermann\0Beispielverlag\0", "Max Mustermann; Beispielverlag")]
+    [InlineData(" \0Beispielverlag\0", "Beispielverlag")]
+    [InlineData("Max Mustermann\0", "Max Mustermann")]
+    public void Exif_AsciiWithSeveralStrings_AllOfThem(string text, string expected)
+    {
+        var segment = ExifWithText(0x8298, Encoding.Latin1.GetBytes(text));
+        Assert.Equal(expected, ImageMetadata.FromJpeg(WithSegments(Jpeg(32, 32, 80), segment))!.Copyright);
+    }
+
+    /// <summary>An Exif segment in Motorola order whose only entry is an ASCII entry of the given tag (text longer than four bytes).</summary>
+    private static byte[] ExifWithText(int tag, byte[] text)
+    {
+        var tiff = new byte[26 + text.Length];
+        "MM"u8.CopyTo(tiff);
+        BinaryPrimitives.WriteUInt16BigEndian(tiff.AsSpan(2), 42);
+        BinaryPrimitives.WriteUInt32BigEndian(tiff.AsSpan(4), 8);
+        BinaryPrimitives.WriteUInt16BigEndian(tiff.AsSpan(8), 1);
+        BinaryPrimitives.WriteUInt16BigEndian(tiff.AsSpan(10), (ushort)tag);
+        BinaryPrimitives.WriteUInt16BigEndian(tiff.AsSpan(12), 2);
+        BinaryPrimitives.WriteUInt32BigEndian(tiff.AsSpan(14), (uint)text.Length);
+        BinaryPrimitives.WriteUInt32BigEndian(tiff.AsSpan(18), 26);   // the next directory (22 to 25) stays 0
+        text.CopyTo(tiff.AsSpan(26));
+        return Segment(0xE1, [.. "Exif\0\0"u8, .. tiff]);
+    }
+
     [Fact]
     public void Jfif_DotsPerCentimetre_InDpi()
     {
@@ -395,7 +456,10 @@ public class ImageInfoTests
         return profile;
     }
 
-    /// <summary>Builds the header of a JPEG 2000 file: signature, ftyp, jp2h with ihdr, colr (sRGB) and res/resc (300 dpi).</summary>
+    /// <summary>
+    /// Builds a JPEG 2000 file: signature, ftyp, jp2h with ihdr, colr (sRGB) and res/resc (300 dpi), and a codestream of three components —
+    /// the colour the information names is the one the image is drawn in, so the codestream must be there to count the channels.
+    /// </summary>
     private static byte[] Jpx()
     {
         static byte[] Box(string type, byte[] body)
@@ -409,13 +473,15 @@ public class ImageInfoTests
         // 300 dpi = 11811 pixels per metre: 11811 / 1 · 10^0
         byte[] resc = [0x2E, 0x23, 0, 1, 0x2E, 0x23, 0, 1, 0, 0];
         var header = Box("jp2h", [.. Box("ihdr", new byte[14]), .. Box("colr", [1, 0, 0, 0, 0, 0, 16]), .. Box("res ", Box("resc", resc))]);
-        return [.. Box("jP  ", [0x0D, 0x0A, 0x87, 0x0A]), .. Box("ftyp", "jp2 \0\0\0\0jp2 "u8.ToArray()), .. header];
+        return [.. Box("jP  ", [0x0D, 0x0A, 0x87, 0x0A]), .. Box("ftyp", "jp2 \0\0\0\0jp2 "u8.ToArray()), .. header,
+            .. Box("jp2c", JpxRobustTests.Codestream(0, 64, 64, 3, 1, 0, 1, 0))];
     }
 
     /// <summary>
-    /// ITU-T T.800, I.5.3.3 sentence 17: of several colour specifications the first counts — shown is sRGB (16), not the grey (17) behind it,
-    /// nor an ICC profile behind it (before the last enumerated one was shown; docs/FEHLERGEDAECHTNIS.md, No. 982). I.7.3: a display resolution
-    /// alone gives the dots per inch, with a capture resolution beside it the capture one counts.
+    /// ITU-T T.800, I.5.3.3 sentence 17: of several colour specifications the first counts — shown is sRGB (16), not the sYCC (18) behind it,
+    /// which fits the three components as well, nor an ICC profile behind it (before the last enumerated one was shown;
+    /// docs/FEHLERGEDAECHTNIS.md, No. 982). I.7.3: a display resolution alone gives the dots per inch, with a capture resolution beside it the
+    /// capture one counts.
     /// </summary>
     [Fact]
     public void Jpx_FirstColourSpecification_CaptureResolutionFirst()
@@ -429,9 +495,10 @@ public class ImageInfoTests
             return box;
         }
         static byte[] File(params byte[][] inner) =>
-            [.. Box("jP  ", [0x0D, 0x0A, 0x87, 0x0A]), .. Box("ftyp", "jp2 \0\0\0\0jp2 "u8.ToArray()), .. Box("jp2h", [.. Box("ihdr", new byte[14]), .. inner.SelectMany(b => b)])];
+            [.. Box("jP  ", [0x0D, 0x0A, 0x87, 0x0A]), .. Box("ftyp", "jp2 \0\0\0\0jp2 "u8.ToArray()), .. Box("jp2h", [.. Box("ihdr", new byte[14]), .. inner.SelectMany(b => b)]),
+             .. Box("jp2c", JpxRobustTests.Codestream(0, 64, 64, 3, 1, 0, 1, 0))];
         byte[] dpi300 = [0x2E, 0x23, 0, 1, 0x2E, 0x23, 0, 1, 0, 0], dpi72 = [0x0B, 0x11, 0, 1, 0x0B, 0x11, 0, 1, 0, 0];
-        var meta = ImageMetadata.FromJpx(File(Box("colr", [1, 0, 0, 0, 0, 0, 16]), Box("colr", [1, 0, 0, 0, 0, 0, 17]), Box("colr", [2, 0, 0])))!;
+        var meta = ImageMetadata.FromJpx(File(Box("colr", [1, 0, 0, 0, 0, 0, 16]), Box("colr", [1, 0, 0, 0, 0, 0, 18]), Box("colr", [2, 0, 0])))!;
         Assert.Equal(16, meta.JpxColor);
         Assert.Null(meta.IccProfile);
         Assert.Equal(72, ImageMetadata.FromJpx(File(Box("res ", Box("resd", dpi72))))!.StoredDpi!.Value.X, 0);

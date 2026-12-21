@@ -71,8 +71,69 @@ public sealed class JpegArithmeticTests
     }
 
     /// <summary>
-    /// A new quantisation table between progressive scans of a component (T.81, B.2.4 Satz 5 and B.2.2 Satz 38: not allowed) does not apply
-    /// to it: the table of its first scan stays, as in libjpeg-turbo (S-A A103) — the same samples as without the new table.
+    /// ITU-T T.81, D.1.8 (sentence 19) and D.2.6: after the marker the decoder reads zeros until decoding ends. The encoder may leave out every
+    /// zero byte at the end of a segment (D.1.8, sentence 14; Figure D.15), and a uniform end of an image — a blank lower margin, here the lower
+    /// three quarters of each component — needs many of them: the image is whole, not damaged, and the same as the codec of the graphics
+    /// library gives, sequential and progressive (docs/FEHLERGEDAECHTNIS.md, No. 1456).
+    /// </summary>
+    [Fact]
+    public void UniformEnd_ManyZeroBytesAfterTheMarker_ReadAsData()
+    {
+        const int width = 512, height = 512;
+        byte[][] quant = [W.Quant(2), W.Quant(4)];
+        var comps = W.Components(width, height, 3, 2, 2, quant);
+        foreach (var c in comps)
+            for (var by = c.Blocks.Length / 4; by < c.Blocks.Length; by++)
+                foreach (var block in c.Blocks[by]) Array.Clear(block);
+        foreach (var data in new[] { W.Write(width, height, comps, quant), W.Write(width, height, comps, quant, Script(3)) })
+        {
+            var own = JpegDecoder.Decode(data);
+            Assert.False(own.Damaged);
+            var codec = SkiaImageCodec.Instance.Decode(data, "DCTDecode", long.MaxValue);
+            Assert.True(codec is not null, "libjpeg-turbo liest das Bild nicht");
+            var (max, mean) = JpegDecoderTests.Compare(own, codec.Value);
+            Assert.True(max <= 1, $"größter Unterschied {max}, Mittel {mean:0.000}");
+        }
+    }
+
+    /// <summary>
+    /// ITU-T T.81, G.1.1.1.1: a progressive band is coded first once, each further scan refines the next bit. A scan that codes a band again
+    /// (arithmetic, a few bytes of data each, over a large image) or refines a bit that is not next is passed over and reported: it costs no
+    /// time, and the image is the one of the valid scans (docs/FEHLERGEDAECHTNIS.md, No. 1456).
+    /// </summary>
+    [Fact]
+    public void Progressive_BandCodedAgain_PassedOver()
+    {
+        const int width = 64, height = 64;
+        byte[][] quant = [W.Quant(2), W.Quant(4)];
+        var comps = W.Components(width, height, 1, 1, 1, quant);
+        W.Scan[] valid = [new([0], 0, 0, 0, 1), new([0], 1, 63, 0, 1), new([0], 0, 0, 1, 0), new([0], 1, 63, 1, 0)];
+        var reference = JpegDecoder.Decode(W.Write(width, height, comps, quant, valid));
+        Assert.False(reference.Damaged);
+        // the first AC scan again, and a refinement of the DC bit already refined
+        foreach (var extra in new W.Scan[] { new([0], 1, 63, 0, 1), new([0], 0, 0, 1, 0) })
+        {
+            var again = JpegDecoder.Decode(W.Write(width, height, comps, quant, [.. valid, extra]));
+            Assert.True(again.Damaged);
+            Assert.Equal(reference.Samples, again.Samples);
+        }
+        // a large image: 1 000 repetitions of the first AC scan of the same band
+        var large = W.Components(2048, 2048, 1, 1, 1, quant);
+        foreach (var c in large)
+            foreach (var row in c.Blocks)
+                foreach (var block in row) Array.Clear(block);
+        var file = W.Write(2048, 2048, large, quant, [new([0], 0, 0, 0, 0), .. Enumerable.Repeat(new W.Scan([0], 1, 63, 0, 0), 1000)]);
+        // only the decoding is timed: writing the file takes the test encoder some seconds under load
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var repeated = JpegDecoder.Decode(file);
+        Assert.True(repeated.Damaged);
+        Assert.True(watch.ElapsedMilliseconds < 3000 * TestKind.Factor, $"{watch.ElapsedMilliseconds} ms");
+    }
+
+    /// <summary>
+    /// A new quantisation table between progressive scans of a component (ITU-T T.81, B.2.4, sentence 5, and B.2.2, sentence 37:
+    /// not allowed) does not apply to it: the table of its first scan stays, as in libjpeg-turbo (S-A A103) — the same samples as
+    /// without the new table.
     /// </summary>
     [Fact]
     public void Progressive_QuantisationTableLatchedAtTheFirstScan()

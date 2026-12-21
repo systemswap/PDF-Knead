@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using PdfKnead.Core.Pdf;
 using PdfKnead.Core.Pdf.Editing;
 using PdfKnead.Core.Platform;
+using PdfKnead.Core.Security;
 using PdfKnead.Core.Pdf.Writing;
 using PdfKnead.Services;
 
@@ -317,7 +318,7 @@ public sealed partial class MainViewModel
         var indices = doc.SelectedIndices().Order().ToList();
         if (indices.Count == 0) return;
         if (!await RedactFirstAsync(doc, Tr.T("Seiten extrahieren"))) return;
-        var suggested = $"{Path.GetFileNameWithoutExtension(doc.FileName)} ({Tr.T("Seiten {0}", PdfKnead.Core.Pdf.Editing.PageRange.Format(indices))}).pdf";
+        var suggested = DisplayNames.PdfFileName(doc.FileName, $"({Tr.T("Seiten {0}", PdfKnead.Core.Pdf.Editing.PageRange.Format(indices))})");
         var path = await PickSavePath(Tr.T("Seiten extrahieren"), suggested, SaveFolder(doc));
         if (path is null) return;
         var full = Path.GetFullPath(path);
@@ -367,7 +368,7 @@ public sealed partial class MainViewModel
         if (!EnsureAllowed("start.save")) return;
         if (SelectedDocument is not { } doc || PickSavePath is null) return;
         if (!await RedactFirstAsync(doc, Tr.T("Speichern unter"))) return;
-        var path = await PickSavePath(Tr.T("Speichern unter"), doc.FileName, SaveFolder(doc));
+        var path = await PickSavePath(Tr.T("Speichern unter"), DisplayNames.PdfFileName(doc.FileName), SaveFolder(doc));
         if (path is null) return;
         if (!await SaveDocumentAsync(doc, path, SelectedVersion.Version, SelectedCompression.Settings)) return;
         BackstageOpen = false;
@@ -566,7 +567,7 @@ public sealed partial class MainViewModel
         CommitInputs(doc);
         if (!await RedactFirstAsync(doc, Tr.T("Exportieren"))) return;
         if (await PickExportRaster(RasterPurpose.ExportPdf) is not { } settings) return;
-        var suggested = $"{Path.GetFileNameWithoutExtension(doc.FileName)} ({Tr.T("Bild")}).pdf";
+        var suggested = DisplayNames.PdfFileName(doc.FileName, $"({Tr.T("Bild")})");
         var path = await PickSavePath(Tr.T("PDF als Bild exportieren"), suggested, SaveFolder(doc));
         if (path is null) return;
         if (Documents.Any(d => SamePath(d.Path, Path.GetFullPath(path))))
@@ -616,7 +617,7 @@ public sealed partial class MainViewModel
         // a module may advise a part (e.g. one that keeps the attachments it looks after)
         var advice = await ModulePdfAAdviceAsync(doc);
         if (await PickPdfA(new PdfAViewModel(doc.WritePdfAAsync, notes, doc.PdfAFiguresAsync, doc.HasAttachments, doc.Document.FileSize, advice)) is not { } result) return;
-        var suggested = $"{Path.GetFileNameWithoutExtension(doc.FileName)} (PDF-A).pdf";
+        var suggested = DisplayNames.PdfFileName(doc.FileName, "(PDF-A)");
         var path = await PickSavePath(Tr.T("Als PDF/A speichern"), suggested, SaveFolder(doc));
         if (path is null) return;
         if (Documents.Any(d => SamePath(d.Path, Path.GetFullPath(path))))
@@ -1046,7 +1047,7 @@ public sealed partial class MainViewModel
             case RedactedSaveAnswer.Overwrite:
                 return (true, false);
             case RedactedSaveAnswer.SaveAsNew when PickSavePath is not null:
-                var suggested = $"{Path.GetFileNameWithoutExtension(doc.FileName)} ({Tr.T("geschwärzt")}).pdf";
+                var suggested = DisplayNames.PdfFileName(doc.FileName, $"({Tr.T("geschwärzt")})");
                 if (await PickSavePath(Tr.T("Speichern unter"), suggested, SaveFolder(doc)) is not { } target) return (false, false);
                 // The same file chosen after all: that is the decision to overwrite
                 return SamePath(doc.Path, Path.GetFullPath(target))
@@ -1089,7 +1090,7 @@ public sealed partial class MainViewModel
             case SignedSaveAnswer.Save:
                 return (true, false);
             case SignedSaveAnswer.SaveAsNew when PickSavePath is not null:
-                var suggested = $"{Path.GetFileNameWithoutExtension(doc.FileName)} ({Tr.T("bearbeitet")}).pdf";
+                var suggested = DisplayNames.PdfFileName(doc.FileName, $"({Tr.T("bearbeitet")})");
                 if (await PickSavePath(Tr.T("Speichern unter"), suggested, SaveFolder(doc)) is not { } target) return (false, false);
                 // The same file chosen after all: that is the decision to overwrite
                 return SamePath(doc.Path, Path.GetFullPath(target))
@@ -1244,7 +1245,7 @@ public sealed partial class MainViewModel
         }
         var archive = Services.UserSettings.Current.SignatureArchive || ArchiveForTests;
         // an archive time stamp follows the validation data, never the bare signature (B-LTA needs B-LT; No. 527)
-        var revocation = signing ? Revocation() ?? (archive && timestamps is not null ? ArchiveRevocation() : null) : null;
+        var revocation = signing ? WithConsent(Revocation() ?? (archive && timestamps is not null ? ArchiveRevocation() : null)) : null;
         Busy = Tr.T("Speichere {0} …", Path.GetFileName(path));
         NotifyPageCommands();
         try
@@ -1314,6 +1315,8 @@ public sealed partial class MainViewModel
                 (result.FormsWithoutResources > 0
                     ? " — " + Tr.T("{0} nie gezeichnete Formen ohne eigene Ressourcen blieben ohne: keine Seite nennt sie, ihre Ressourcen sind unbekannt.", result.FormsWithoutResources)
                     : "") +
+                // parts written anew from damaged data hold only what could be read (docs/FEHLERGEDAECHTNIS.md, No. 1446)
+                (result.DamagedDataRewritten > 0 ? " — " + DocumentViewModel.DamagedRewrittenNotice(result.DamagedDataRewritten) : "") +
                 // embedded fonts whose licence forbids changing them were not subset (docs/FEHLERGEDAECHTNIS.md, No. 1164)
                 (result.LicenceKeptFonts.Count > 0
                     ? " — " + Tr.T("Schriften unverändert gelassen (ihre Lizenz erlaubt kein Verändern oder Verkleinern): {0}", string.Join(", ", result.LicenceKeptFonts))

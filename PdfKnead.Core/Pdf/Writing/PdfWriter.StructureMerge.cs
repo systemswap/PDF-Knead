@@ -15,9 +15,9 @@ public static partial class PdfWriter
         /// The pages of a merged file whose tree does not come along (<see cref="Source.StructKeyOffset"/> null): their marked content loses its
         /// /MCID — in the content streams, in the property lists named in /Properties and in the forms they draw (which also lose their
         /// /StructParents) — as their /StructParents went (No. 435): a page with structural content items needs a key into the parent tree
-        /// (ISO 32000-2, 14.7.5.4, Table 31), and the items would name elements that are not there (docs/FEHLERGEDAECHTNIS.md, No. 689; found by
-        /// the run of all ways to write: a PDF 2.0 file merged into a copy written as 1.7). The tags stay (/P, /Span …), so does every other
-        /// entry of the lists. Changed objects as overrides of the source; the rest byte for byte.
+        /// (ISO 32000-2, 14.7.5.4 and 7.7.3.3, Table 31), and the items would name elements that are not there (docs/FEHLERGEDAECHTNIS.md,
+        /// No. 689; found by the run of all ways to write: a PDF 2.0 file merged into a copy written as 1.7). The tags stay (/P, /Span …), so
+        /// does every other entry of the lists. Changed objects as overrides of the source; the rest byte for byte.
         /// </summary>
         private void UnmarkForeignContent()
         {

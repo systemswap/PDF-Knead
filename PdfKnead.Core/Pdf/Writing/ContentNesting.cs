@@ -1,5 +1,6 @@
 using PdfKnead.Core.Pdf.Content;
 using PdfKnead.Core.Pdf.Objects;
+using PdfKnead.Core.Pdf.Parsing;
 
 namespace PdfKnead.Core.Pdf.Writing;
 
@@ -123,7 +124,7 @@ internal static class ContentNesting
             }
             if (op.Name == "q") depth++;
             else if (op.Name == "Q") depth = Math.Max(0, depth - 1);
-            if (op.End > op.Start && !White(data[op.Start])) Separate(output);
+            if (op.End > op.Start && !PdfLexer.IsWhitespace(data[op.Start])) Separate(output);
             output.Write(data.AsSpan(op.Start, op.End - op.Start));
         }
         Separate(output);
@@ -132,10 +133,8 @@ internal static class ContentNesting
     /// <summary>A line end after what was written, so that two operators that stood apart with the operators between them gone stay apart.</summary>
     private static void Separate(MemoryStream output)
     {
-        if (output.Length > 0 && !White(output.GetBuffer()[output.Length - 1])) output.WriteByte((byte)'\n');
+        if (output.Length > 0 && !PdfLexer.IsWhitespace(output.GetBuffer()[output.Length - 1])) output.WriteByte((byte)'\n');
     }
-
-    private static bool White(byte b) => b is 0 or 9 or 10 or 12 or 13 or 32;
 
     /// <summary>Whether the operators from <paramref name="from"/> to <paramref name="to"/> stand whole in a form (see the class).</summary>
     private static bool Movable(List<Op> ops, bool[] kept, int from, int to)

@@ -282,25 +282,32 @@ public static class InvoiceLocator
                 Tr.T("Das PDF ist signiert, aber die Rechnungs-XML gehört nicht zur signierten Fassung — sie kam danach hinzu oder wurde danach geändert.")));
         var replaced = false;
         var opened = false;
+        // an end-of-file marker that closes no saved state — the one behind the first-page trailer of a linearized file (ISO 32000-2,
+        // F.3.4), a damaged state — does not count in the numbering of the revisions (docs/FEHLERGEDAECHTNIS.md, No. 1395)
+        var notStates = 0;
         for (var i = 0; i < ends.Count; i++)
         {
             var state = StateOf(doc, ends[i], data, cancel);
-            if (state == RevisionState.NotAState) continue;   // the first part of a linearised file, a damaged state
+            if (state == RevisionState.NotAState)
+            {
+                notStates++;
+                continue;
+            }
             if (state == RevisionState.Same)
             {
-                if (opened) Report(i + 1);
+                if (opened) Report(i + 1 - notStates);
                 return;
             }
             opened = true;
             replaced |= state == RevisionState.Other;
         }
-        if (opened) Report(ends.Count + 1);
+        if (opened) Report(ends.Count + 1 - notStates);
 
         void Report(int revision) => findings.Add(replaced
             ? new(InvoiceFindingKind.LaterRevision, InvoiceFindingWeight.Finding,
-                Tr.T("Die Rechnungs-XML wurde in einer späteren Revision der Datei ersetzt (Revision {0} von {1}); eine frühere Fassung enthält eine andere.", revision, ends.Count + 1))
+                Tr.T("Die Rechnungs-XML wurde in einer späteren Revision der Datei ersetzt (Revision {0} von {1}); eine frühere Fassung enthält eine andere.", revision, ends.Count + 1 - notStates))
             : new(InvoiceFindingKind.LaterRevision, InvoiceFindingWeight.Note,
-                Tr.T("Die Rechnungs-XML kam mit einer späteren Revision der Datei hinzu (Revision {0} von {1}); die Fassungen davor enthalten keine.", revision, ends.Count + 1)));
+                Tr.T("Die Rechnungs-XML kam mit einer späteren Revision der Datei hinzu (Revision {0} von {1}); die Fassungen davor enthalten keine.", revision, ends.Count + 1 - notStates)));
     }
 
     /// <summary>What an earlier saved state holds of the invoice.</summary>

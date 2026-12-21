@@ -281,7 +281,8 @@ public static partial class PdfACheck
         {
             if (PdfARules.AttachmentIsPdfA.Id(_part) is not null && !AllowedAttachment(StreamData(file), _part, Depth))
                 Add(PdfARules.AttachmentIsPdfA, Tr.T("Das Dokument enthält einen Anhang, der kein PDF/A ist."));
-            if (file.Dictionary.GetName(PdfName.Subtype) is not { } mime || !MimeType(mime.Value))
+            // a media type with parameters names its kind as well: a reader ignores the parameters it does not know (RFC 2046, 1)
+            if (file.Dictionary.GetName(PdfName.Subtype) is not { } mime || !MediaType.IsMediaType(mime.Value))
                 Add(PdfARules.AttachmentMime, Tr.T("Bei einem Anhang fehlt die Dateiart (/Subtype als MIME-Typ)."));
         }
 

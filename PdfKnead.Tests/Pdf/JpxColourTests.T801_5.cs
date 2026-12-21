@@ -105,7 +105,7 @@ public sealed partial class JpxColourTests
     }
 
     /// <summary>
-    /// T.801 M.7.2.1 (sentences 7, 8), Table M.11, first row: an enumerated colour space not (yet) assigned (99), even of the highest precedence,
+    /// ITU-T T.801 (08/2002), M.7.3, Table M.11, first row: an enumerated colour space not (yet) assigned (99), even of the highest precedence,
     /// is passed over — the next specification counts, here sYCC (converted to RGB).
     /// </summary>
     [TestPdfsFact]
@@ -117,7 +117,7 @@ public sealed partial class JpxColourTests
     }
 
     /// <summary>
-    /// T.801 M.7.2.1 (sentences 7, 8), Table M.11, second row: a Desired Reproductions box with a box of a kind not (yet) defined, in the JP2
+    /// ITU-T T.801 (08/2002), M.7.3, Table M.11, second row: a Desired Reproductions box with a box of a kind not (yet) defined, in the JP2
     /// Header box and at the top level, leaves the image as it is.
     /// </summary>
     [TestPdfsFact]
@@ -131,7 +131,7 @@ public sealed partial class JpxColourTests
     }
 
     /// <summary>
-    /// T.801 M.7.2.1 (sentences 7, 8), Table M.11, third row: a compatibility list with only an entry not (yet) defined („abcd“) reads as one with
+    /// ITU-T T.801 (08/2002), M.7.3, Table M.11, third row: a compatibility list with only an entry not (yet) defined („abcd“) reads as one with
     /// the baseline entry „jpxb“.
     /// </summary>
     [TestPdfsFact]
@@ -144,7 +144,7 @@ public sealed partial class JpxColourTests
     }
 
     /// <summary>
-    /// T.801 M.7.3 (sentences 4 to 6), Table M.12, third row: a Binary Filter box naming a filter of its own (a made-up UUID) leaves the image as
+    /// ITU-T T.801 (08/2002), M.7.4, Table M.12, third row: a Binary Filter box naming a filter of its own (a made-up UUID) leaves the image as
     /// it is — the reader passes it over.
     /// </summary>
     [TestPdfsFact]
@@ -295,7 +295,7 @@ public sealed partial class JpxColourTests
     }
 
     /// <summary>
-    /// PIMA 7667, 4.4.3 (sentences 10 to 13, 16 to 23) and 4.5.2 (sentences 3, 4), Equations 3 to 5 for e-sRGB10: scale 255 · 2^(10 − 9) = 510,
+    /// PIMA 7667, 4.4.3 (sentences 10 to 21) and 4.5.2 (sentences 3, 4), Equations 3 to 5 for e-sRGB10: scale 255 · 2^(10 − 9) = 510,
     /// offset 2^8 + 2^7 = 384 — the code 384 is 0, 384 + 255 is 128 (255 / 510 · 255 = 127.5, rounded up), 894 is 255.
     /// </summary>
     [Theory]
@@ -306,10 +306,10 @@ public sealed partial class JpxColourTests
     public void ESrgb_TenBits_ScaleAndOffset(int code, int level) => Assert.Equal(level, ESrgbLevel(code, 10));
 
     /// <summary>
-    /// PIMA 7667, 4.4.3 (sentences 28 to 31): the neutral patches Y = k / 99 — the codes of e-sRGB16, e-sRGB12 and e-sRGB10 worked out here with
-    /// Equations 2c (2b for 0), 3 and 4, rounded; read back each gives the 8-bit sRGB level of Y, round(255 · (1.055 · Y^(1/2.4) − 0.055)) (10
-    /// bits: within one step, the halves rounded up as the 8-bit output rounds since 23.11.2026 — before to the even level, 481 gave 48;
-    /// docs/FEHLERGEDAECHTNIS.md, No. 1057).
+    /// PIMA 7667, 4.4.3 (the informative note with the table of neutral patches): the neutral patches Y = k / 99 — the codes of e-sRGB16,
+    /// e-sRGB12 and e-sRGB10 worked out here with Equations 2c (2b for 0), 3 and 4, rounded; read back each gives the 8-bit sRGB level of Y,
+    /// round(255 · (1.055 · Y^(1/2.4) − 0.055)) (10 bits: within one step, the halves rounded up as the 8-bit output rounds — rounded to the
+    /// even level, 481 gave 48; docs/FEHLERGEDAECHTNIS.md, No. 1057).
     /// </summary>
     [Theory]
     [InlineData(0, 24576, 1536, 384, 0, 0)]
@@ -345,7 +345,7 @@ public sealed partial class JpxColourTests
     public void SrgbDecode_LinearSegment(float encoded, double linear) => Assert.Equal(linear, IccColor.Decode(encoded), 1e-7);
 
     /// <summary>
-    /// PIMA 7667, 4.5.2 (sentences 27 to 41), Equation 6c: above 0.04045 the inverse curve is ((R′ + 0.055) / 1.055)^2.4 — 0.05 gives 0.0039359,
+    /// PIMA 7667, 4.5.2 (sentences 25 to 39), Equation 6c: above 0.04045 the inverse curve is ((R′ + 0.055) / 1.055)^2.4 — 0.05 gives 0.0039359,
     /// 0.5 gives 0.2140411, 1 gives 1 (within 10^−5).
     /// </summary>
     [Theory]

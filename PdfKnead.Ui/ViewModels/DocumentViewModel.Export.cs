@@ -84,10 +84,11 @@ public sealed partial class DocumentViewModel
     /// <returns>The paths of the written files.</returns>
     public async Task<List<string>> ExportImagesAsync(string folder, PdfKnead.Core.Imaging.PageImageSettings settings, IReadOnlyList<int>? indices = null)
     {
-        var all = History.Pages;
-        var pages = indices is null ? all.ToArray() : indices.Where(i => (uint)i < (uint)all.Count).Select(i => all[i]).ToArray();
-        InDocumentRedaction.EnsureApplied(pages);
+        var all = History.Pages.ToArray();
+        var chosen = indices?.Where(i => (uint)i < (uint)all.Length).ToArray();
+        InDocumentRedaction.EnsureApplied(chosen is null ? all : [.. chosen.Select(i => all[i])]);
         var baseName = System.IO.Path.GetFileNameWithoutExtension(FileName);
-        return await WorkAsync(() => Task.Run(() => RasterExport.WriteImages(pages, folder, baseName, settings)));
+        // the whole page list with the chosen indices: a page keeps its number in the document (FG 1410)
+        return await WorkAsync(() => Task.Run(() => RasterExport.WriteImages(all, folder, baseName, settings, indices: chosen)));
     }
 }

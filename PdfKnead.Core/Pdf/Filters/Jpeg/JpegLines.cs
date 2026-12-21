@@ -7,7 +7,9 @@ namespace PdfKnead.Core.Pdf.Filters.Jpeg;
 /// (KONZEPT.md §5.25, S9e): the rows arrive in scan order, their number against the height in the header is how far the sheet is read.
 /// Only the entropy-coded data is decoded (ITU-T T.81, F.2.2), no transform and no image memory, so a check costs a fraction of decoding the
 /// page. Sequential Huffman JPEGs only (SOF0, SOF1) — what scanners send; for any other kind, or before the header is complete, the answer is
-/// null and the caller shows no share.
+/// null and the caller shows no share. The segments are walked as the decoder walks them (<see cref="JpegDecoder.NextSegment"/>: bytes
+/// before the start marker and between segments passed over, S-A A14 and S-A A101); a header of 0 lines gives no share, as its lines come
+/// in a DNL segment only behind the scan (ITU-T T.81, B.2.5; docs/FEHLERGEDAECHTNIS.md, No. 1531).
 /// </summary>
 /// <remarks>
 /// The data comes from the network: nothing is allocated by what the header claims (no planes, one block of 64 coefficients, Huffman tables of
@@ -38,20 +40,17 @@ internal static class JpegLines
 
     private static (int Rows, int Height)? Run(byte[] data, int end)
     {
-        if (end < 4 || data[0] != 0xFF || data[1] != 0xD8) return null;
+        var valid = data.AsSpan(0, end);
+        var start = JpegDecoder.Start(valid);
+        if (start < 0) return null;
         var dc = new JpegHuffmanTable?[4];
         var ac = new JpegHuffmanTable?[4];
         int width = 0, height = 0, interval = 0;
         (int Id, int H, int V)[]? components = null;
-        for (var at = 2; at + 4 <= end;)
+        for (var at = JpegDecoder.NextSegment(valid, start + 2, behindFrame: false); at >= 0;
+             at = JpegDecoder.NextSegment(valid, at, behindFrame: false))
         {
-            if (data[at] != 0xFF) return null;
             var marker = data[at + 1];
-            if (marker == 0xFF)
-            {
-                at++;
-                continue;
-            }
             var length = data[at + 2] << 8 | data[at + 3];
             if (length < 2 || at + 2 + length > end) return null;   // the segment has not fully arrived yet
             var s = data.AsSpan(at + 4, length - 2);
@@ -120,16 +119,20 @@ internal static class JpegLines
         {
             var id = header[1 + 2 * i];
             var c = Array.FindIndex(components, x => x.Id == id);
-            if (c < 0) return null;
-            scanDc[i] = dc[header[2 + 2 * i] >> 4 & 3];
-            scanAc[i] = ac[header[2 + 2 * i] & 3];
+            // a table selector names one of four tables (ITU-T T.81, B.2.3, Table B.3): another is refused, as the decoder does
+            int td = header[2 + 2 * i] >> 4, ta = header[2 + 2 * i] & 15;
+            if (c < 0 || td > 3 || ta > 3) return null;
+            scanDc[i] = dc[td];
+            scanAc[i] = ac[ta];
             parts[i] = (components[c].H, components[c].V);
         }
         int hMax = components.Max(c => c.H), vMax = components.Max(c => c.V);
-        // one component alone is coded block by block (ITU-T T.81, A.2.2), several in MCUs of their sampling factors
+        // one component alone is coded block by block over its own size (ITU-T T.81, A.2.2), counted as the decoder counts them — also where
+        // Hmax / H is no whole number (docs/FEHLERGEDAECHTNIS.md, No. 1541) —, several in MCUs of their sampling factors
         var single = ns == 1;
-        int mcuWidth = single ? 8 * hMax / parts[0].H : 8 * hMax, mcuHeight = single ? 8 * vMax / parts[0].V : 8 * vMax;
-        int mcusWide = (width + mcuWidth - 1) / mcuWidth, mcusHigh = (height + mcuHeight - 1) / mcuHeight;
+        var (_, _, blocksWide, blocksHigh) = JpegDecoder.ComponentSize(width, height, parts[0].H, parts[0].V, hMax, vMax);
+        int mcusWide = single ? blocksWide : (width + 8 * hMax - 1) / (8 * hMax);
+        int mcusHigh = single ? blocksHigh : (height + 8 * vMax - 1) / (8 * vMax);
         var bits = new JpegBits(data, start, end);
         var entropy = new JpegHuffman(bits, scanDc, scanAc);
         entropy.Reset();
@@ -151,7 +154,10 @@ internal static class JpegLines
             if (bits.RanShort || entropy.Dead) break;
             done = m + 1;
         }
-        var rows = (int)Math.Min(height, done / mcusWide * mcuHeight);
+        // the lines of the image a row of MCUs completes: 8 × Vmax of an interleaved scan; 8 of the component alone, which are 8 × Vmax / V
+        // lines of the image (ITU-T T.81, A.1.1)
+        var mcuRows = done / mcusWide;
+        var rows = (int)Math.Min(height, single ? mcuRows * 8 * vMax / parts[0].V : mcuRows * 8 * vMax);
         return (rows, height);
     }
 }

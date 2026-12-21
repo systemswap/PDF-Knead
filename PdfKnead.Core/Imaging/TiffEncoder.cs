@@ -34,15 +34,32 @@ public sealed record TiffPage(int Width, int Height, TiffPageKind Kind, double D
 public static class TiffEncoder
 {
     // about 8 KB of raw data per strip, as recommended (TIFF 6.0, sections 7 and 8), and a single row per strip when a row is larger (section 7,
-    // a should); no strip packs to more than 64 KB, as section 8 asks for old readers (decisions of the user 19.11.2026, M2 row 211, and
-    // 22.11.2026, FG 1019; before 32 KB, before that 256 KB; docs/FEHLERGEDAECHTNIS.md, No. 964)
+    // a should); no strip packs to more than 64 KB, as section 8 asks for old readers, unless a single row does or the image needs more rows per
+    // strip to stay within MostStrips (S-B B68; M2 row 211; docs/FEHLERGEDAECHTNIS.md, No. 964 and No. 1019); not the larger segments a
+    // supplement of the publisher expects to pack a little better (S-B B69)
     private const int StripBytes = 8 << 10;
+
+    // at most 16 384 strips: their offsets and byte counts (LONG) then stay within 64 KB each, the size TIFF 6.0, section 8 asks of the list of
+    // strip offsets for old readers (sentence 243; docs/FEHLERGEDAECHTNIS.md, No. 1430); a taller image gets more
+    // rows per strip, a strip over 64 KB only beyond 16 384 strips of 64 KB (1 GB of raw data; S-B B68)
+    private const int MostStrips = 16 << 10;
 
     // black and white: Group 4 can grow a row of single-pixel runs to about six bits per pixel (horizontal mode with the shortest codes), so at
     // most 8 KB of raw bits per strip keep it below 64 KB packed — the size TIFF 6.0 itself recommends (No. 964)
     private const int BilevelStripBytes = 8 << 10;
 
+    // the 64 KB a black and white strip stays below in that worst case, also where a multiple of eight or four rows takes it past 8 KB raw
+    private const int BilevelStripPacked = 64 << 10;
+
+    // offsets are LONG (TIFF 6.0, section 2): a file stays below 4 GB, with room for the directory written behind the strips
+    private const long FileLimit = uint.MaxValue - 1024;
+
     /// <summary>Encodes a CMYK image.</summary>
+    /// <remarks>
+    /// The image is written as a separated TIFF (PhotometricInterpretation 5) for any use, and 16 bits per channel stay 16 bits, although
+    /// TIFF 6.0, section 16 limits separated images to prepress (sentence 11) and recommends 8 bits for now (sentence 20): PNG knows no CMYK,
+    /// a conversion would lose the inks and 8 bits would lose data; the embedded profile describes the printing condition (S-B B73).
+    /// </remarks>
     /// <param name="width">Width in pixels.</param>
     /// <param name="height">Height in pixels.</param>
     /// <param name="bitDepth">8 or 16 bits per channel.</param>
@@ -50,11 +67,25 @@ public static class TiffEncoder
     /// <param name="row">Writes row <c>y</c> (from the top): C, M, Y, K (and A) per pixel, 16-bit values big-endian.</param>
     /// <param name="iccProfile">The CMYK profile, or null.</param>
     /// <param name="output">Where the file goes.</param>
-    /// <exception cref="ArgumentException">Unsupported bit depth or size.</exception>
+    /// <exception cref="ArgumentException">Unsupported bit depth or size, or the file would exceed 4 GB; nothing is written then.</exception>
     /// <param name="dpi">The resolution on both axes — that of the image as drawn on its page — or null when it is not known: then the longest
-    /// side measures four inches, as TIFF 6.0, section 8 advises for an arbitrary resolution (FG 1019; before 72 per inch always).</param>
+    /// side measures four inches, as TIFF 6.0, section 8 advises for an arbitrary resolution (docs/FEHLERGEDAECHTNIS.md, No. 1019).</param>
     public static void EncodeCmyk(int width, int height, int bitDepth, bool alpha, Action<int, Span<byte>> row, byte[]? iccProfile, Stream output,
-        (double X, double Y)? dpi = null)
+        (double X, double Y)? dpi = null) => EncodeCmyk(width, height, bitDepth, alpha, row, iccProfile, output, dpi, FileLimit);
+
+    /// <summary>Encodes a CMYK image within a given file size (see the public overload; a test shows the limit with a small one).</summary>
+    /// <param name="width">Width in pixels.</param>
+    /// <param name="height">Height in pixels.</param>
+    /// <param name="bitDepth">8 or 16 bits per channel.</param>
+    /// <param name="alpha">Whether a fifth channel holds the opacity.</param>
+    /// <param name="row">Writes row <c>y</c> (from the top).</param>
+    /// <param name="iccProfile">The CMYK profile, or null.</param>
+    /// <param name="output">Where the file goes; nothing is written when the limit is exceeded.</param>
+    /// <param name="dpi">The resolution on both axes, or null.</param>
+    /// <param name="limit">The largest offset the file may reach.</param>
+    /// <exception cref="ArgumentException">Unsupported bit depth or size, or the file would exceed <paramref name="limit"/>.</exception>
+    internal static void EncodeCmyk(int width, int height, int bitDepth, bool alpha, Action<int, Span<byte>> row, byte[]? iccProfile, Stream output,
+        (double X, double Y)? dpi, long limit)
     {
         if (bitDepth is not (8 or 16) || width <= 0 || height <= 0) throw new ArgumentException($"TIFF: {bitDepth} Bit, {width} × {height}");
         var channels = alpha ? 5 : 4;
@@ -62,10 +93,12 @@ public static class TiffEncoder
         (double X, double Y) resolution = dpi is { X: > 0, Y: > 0 } d ? d : (fourInches, fourInches);
         var bytesPerSample = bitDepth / 8;
         var rowBytes = checked(width * channels * bytesPerSample);
-        var rowsPerStrip = Math.Clamp(StripBytes / rowBytes, 1, height);
+        var rowsPerStrip = WithinMostStrips(Math.Clamp(StripBytes / rowBytes, 1, height), height, 1);
 
         // the strips first (their sizes are only known after compressing), the directory behind them
         var strips = new List<byte[]>();
+        var stripOffsets = new List<long>();
+        long offset = 8;
         var line = new byte[rowBytes];
         for (var top = 0; top < height; top += rowsPerStrip)
         {
@@ -80,19 +113,17 @@ public static class TiffEncoder
                     z.Write(line);
                 }
             }
+            stripOffsets.Add(offset);
+            offset += packed.Length + (packed.Length & 1);   // word boundary (TIFF 6.0, section 2)
+            // the strips are held until the directory is known: a file beyond the limit stops as soon as they reach it, not after every
+            // row is packed and held in memory (docs/FEHLERGEDAECHTNIS.md, No. 1435)
+            if (offset > limit) throw new ArgumentException("TIFF: größer als 4 GB");
             strips.Add(packed.ToArray());
         }
 
         var header = new byte[8];
         "MM"u8.CopyTo(header);
         BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(2), 42);
-        long offset = 8;
-        var stripOffsets = new long[strips.Count];
-        for (var i = 0; i < strips.Count; i++)
-        {
-            stripOffsets[i] = offset;
-            offset += strips[i].Length + (strips[i].Length & 1);   // word boundary (TIFF 6.0, section 2)
-        }
 
         var entries = new List<(ushort Tag, ushort Type, uint Count, byte[] Value)>
         {
@@ -114,6 +145,7 @@ public static class TiffEncoder
             (317, 3, 1, U16(2)),             // horizontal differencing
             (332, 3, 1, U16(1)),             // InkSet CMYK
         };
+        // no HalftoneHints (321), as for every page written here (S-B B77)
         if (alpha) entries.Add((338, 3, 1, U16(2)));   // ExtraSamples: unassociated alpha
         if (iccProfile is { Length: > 0 }) entries.Add((34675, 7, (uint)iccProfile.Length, iccProfile));
 
@@ -127,7 +159,7 @@ public static class TiffEncoder
             extra.Add(entries[i].Value);
             offset += entries[i].Value.Length + (entries[i].Value.Length & 1);
         }
-        if (offset > uint.MaxValue - 1024) throw new ArgumentException("TIFF: größer als 4 GB");
+        if (offset > limit) throw new ArgumentException("TIFF: größer als 4 GB");
         BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(4), (uint)offset);
 
         output.Write(header);
@@ -166,7 +198,7 @@ public static class TiffEncoder
     /// Each page is laid out as directory, long values, image data; its size is known once the page is packed, so the offset of the next
     /// directory can be written into the directory before it. Black and white pages are WhiteIsZero with T6Options 0, each strip its own
     /// Group 4 encoding of at most 8 KB of raw bits (a multiple of eight rows where it fits); the other pages strips of about 8 KB of raw data —
-    /// no strip above 64 KB packed (TIFF 6.0, section 8). Greyscale and RGB pages carry their profile and the TransferFunction of the sRGB curve.
+    /// no strip above 64 KB packed unless a single row is (TIFF 6.0, section 8). Greyscale and RGB pages carry their profile and the TransferFunction of the sRGB curve.
     /// </remarks>
     /// <param name="firstPage">The number of the first page in its document (0 for the first): a file of one page out of several says which
     /// one in PageNumber.</param>
@@ -213,10 +245,14 @@ public static class TiffEncoder
             if (bw) entries.Insert(entries.FindIndex(e => e.Tag == 273), (266, 3, 1, U16(1)));
             if (bw) entries.Add((293, 4, 1, U32(0)));                // T6Options: no uncompressed mode
             entries.Add((296, 3, 1, U16(2)));                          // inch
-            entries.Add((297, 3, 2, [.. U16(firstPage + index), .. U16(total)]));   // PageNumber
+            // PageNumber is SHORT (TIFF 6.0, section 12): a document of more than 65 535 pages cannot be numbered in it, and the field — not
+            // required — is left out rather than written cut to 16 bits (docs/FEHLERGEDAECHTNIS.md, No. 1420)
+            if (total <= ushort.MaxValue) entries.Add((297, 3, 2, [.. U16(firstPage + index), .. U16(total)]));
             // the values are not linear (rendered or scanned in the sRGB curve): TIFF 6.0, section 17 asks for a TransferFunction then — the
             // profile below says the same to readers that know it (decided by the user on 22.11.2026, FG 1019)
             if (!bw) entries.Add((301, 3, 256, SrgbTransferFunction.Value));
+            // HalftoneHints (321) are left out, although TIFF 6.0, section 17 encourages writers to add them: the pages are rendered or
+            // scanned, not prepared for a press, and no highlight or shadow value is known (decided on 22.11.2026; FG 1019; S-B B77)
             if (!bw) entries.Add((317, 3, 1, U16(2)));               // horizontal differencing
             // the colour of the values: without a profile TIFF takes grey as linear (TIFF 6.0, section 17; the values are rendered or scanned,
             // so in the sRGB curve) and RGB with a gamma of about 2.2 (section 20) — the profile says exactly what they are (decided on
@@ -243,7 +279,7 @@ public static class TiffEncoder
                 BinaryPrimitives.WriteUInt32BigEndian(entries[stripOffsets].Value.AsSpan(4 * i), (uint)at);
                 at += strips[i].Length + (strips[i].Length & 1);
             }
-            if (at > uint.MaxValue - 1024) throw new ArgumentException("TIFF: größer als 4 GB");
+            if (at > FileLimit) throw new ArgumentException("TIFF: größer als 4 GB");
 
             var directory = new byte[2 + entries.Count * 12 + 4];
             BinaryPrimitives.WriteUInt16BigEndian(directory, (ushort)entries.Count);
@@ -273,7 +309,22 @@ public static class TiffEncoder
         }
     }
 
-    /// <summary>The image data of a page in strips, and the rows per strip.</summary>
+    /// <summary>
+    /// Rows per strip, raised where an image of <paramref name="height"/> rows would otherwise have more than <see cref="MostStrips"/> strips; a
+    /// raised value is rounded up to a multiple of <paramref name="multiple"/> (eight rows for Group 4 data, TIFF 6.0, section 11) and kept
+    /// within the height.
+    /// </summary>
+    private static int WithinMostStrips(int rows, int height, int multiple)
+    {
+        var least = (int)(((long)height + MostStrips - 1) / MostStrips);
+        if (rows >= least) return rows;
+        return (int)Math.Min(height, ((long)least + multiple - 1) / multiple * multiple);
+    }
+
+    /// <summary>
+    /// The image data of a page in strips, and the rows per strip: black and white with CCITT Group 4, grey and colour with Deflate and predictor 2
+    /// — extensions of TIFF 6.0, not a compression of the baseline (S-B B71).
+    /// </summary>
     private static (List<byte[]> Strips, int RowsPerStrip) Pack(TiffPage p, CancellationToken cancel)
     {
         if (p.Kind == TiffPageKind.BlackWhite)
@@ -281,9 +332,13 @@ public static class TiffEncoder
             // strips as for the other pages, each its own Group 4 encoding (TIFF 6.0, section 11: every strip starts afresh; No. 964 — before
             // the whole page was one strip)
             var rowBytes = (p.Width + 7) / 8;
-            // a multiple of eight rows per strip where it fits, as section 11 advises for the interchange of ITU-T T.6 data (FG 1018)
+            // a multiple of eight rows per strip, as TIFF 6.0, section 11 advises for the interchange of ITU-T T.6 data (sentence 106; FG 1018):
+            // as many as fit into 8 KB raw, else eight rows while they stay below 64 KB packed at six bits per pixel (pages up to 10 920 pixels
+            // wide), else four, the multiple the same section calls the most flexible (sentence 43; up to 21 840 pixels), and only on wider
+            // pages the rows of 8 KB (FG 1413)
             var fit = BilevelStripBytes / rowBytes;
-            var rows = Math.Clamp(fit >= 8 ? fit / 8 * 8 : fit, 1, p.Height);
+            var most = BilevelStripPacked / (6L * rowBytes);
+            var rows = WithinMostStrips(Math.Clamp(fit >= 8 ? fit / 8 * 8 : most >= 8 ? 8 : most >= 4 ? 4 : fit, 1, p.Height), p.Height, 8);
             var parts = new List<byte[]>();
             for (var top = 0; top < p.Height; top += rows)
             {
@@ -291,13 +346,13 @@ public static class TiffEncoder
                 var count = Math.Min(rows, p.Height - top);
                 var bits = new byte[(long)rowBytes * count];
                 for (var y = 0; y < count; y++) p.Row(top + y, bits.AsSpan(y * rowBytes, rowBytes));
-                parts.Add(Pdf.Filters.CcittEncoder.EncodeG4(bits, p.Width, count, rowBytes, blackIs1: true));
+                parts.Add(Pdf.Filters.CcittEncoder.EncodeG4(bits, p.Width, count, rowBytes, blackIs1: true, cancel: cancel));
             }
             return (parts, rows);
         }
         var channels = p.Kind == TiffPageKind.Rgb ? 3 : 1;
         var lineBytes = checked(p.Width * channels);
-        var rowsPerStrip = Math.Clamp(StripBytes / lineBytes, 1, p.Height);
+        var rowsPerStrip = WithinMostStrips(Math.Clamp(StripBytes / lineBytes, 1, p.Height), p.Height, 1);
         var strips = new List<byte[]>();
         var line = new byte[lineBytes];
         for (var top = 0; top < p.Height; top += rowsPerStrip)

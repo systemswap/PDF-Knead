@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 using System.Xml;
+using PdfKnead.Core.Pdf.Filters.Jpeg;
 
 namespace PdfKnead.Core.Imaging;
 
@@ -66,39 +67,41 @@ public sealed record ImageMetadata
     /// ITU-T T.801, Table M.14, see <c>JpxRequirements.NotUnderstood</c>); null without such a box or when nothing is missing.</summary>
     public int[]? JpxNotUnderstood { get; init; }
 
+    /// <summary>
+    /// JPEG: the horizontal and vertical density of the JFIF marker when both are above 0, in any unit. With units 0 they give only the
+    /// pixel aspect ratio (width : height of a pixel = Y : X; ITU-T T.871, 10.1); unequal densities in dots per inch or centimetre give the
+    /// same ratio. Null without a JFIF marker.
+    /// </summary>
+    public (int X, int Y)? JfifDensity { get; init; }
+
     private const int MaxText = 120;
     private const int MaxXmp = 1 << 20;
     private const int MaxIcc = 4 << 20;
 
     // ------------------------------------------------------------ JPEG
 
-    /// <summary>Reads the header of a JPEG file up to the start of the image data.</summary>
+    /// <summary>
+    /// Reads the header of a JPEG file up to the start of the image data, as the decoder reads it: bytes before the start marker within the first
+    /// kilobyte (S-A A14) and between segments (S-A A101) are passed over, table-specification data before the image too (ITU-T T.81, B.5); the
+    /// number of lines of a DNL segment after the first scan counts (B.2.5); the colour profile only where its segments make one
+    /// (<see cref="JpegIccProfile.Whole"/>; docs/FEHLERGEDAECHTNIS.md, No. 1523).
+    /// </summary>
     /// <param name="data">The JPEG data.</param>
-    /// <returns>The metadata, or null if the data does not start with a JPEG SOI marker.</returns>
+    /// <returns>The metadata, or null if the data has no JPEG SOI marker within the first kilobyte.</returns>
     public static ImageMetadata? FromJpeg(ReadOnlySpan<byte> data)
     {
-        if (data.Length < 4 || data[0] != 0xFF || data[1] != 0xD8) return null;
+        var start = JpegDecoder.Start(data);
+        if (start < 0 || data.Length < start + 4) return null;
         var result = new ImageMetadata();
         (double, double)? jfif = null;
         byte[]? exif = null, xmp = null;
-        var icc = new SortedDictionary<int, byte[]>();
-        long iccBytes = 0;
+        var icc = new List<(int Start, int End, int Number, int Count)>();
         int[]? luminance = null;
-        for (var at = 2; at + 4 <= data.Length;)
+        var frame = false;
+        for (var at = JpegDecoder.NextSegment(data, start + 2, false); at >= 0; at = JpegDecoder.NextSegment(data, at, frame))
         {
-            if (data[at] != 0xFF) break;
             var marker = data[at + 1];
-            if (marker == 0xFF)
-            {
-                at++;
-                continue;
-            }
-            if (marker is 0xD8 or 0x01 or >= 0xD0 and <= 0xD7)
-            {
-                at += 2;
-                continue;
-            }
-            if (marker is 0xD9 or 0xDA) break;   // end of image or start of the image data
+            if (marker == 0xDA) break;   // the start of the image data
             var length = data[at + 2] << 8 | data[at + 3];
             if (length < 2 || at + 2 + length > data.Length) break;
             var body = data.Slice(at + 4, length - 2);
@@ -108,6 +111,7 @@ public sealed record ImageMetadata
                     var unit = body[7];
                     double x = body[8] << 8 | body[9], y = body[10] << 8 | body[11];
                     if (unit is 1 or 2 && x > 0 && y > 0) jfif = unit == 1 ? (x, y) : (x * 2.54, y * 2.54);
+                    if (x > 0 && y > 0) result = result with { JfifDensity = ((int)x, (int)y) };
                     break;
                 case 0xE1 when body.StartsWith("Exif\0\0"u8) && exif is null:
                     exif = body[6..].ToArray();
@@ -115,20 +119,21 @@ public sealed record ImageMetadata
                 case 0xE1 when body.StartsWith("http://ns.adobe.com/xap/1.0/\0"u8) && xmp is null && body.Length <= MaxXmp:
                     xmp = body[29..].ToArray();
                     break;
-                case 0xE2 when body.StartsWith("ICC_PROFILE\0"u8) && body.Length > 14 && iccBytes + body.Length <= MaxIcc:
-                    icc.TryAdd(body[12], body[14..].ToArray());
-                    iccBytes += body.Length;
+                case 0xE2 when JpegIccProfile.IsPart(body):
+                    icc.Add((at, at + 2 + length, body[12], body[13]));
                     break;
                 case 0xDB:
                     luminance ??= LuminanceTable(body);
                     break;
-                case >= 0xC0 and <= 0xCF and not (0xC4 or 0xC8 or 0xCC):
+                case >= 0xC0 and <= 0xCF and not (0xC4 or 0xC8 or 0xCC) when !frame:
+                    frame = true;
+                    var lines = body.Length >= 5 ? JpegDecoder.LinesOf(JpegDecoder.Dnl(data, at + 2 + length).Lines, body[1] << 8 | body[2], 0) : 0;
                     result = result with
                     {
                         Progressive = marker is 0xC2 or 0xC6 or 0xCA or 0xCE,
                         Arithmetic = marker >= 0xC9,
                         Subsampling = SubsamplingOf(body),
-                        Size = body.Length >= 5 ? (body[3] << 8 | body[4], body[1] << 8 | body[2]) : null,
+                        Size = body.Length >= 5 ? (body[3] << 8 | body[4], lines) : null,
                     };
                     break;
             }
@@ -140,7 +145,7 @@ public sealed record ImageMetadata
         if (jfif is { } dpi && result.StoredDpi is null) result = result with { StoredDpi = dpi };
         result = result with { StoredDpi = Plausible(result.StoredDpi) };
         if (xmp is not null) result = Xmp(result, xmp);
-        if (icc.Count > 0) result = result with { IccProfile = IccName(icc.Values.SelectMany(b => b).ToArray()) };
+        if (JpegIccProfile.Whole(data, icc, MaxIcc) is { } profile) result = result with { IccProfile = IccName(profile) };
         return result;
     }
 
@@ -215,15 +220,22 @@ public sealed record ImageMetadata
         reader.ReadIfd((int)reader.U32(4), tags, 0);
 
         string? Text(int tag) => tags.TryGetValue(tag, out var t) ? reader.Ascii(t) : null;
-        double? Number(int tag) => tags.TryGetValue(tag, out var t) ? reader.Number(t, 0) : null;
+        // A reader checks the type of an entry before it takes the value (TIFF 6.0, section 2): Orientation and ResolutionUnit are integers
+        // (SHORT, read as BYTE, SHORT or LONG), XResolution and YResolution RATIONAL (TIFF 6.0, section 8), and so are the GPS coordinates.
+        // A value of another type is no value of the field: an Orientation of 13/2 came out as 6, a ResolutionUnit of 6/2 as centimetre
+        // (docs/FEHLERGEDAECHTNIS.md, No. 1475). Counted over the test collection, every Exif block writes these fields with their own type.
+        double? Integer(int tag) => tags.TryGetValue(tag, out var t) && t.Type is 1 or 3 or 4 ? reader.Number(t, 0) : null;
+        double? Rational(int tag) => tags.TryGetValue(tag, out var t) && t.Type == 5 ? reader.Number(t, 0) : null;
 
-        var unit = Number(0x0128) ?? 2;   // resolution unit: 2 = inch, 3 = centimetre
+        // A field of a type the reader does not expect is skipped like a missing one (TIFF 6.0, section 2): ResolutionUnit as 4/2 is inch,
+        // the default (2 = inch, 3 = centimetre).
+        var unit = Integer(0x0128) ?? 2;
         (double, double)? dpi = null;
-        if (Number(0x011A) is > 0 and var x && Number(0x011B) is > 0 and var y && unit is 2 or 3)
+        if (Rational(0x011A) is > 0 and var x && Rational(0x011B) is > 0 and var y && unit is 2 or 3)
             dpi = unit == 2 ? (x, y) : (x * 2.54, y * 2.54);
-        var orientation = (int?)Number(0x0112);
+        var orientation = (int?)Integer(0x0112);
         (double, double)? gps = null;
-        if (tags.TryGetValue(0x10002, out var lat) && tags.TryGetValue(0x10004, out var lon))
+        if (tags.TryGetValue(0x10002, out var lat) && lat.Type == 5 && tags.TryGetValue(0x10004, out var lon) && lon.Type == 5)
         {
             double Degrees((int Type, int Count, int Value) t) =>
                 (reader.Number(t, 0) ?? 0) + (reader.Number(t, 1) ?? 0) / 60 + (reader.Number(t, 2) ?? 0) / 3600;
@@ -262,6 +274,11 @@ public sealed record ImageMetadata
         public long U32(int at) => at < 0 || at + 4 > data.Length ? -1
             : little ? BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(at)) : BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(at));
 
+        /// <summary>
+        /// Reads one directory into <paramref name="tags"/>, the Exif and GPS directories it points to with it. What TIFF 6.0, section 2
+        /// asks of a writer is read on where the values stay clear (S-A A320): a directory without entries is an empty one, entries out
+        /// of the order of their tags are taken as they stand, and of two entries with one tag the first counts.
+        /// </summary>
         public void ReadIfd(int offset, Dictionary<int, (int, int, int)> tags, int shift)
         {
             if (offset < 8 || offset >= data.Length || !_seen.Add(offset) || _seen.Count > 4) return;
@@ -279,8 +296,15 @@ public sealed record ImageMetadata
                 // Small values are stored in the entry itself, larger ones at an offset
                 var value = size <= 4 ? entry + 8 : (int)Math.Min(U32(entry + 8), int.MaxValue);
                 if (value < 0 || value + size > data.Length) continue;
-                if (tag == 0x8769 && shift == 0) ReadIfd((int)U32(entry + 8), tags, 0);          // EXIF
-                else if (tag == 0x8825 && shift == 0) ReadIfd((int)U32(entry + 8), tags, 0x10000);  // GPS
+                if (tag is 0x8769 or 0x8825 && shift == 0)
+                {
+                    // the pointer to the Exif or the GPS directory: a reader checks the type of an entry (TIFF 6.0, section 2) — SHORT is an
+                    // unsigned integer too, IFD (13, from the TIFF technical notes for PageMaker 6.0) is read like LONG, another type is no
+                    // pointer. Read as LONG whatever the type, a SHORT pointer in Motorola order came out 65 536 times too large, and the
+                    // directory was passed over (docs/FEHLERGEDAECHTNIS.md, No. 1419).
+                    var at = type switch { 3 => U16(entry + 8), 4 or 13 => U32(entry + 8), _ => -1 };
+                    if (at > 0) ReadIfd((int)Math.Min(at, int.MaxValue), tags, tag == 0x8769 ? 0 : 0x10000);
+                }
                 else tags.TryAdd(tag + shift, (type, (int)n, value));
             }
         }
@@ -294,12 +318,16 @@ public sealed record ImageMetadata
             _ => 0,
         };
 
+        /// <summary>
+        /// The text of an ASCII entry. One entry may hold several strings, each ended by NUL (TIFF 6.0, section 2) — the Exif copyright holds
+        /// the photographer's and the editor's —, so all of them are returned, joined by "; ", empty ones left out; before, only the first
+        /// was (docs/FEHLERGEDAECHTNIS.md, No. 1419). A last string without its NUL is taken as it stands (S-A A320).
+        /// </summary>
         public string? Ascii((int Type, int Count, int Value) t)
         {
             if (t.Type != 2) return null;
-            var span = data.AsSpan(t.Value, t.Count);
-            if (span.IndexOf((byte)0) is >= 0 and var end) span = span[..end];
-            return Clean(Encoding.Latin1.GetString(span));
+            var strings = Encoding.Latin1.GetString(data.AsSpan(t.Value, t.Count)).Split('\0').Select(part => Clean(part)).OfType<string>();
+            return Clean(string.Join("; ", strings));
         }
 
         /// <summary>
@@ -429,54 +457,64 @@ public sealed record ImageMetadata
 
     // ------------------------------------------------------------ JPEG 2000
 
-    /// <summary>Reads the header of a JPEG 2000 file (with boxes): colour space, colour profile and stored resolution.</summary>
-    /// <param name="data">The JPEG 2000 data.</param>
+    /// <summary>
+    /// Reads the header of a JPEG 2000 file (with boxes): colour space, colour profile and stored resolution. The colour is the one the image is
+    /// drawn in — the specification the decoder chooses by precedence, approximation and the colour channels (<c>JpxDecoder.FileColour</c>,
+    /// ITU-T T.801, M.11.7.2), from the colour group of the first compositing layer where there is one (M.11.7); before, the first specification
+    /// of the JP2 Header box was named, which in a JPX file could be another colour than the drawn one (docs/FEHLERGEDAECHTNIS.md, No. 1545).
+    /// Where the decoder can use none (the colour then comes from the number of channels), the first one it considers is named: the colour
+    /// the file declares, such as CIEJab, which PDF excludes.
+    /// </summary>
+    /// <param name="data">The JPEG 2000 data (its start up to the main header of the codestream is enough).</param>
+    /// <param name="smaskInData">/SMaskInData of the image dictionary (0, 1 or 2), which can make the last channel the opacity.</param>
     /// <returns>The metadata, or null for a raw codestream without the JP2 signature box.</returns>
-    public static ImageMetadata? FromJpx(ReadOnlySpan<byte> data)
+    public static ImageMetadata? FromJpx(ReadOnlySpan<byte> data, int smaskInData = 0)
     {
         if (data.Length < 12 || !data.Slice(4, 4).SequenceEqual("jP  "u8)) return null;
         var result = new ImageMetadata();
-        Boxes(data, 0, ref result);
+        Boxes(data, 0, data.Length, 0, true, ref result);
+        if (Pdf.Filters.Jpx.JpxDecoder.FileColour(data.ToArray(), smaskInData) is { } colour && (colour.Spec ?? colour.Specs.FirstOrDefault()) is { } spec)
+            result = result with
+            {
+                JpxColor = spec.Method == 1 ? (int)Math.Min(spec.EnumCs, int.MaxValue) : null,
+                IccProfile = spec is { Method: 2 or 3, Profile: { } profile } ? IccName(profile) : null,
+            };
         return result with { StoredDpi = Plausible(result.StoredDpi) };
     }
 
-    private static void Boxes(ReadOnlySpan<byte> data, int depth, ref ImageMetadata result)
+    /// <summary>
+    /// The resolution and the reader requirements of a JP2/JPX file: the boxes read as the decoder reads them (<see
+    /// cref="Pdf.Filters.Jpx.JpxBoxes.Next"/>: a length beyond the end cut to it), into the JP2 Header box, the Resolution box and Grouping
+    /// boxes, whose boxes count as if they stood at its level (ITU-T T.801, M.11.25), at most <see cref="Pdf.PdfLimits.MaxJpxBoxNesting"/> deep —
+    /// before the walk stopped at such a length, went three deep and not into Grouping boxes, and missed what the decoder reads
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1546).
+    /// </summary>
+    /// <param name="data">The data.</param>
+    /// <param name="s">Start of the range.</param>
+    /// <param name="e">End of the range.</param>
+    /// <param name="depth">The nesting depth of the range.</param>
+    /// <param name="top">Whether the range counts as the top level (the file, or a Grouping box at it).</param>
+    /// <param name="result">The information found so far.</param>
+    private static void Boxes(ReadOnlySpan<byte> data, int s, int e, int depth, bool top, ref ImageMetadata result)
     {
-        for (var at = 0; at + 8 <= data.Length && depth < 3;)
+        for (var at = s; depth < Pdf.PdfLimits.MaxJpxBoxNesting && Pdf.Filters.Jpx.JpxBoxes.Next(data, at, e, out var box); at = box.End)
         {
-            long length = BinaryPrimitives.ReadUInt32BigEndian(data[at..]);
-            var type = Encoding.ASCII.GetString(data.Slice(at + 4, 4));
-            var header = 8;
-            if (length == 1 && at + 16 <= data.Length)
-            {
-                length = (long)BinaryPrimitives.ReadUInt64BigEndian(data[(at + 8)..]);
-                header = 16;
-            }
-            else if (length == 0) length = data.Length - at;
-            // compared without adding: an XLBox near 2^63 made at + length run over, the position jumped back and Slice threw (M2, ITU-T T.800 I.4, 23.11.2026)
-            if (length < header || length > data.Length - at) return;
-            var body = data.Slice(at + header, (int)length - header);
+            var body = data[box.Start..box.End];
+            var type = Encoding.ASCII.GetString(data.Slice(box.At + 4, 4));
             switch (type)
             {
                 case "jp2h" or "res ":
-                    Boxes(body, depth + 1, ref result);
+                    Boxes(data, box.Start, box.End, depth + 1, false, ref result);
+                    break;
+                case "grp " when top:
+                    Boxes(data, box.Start, box.End, depth + 1, true, ref result);
                     break;
                 // the Reader Requirements box at the top level (ITU-T T.801, M.11.1): the comparison with the Fully Understand Aspects mask
                 // (M.6.3; decided on 23.11.2026)
-                case "rreq" when depth == 0 && result.JpxNotUnderstood is null:
+                case "rreq" when top && result.JpxNotUnderstood is null:
                     var copy = body.ToArray();
                     if (Pdf.Filters.Jpx.JpxRequirements.NotUnderstood(copy, 0, copy.Length) is { Length: > 0 } open)
                         result = result with { JpxNotUnderstood = open };
-                    break;
-                // the first colour specification counts (ITU-T T.800, I.5.3.3 sentence 17); before every further enumerated one replaced it
-                // (docs/FEHLERGEDAECHTNIS.md, No. 982)
-                case "colr" when body.Length >= 3 && result.JpxColor is null && result.IccProfile is null:
-                    if (body[0] == 1 && body.Length >= 7)
-                        result = result with
-                        {
-                            JpxColor = (int)Math.Min(BinaryPrimitives.ReadUInt32BigEndian(body[3..]), int.MaxValue),
-                        };
-                    else if (body[0] is 2 or 3 && result.IccProfile is null) result = result with { IccProfile = IccName(body[3..]) };
                     break;
                 case "resc" or "resd" when body.Length >= 10:
                     // Pixels per metre: numerator, denominator, power of ten for vertical and horizontal; "capture" (resc) wins over "display"
@@ -486,7 +524,6 @@ public sealed record ImageMetadata
                         result = result with { StoredDpi = (horizontal * 0.0254, vertical * 0.0254) };
                     break;
             }
-            at += (int)length;
         }
     }
 

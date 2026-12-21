@@ -429,6 +429,25 @@ public sealed class WiaTests
         Assert.Throws<ScanException>(() => Decode([]));
     }
 
+    /// <summary>
+    /// ISO/IEC 15948, 13.14: a colour page made grey takes the weights of the primaries of ITU-R BT.709 (0.2126, 0.7152, 0.0722), not those of
+    /// the NTSC primaries (0.299, 0.587, 0.114) — red, green and blue give 54, 182 and 18 (before 76, 150 and 29), from a PNG and from a BMP of
+    /// the driver alike (FG 1418).
+    /// </summary>
+    [Fact]
+    public void ColourPage_GreyAsked_WeightsOfBt709()
+    {
+        byte[][] colours = [[255, 0, 0], [0, 255, 0], [0, 0, 255]];
+        using var png = new MemoryStream();
+        PdfKnead.Core.Imaging.PngEncoder.Encode(3, 1, 8, PdfKnead.Core.Imaging.PngColorType.Rgb,
+            (_, row) => { for (var x = 0; x < 3; x++) colours[x].CopyTo(row[(3 * x)..]); }, png);
+        var fromPng = Decode(png.ToArray(), gray: true);
+        Assert.Equal((3, 1, 1), (fromPng.Width, fromPng.Height, fromPng.Channels));
+        Assert.Equal(new byte[] { 54, 182, 18 }, fromPng.Pixels);
+        var fromBmp = Decode(Bmp(3, 1, 24, (x, _) => [colours[x][2], colours[x][1], colours[x][0]]), gray: true);   // BGR
+        Assert.Equal(new byte[] { 54, 182, 18 }, fromBmp.Pixels);
+    }
+
     [Fact]
     public void Bmp_32BitWithMasks_AndPng()
     {

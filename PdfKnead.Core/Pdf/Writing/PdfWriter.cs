@@ -290,6 +290,14 @@ public sealed record PdfSaveResult(PdfVersion Version, long Length, int Objects,
     public IReadOnlyList<int> ImagePartsKept { get; init; } = [];
 
     /// <summary>
+    /// Parts of the copy that had to be written anew from data that were damaged and only partly readable — a stream a PDF/A copy unpacks
+    /// or rewrites, a redacted page, a page whose images were cut to what can be seen of them, an image whose metadata went: they hold what
+    /// could be read, as the display shows it, and the rest of the damaged data is not in the copy. Where the data may stay as stored
+    /// (compressing, copying) they stay. Said to the user (docs/FEHLERGEDAECHTNIS.md, No. 1446).
+    /// </summary>
+    public int DamagedDataRewritten { get; init; }
+
+    /// <summary>
     /// Forms written without resources of their own whose content names resources: no content draws them and no page names them, so nothing
     /// tells which resources they would be drawn with (ISO 32000-2, 7.8.3, 8.10.2; docs/FEHLERGEDAECHTNIS.md, No. 1131). Said to the user.
     /// </summary>
@@ -395,7 +403,7 @@ public static partial class PdfWriter
     /// <summary>
     /// The version this writer writes a file of a given version in: the version itself where it is one of <see cref="Versions"/>; 1.4 for
     /// an older one, as nothing older is written; 2.0 for anything else — a version above 2.0 is written as 2.0, the version this writer
-    /// conforms to (ISO 32000-2, 7.5.2, sentence 15).
+    /// conforms to (ISO 32000-2, 7.5.2, sentence 15; S-B B52).
     /// </summary>
     /// <param name="version">The version of the file (<see cref="PdfDocument.Version"/>), or the newest of several.</param>
     /// <returns>One of <see cref="Versions"/>.</returns>
@@ -462,12 +470,16 @@ public static partial class PdfWriter
         versions.Where(v => v.IsNumber).Aggregate(PdfVersion.V10, PdfVersion.Max);
 
     /// <summary>
-    /// The version a merge of whole files is written in without a chosen one (command line `zusammenfuegen`): 2.0 where one of the files is
-    /// 2.0 or later — a file above 2.0 is written as 2.0, the version this writer conforms to (ISO 32000-2, 7.5.2, sentence 15; S-B B52) —,
-    /// otherwise 1.7, which holds every feature of the 1.x files (I.2, sentence 17; docs/FEHLERGEDAECHTNIS.md, No. 1000).
+    /// The version a document made of the contents of several files is written in where none is chosen — „Speichern“ after pages of
+    /// another file were inserted, the command line `zusammenfuegen`, the sheets of „Druckbögen als PDF speichern“: the newest of the
+    /// versions of the files (ISO 32000-2, I.2, sentence 17), as this writer writes it (<see cref="WritableVersion"/>). One rule for
+    /// every way, so that the same files give the same version wherever they are put together (docs/FEHLERGEDAECHTNIS.md, No. 1384).
+    /// S-B B67: the version of the program does not enter — ISO 32000-1, I.2 asked for the highest of three versions, that of the
+    /// writing program among them, which would raise every file touched to 2.0.
     /// </summary>
-    /// <param name="versions">The versions of the files merged.</param>
-    public static PdfVersion MergeVersion(IEnumerable<PdfVersion> versions) => NewestVersion(versions) >= PdfVersion.V20 ? PdfVersion.V20 : PdfVersion.V17;
+    /// <param name="versions">The versions of the files (<see cref="PdfDocument.Version"/> of each).</param>
+    /// <returns>One of <see cref="Versions"/>.</returns>
+    public static PdfVersion SaveVersion(IEnumerable<PdfVersion> versions) => WritableVersion(NewestVersion(versions));
 
     /// <summary>Minimum version for an encryption.</summary>
     internal static PdfVersion RequiredVersion(StandardSecurityHandler security) => security.Revision >= 7 ? PdfFeatures.Since(PdfFeature.EncryptionAesGcm) : security.StreamCipher switch
@@ -730,7 +742,7 @@ public static partial class PdfWriter
         /// <list type="bullet">
         /// <item>new passwords with characters outside PDFDocEncoding work only with AES-256: then 1.7;</item>
         /// <item>a kept encryption needs its version (<see cref="RequiredVersion"/>), and the old ones (revisions 2 to 4: RC4, AES-128) are
-        /// deprecated in PDF 2.0 (ISO 32000-2, 7.6.4.2, Table 20) while a new one would need the passwords: then 1.7 (No. 371).</item>
+        /// deprecated in PDF 2.0 (ISO 32000-2, 7.6.4.2 and 7.6.2, Table 20) while a new one would need the passwords: then 1.7 (No. 371).</item>
         /// </list>
         /// </summary>
         private PdfVersion WrittenVersion()
@@ -780,7 +792,9 @@ public static partial class PdfWriter
             var keepsOldKey = _options.Protection is null && _options.Recipients is not { Count: > 0 } && _options.KeepEncryption
                               && encryptionSource.Security is { Revision: <= 4 };
             // Kept key: exactly the identifier it was derived with (after a repair, the trailer can have a different one) — also an empty
-            // one, where the file had none (docs/FEHLERGEDAECHTNIS.md, No. 89 and 345)
+            // one, where the file had none (docs/FEHLERGEDAECHTNIS.md, No. 89 and 345). S-B B66: such an identifier is passed on although
+            // it is shorter than the 16 bytes ISO 32000-2, 7.5.5, Table 15 asks for — the key up to revision 4 is derived from it
+            // (7.6.4.3.2), and with another one the copy would no longer open
             _firstId = keepsOldKey && encryptionSource.Security is { } kept
                 ? kept.FileId
                 // a shorter one is no identifier in the sense of the standard (ISO 32000-2, Table 15: at least 16 bytes; No. 746)
@@ -1034,6 +1048,7 @@ public static partial class PdfWriter
             if (_pdfA is not null) WriteInfo();
             WriteCatalog(pagesRoot);
             if (_pdfA is null) WriteInfo();
+            KeepForeignTrailerEntries();
             // the changes to the structure tree, once every page is written (new elements, the parent tree built anew; 6.2 step 5)
             FinishStructureEdits();
             DrainAll();
@@ -1051,7 +1066,7 @@ public static partial class PdfWriter
             WriteXRef();
             if (_writeMac) FinishMac();
             _output.Flush();
-            return new PdfSaveResult(_target.Version, _position, objects, _target.Version > requested, _security) { PdfAClaimRemovedFor = _pdfAClaimRemovedFor, AccessibilityClaimRemoved = _accessibilityClaimRemoved, AccessibilityBreaks = [.. _accessibilityBreaks], DeclarationsLeftOut = [.. _declarationsLeftOut], RaisedFor = _target.Version > requested && _contentVersion == _target.Version ? _contentReason : null, IntegrityProtectionDropped = _integrityDropped, XmpNotUpdated = _xmpNotUpdated, IdleHiddenMarks = _idleHidden, LengthsPartlyShown = _partlyShown, BarExtensions = _barExtensions, DroppedExtensions = _droppedExtensions, DocumentPartsDropped = _documentPartsDropped, TabOrderByStructure = _tabOrderByStructure, ImagePartsKept = _imagePartsKept, FormsWithoutResources = _unresourcedWritten.Count, SubstitutedFonts = [.. _substitutedNames], LicenceKeptFonts = [.. _licenceKept],
+            return new PdfSaveResult(_target.Version, _position, objects, _target.Version > requested, _security) { PdfAClaimRemovedFor = _pdfAClaimRemovedFor, AccessibilityClaimRemoved = _accessibilityClaimRemoved, AccessibilityBreaks = [.. _accessibilityBreaks], DeclarationsLeftOut = [.. _declarationsLeftOut], RaisedFor = _target.Version > requested && _contentVersion == _target.Version ? _contentReason : null, IntegrityProtectionDropped = _integrityDropped, XmpNotUpdated = _xmpNotUpdated, IdleHiddenMarks = _idleHidden, LengthsPartlyShown = _partlyShown, BarExtensions = _barExtensions, DroppedExtensions = _droppedExtensions, DocumentPartsDropped = _documentPartsDropped, TabOrderByStructure = _tabOrderByStructure, ImagePartsKept = _imagePartsKept, DamagedDataRewritten = _damagedRewritten, FormsWithoutResources = _unresourcedWritten.Count, SubstitutedFonts = [.. _substitutedNames], LicenceKeptFonts = [.. _licenceKept],
                 // what else changes the content of the pages on saving makes the characters outside the bars differ by intent
                 RedactionChecks = _writtenChecks.Count > 0
                     ? (_writtenChecks, _options.Cleanup == CleanupItems.None && _options.ScopedCleanup is null && _pdfA is null && !_options.Flatten)
@@ -1246,9 +1261,13 @@ public static partial class PdfWriter
                 // Sanitising: keys are dropped before their targets would be queued for writing
                 if (Cleanup != CleanupItems.None) obj = DocumentCleanup.Filter(obj, Cleanup, source.Doc, kept: KeptFor(source));
                 // metadata in the data of images and colour profiles (EXIF, XMP boxes, device descriptions; ObjectMetadata)
+                var damage = DamageTrace.Count;
                 if ((_options.Cleanup & (CleanupItems.Metadata | CleanupItems.Notices)) != 0 && obj is PdfStream withData &&
                     ObjectMetadata.Clean(withData, source.Doc, _options.Cleanup, old) is { } cleaned)
+                {
                     obj = cleaned;
+                    CountDamaged(damage);
+                }
                 // judged by the element as read: an element refilled with the edited text no longer names the marked content it covered (No. 676)
                 if ((source.RedactedPages.Count > 0 || source.EditedMcids.Count > 0 || source.EditedForms.Count > 0) && obj is PdfDictionary element)
                     obj = WithoutAlternateText(source, element, source.Doc.GetObject(old) as PdfDictionary);
@@ -1446,7 +1465,11 @@ public static partial class PdfWriter
             // an inline image the display reads only with a tolerance (JPEG 2000 or JBIG2 inline, ASCII85 without its end, „EI“ in the data; as
             // 2.0 also one of more than 4 096 bytes): decided before the keys are taken over, so that the contents and resources as read are not
             // written as objects nothing names (docs/FEHLERGEDAECHTNIS.md, No. 1135)
+            var damage = DamageTrace.Count;
             var inline = !flat && _pdfA is null && !_options.ContentAsStored ? PageInlineImages(item, original, source) : null;
+            if (inline is not null) CountDamaged(damage);
+            // PDF/A: the parts of the content written anew as one stream (PdfAContent), decided once — the parts as read are not written
+            var pdfAParts = !flat && _pdfA is not null ? PdfAContentParts(original, source) : null;
             foreach (var (key, value) in original.Entries)
             {
                 if (key == PdfName.Parent) continue;
@@ -1464,9 +1487,7 @@ public static partial class PdfWriter
                 if (flat && (key == PdfName.Contents || key == PdfName.Resources)) continue;
                 if (inline is not null && (key == PdfName.Contents || key == PdfName.Resources)) continue;
                 if (fields && key == Annots) continue;
-                // PDF/A: content written anew as one stream (PdfAContent) — the parts as read are not written
-                if (_pdfA is not null && key == PdfName.Contents && (value is PdfArray || page.Dictionary.Get(PdfName.Contents) is PdfArray ||
-                    page.Dictionary.Get(PdfName.Contents) is PdfStream single && _pdfA.Usage.Deep.Contains(single))) continue;
+                if (pdfAParts is not null && key == PdfName.Contents) continue;
                 dict.Set(key, Rebase(value, source));
             }
             if (own.Count > 0 || flattenAnnots || owned.Count > 0 || foreignChanged || layer || added) AddElements(dict, item, source, self);
@@ -1516,8 +1537,10 @@ public static partial class PdfWriter
             {
                 // the content as one stream written anew (its parts may split an operator from its operands; content nested too deep
                 // moves into forms in the page's resources)
-                if (!flat && PdfAContent(original, page.Resources, source, out var nested) is { } content)
+                var contentDamage = DamageTrace.Count;
+                if (pdfAParts is not null && PdfAContent(original, pdfAParts, page.Resources, source, out var nested) is { } content)
                 {
+                    CountDamaged(contentDamage);
                     dict.Set(PdfName.Contents, content);
                     if (nested is not null) dict.Set(PdfName.Resources, nested);
                 }
@@ -1660,7 +1683,7 @@ public static partial class PdfWriter
                 {
                     if (key == PdfName.Pages || key == PdfName.Version || key == OCProperties) continue;
                     // /Perms (/DocMDP, /UR3) names signatures over bytes the written file no longer has: dropped when the file is written
-                    // anew (ISO 32000-2, 12.8.2.3 and 12.8.4, Table 263 with EC3 #218; docs/FEHLERGEDAECHTNIS.md, No. 539); appending keeps it
+                    // anew (ISO 32000-2, 12.8.2.3, 12.8.4 and 12.8.6, Table 263 with EC3 #218; docs/FEHLERGEDAECHTNIS.md, No. 539); appending keeps it
                     if (key == PermsKey) continue;
                     // the extensions declared: resolved and checked against the version written (below)
                     if (key == ExtensionDeclarations.Key)
@@ -2831,6 +2854,7 @@ public static partial class PdfWriter
                 var page = old;
                 var removedText = "";
                 IReadOnlySet<int>? mcids = null;
+                var damage = DamageTrace.Count;
                 if (hiddenAreas.Count > 0 && Redactor.RemoveHiddenIn(item.Source, old, hiddenAreas, _cancel) is { } cleaned)
                 {
                     AddReplaced(item.Source, cleaned.ReplacedObjects);
@@ -2886,6 +2910,8 @@ public static partial class PdfWriter
                 if (areas.Count > 0 && ReferenceEquals(item.Source, _main) && old.Id is { } oldId) _barOriginals[oldId.Number] = old;
                 _removedText[redacted] = removedText;
                 _redactionDrops[page.Dictionary] = dropped;
+                // the page written anew from what could be read of its content and images (No. 1446)
+                CountDamaged(damage);
                 result.Add(redacted);
             }
             DropRepliesAcrossPages(result ?? pages);
@@ -3007,6 +3033,7 @@ public static partial class PdfWriter
                     continue;
                 }
                 var keep = KeepFor(i, CleanupItems.HiddenImageParts);
+                var damage = DamageTrace.Count;
                 var (cut, done, skipped) = ContentObjectEditor.CutToVisible(item, DocumentCleanup.VisibleArea(item.Page), _options.ImageCodec, _cancel,
                     keep is null ? null : r => keep(new PdfRectangle(r.Left, r.Top, r.Right, r.Bottom)));
                 if (skipped > 0) _imagePartsKept.Add(i);
@@ -3017,11 +3044,26 @@ public static partial class PdfWriter
                 }
                 result ??= [.. pages.Take(i)];
                 result.Add(cut);
+                // the page's content written anew from what could be read of it (No. 1446); a damaged image stays whole and what its
+                // decoding noted is taken back (No. 1509)
+                CountDamaged(damage);
             }
             return result ?? pages;
         }
 
         private readonly List<int> _imagePartsKept = [];
+
+        /// <summary>Parts of the copy written anew from damaged data (<see cref="PdfSaveResult.DamagedDataRewritten"/>).</summary>
+        private int _damagedRewritten;
+
+        /// <summary>
+        /// Counts a part of the copy written anew from what was decoded since <paramref name="mark"/> (<see cref="DamageTrace.Count"/> taken
+        /// before) when damaged data were read past meanwhile: the part holds only what could be read (docs/FEHLERGEDAECHTNIS.md, No. 1446).
+        /// </summary>
+        private void CountDamaged(long mark)
+        {
+            if (DamageTrace.Count != mark) _damagedRewritten++;
+        }
 
         // Marks were applied on some page (bars or hidden content)
         private bool _anyRedaction;
@@ -4486,11 +4528,16 @@ public static partial class PdfWriter
             List<(PdfName Name, PdfStream Image)>? inlineImages = null;
             var old = new List<PdfObject>();
             var (open, close) = (1, 1);
-            if (page.Dictionary.Get(PdfName.Contents) is PdfArray or PdfStream && _pdfA is not null &&
-                PdfAContent(page.Dictionary, page.Resources, source, out nested) is { } content)
+            var damage = DamageTrace.Count;
+            if (_pdfA is not null && PdfAContentParts(page.Dictionary, source) is { } pdfAParts &&
+                PdfAContent(page.Dictionary, pdfAParts, page.Resources, source, out nested) is { } content)
+            {
                 old.Add(content);   // balanced: every q has its Q (ContentNesting)
+                CountDamaged(damage);
+            }
             else if (_pdfA is null && !_options.ContentAsStored && PageInlineImageContent(page.Dictionary, source, _target.Version) is var (inlineContent, images))
             {
+                CountDamaged(damage);
                 // an inline image the display reads only with a tolerance: an XObject of the page (see PageInlineImages; No. 993)
                 var single = new PdfStream(new PdfDictionary(), inlineContent);
                 var (cleanedParts, balance) = Balanced(source.Doc, [single]);
@@ -5547,7 +5594,7 @@ public static partial class PdfWriter
                 }
                 var dict = (PdfDictionary)Fresh(stream.Dictionary);
                 dict.Remove(PdfName.Length);
-                // a form built here names its resources, even none (ISO 32000-2, 8.10.1, Table 93; ISO 19005-2, 6.2.2) — the empty
+                // a form built here names its resources, even none (ISO 32000-2, 8.10.1 and 8.10.2, Table 93; ISO 19005-2, 6.2.2) — the empty
                 // appearances of the PDF/A step had none (docs/FEHLERGEDAECHTNIS.md, No. 366)
                 if (dict.GetName(PdfName.Subtype)?.Value == "Form" && !Present(dict, PdfName.Resources)) dict.Set(PdfName.Resources, new PdfDictionary());
                 var data = stream.RawData ?? [];
@@ -5677,10 +5724,12 @@ public static partial class PdfWriter
                 WriteStream(number, stream, source, asRead);
                 return;
             }
-            // Encrypted: catalogue and Info are not put into an object stream; the standard allows it, but a widely used reader otherwise
-            // reports the file as damaged (see docs/FEHLERGEDAECHTNIS.md, No. 33); the encryption dictionary must never go in anyway
-            // a signature dictionary neither: in an encrypted object stream its plain /Contents would be encrypted with the stream (No. 542)
-            if (_objectStreams && number != _encryptNumber && !(_security is not null && (number == _catalogNumber || number == _infoNumber
+            // The catalogue never goes into an object stream: that of an encrypted document must not (ISO 32000-2, 7.5.7, as corrected), and
+            // in any other a reader finds the version, the extensions and the metadata without unpacking a stream first, as the same
+            // subclause advises (docs/FEHLERGEDAECHTNIS.md, No. 1383). The encryption dictionary must never go in either. Encrypted, Info
+            // stays outside too — a widely used reader otherwise reports the file as damaged (No. 33) —, and so does a signature
+            // dictionary: in an encrypted object stream its plain /Contents would be encrypted with the stream (No. 542)
+            if (_objectStreams && number != _encryptNumber && number != _catalogNumber && !(_security is not null && (number == _infoNumber
                     || obj is PdfDictionary signatureDict && PdfSerializer.IsSignatureDictionary(signatureDict))))
             {
                 AddToObjectStream(number, obj, source);
@@ -5786,6 +5835,10 @@ public static partial class PdfWriter
             // (PDF/A embeds the fonts it shows by the dictionaries as read and describes the rest itself: not there)
             var dict = VersionHas(PdfFeature.StandardFontMetricsRequired) && _pdfA is null && source is not null && WithDescribedFontMaps(original, source.Doc) is { } withFonts ? withFonts : Clone(original);
             dict.Remove(PdfName.Length);
+            // filters named with the abbreviations of inline images, /F among them, as /Filter and /DecodeParms from the start: the steps
+            // below change the filters there (No. 879, 1459)
+            StreamFilters.WriteFullNames(dict);
+            var external = StreamFilters.HasExternalFile(original);
             PartsWithin(dict, source);   // an external file named with a file specification dictionary (No. 780)
             // /DL names the decoded length (ISO 32000-2, 7.3.8.2, Table 5); only the file's own data can vouch for it: a stream built in memory
             // (edited content, redacted images) keeps no old value, nor does one re-encoded below (docs/FEHLERGEDAECHTNIS.md, No. 726)
@@ -5801,10 +5854,12 @@ public static partial class PdfWriter
             // a form with /PieceInfo carries /LastModified (ISO 32000-2, 8.10.2, Table 93) — the time of writing, as for pages (No. 755, 766)
             if (Present(dict, PieceInfoKey) && !Present(dict, LastModifiedKey) && original.GetName(PdfName.Subtype)?.Value == "Form")
                 dict.Set(LastModifiedKey, new PdfString(System.Text.Encoding.ASCII.GetBytes(PdfDate(Modified))));
-            // PDF 2.0: an embedded file names its kind as a MIME type — required where it is an associated file (ISO 32000-2, 7.11.4, Table 44);
-            // a PDF as such, anything else as unknown data, as PDF/A does it (PdfAStream; docs/FEHLERGEDAECHTNIS.md, No. 375)
-            if (VersionHas(PdfFeature.EmbeddedFileSubtypeRequired) && _pdfA is null && source is not null && original.GetName(PdfName.Type)?.Value == "EmbeddedFile" && original.GetName(PdfName.Subtype) is null)
-                dict.Set(PdfName.Subtype, PdfName.Get(EmbeddedData(stream, source).AsSpan().StartsWith("%PDF-"u8) ? "application/pdf" : "application/octet-stream"));
+            // PDF 2.0: an embedded file names its kind as a MIME type — required where it is an associated file (ISO 32000-2, 7.11.4, Table 44).
+            // One that names none gets what its data shows, one named with parameters keeps type and subtype, as PDF/A does it
+            // (MediaType.ForEmbeddedFile, PdfAStream; docs/FEHLERGEDAECHTNIS.md, No. 375 and 1386)
+            if (VersionHas(PdfFeature.EmbeddedFileSubtypeRequired) && _pdfA is null && source is not null && original.GetName(PdfName.Type)?.Value == "EmbeddedFile"
+                && original.GetName(PdfName.Subtype)?.Value is var stated && (stated is null || stated.Contains(';') && MediaType.IsMediaType(stated)))
+                dict.Set(PdfName.Subtype, PdfName.Get(MediaType.ForEmbeddedFile(stated, stated is null ? EmbeddedData(stream, source) : [])));
 
             // A crypt filter of its own (/Crypt first, ISO 32000-2, 7.4.10): kept only where the encryption is kept and knows it (/Identity:
             // stored unencrypted); otherwise the filter goes and the data is written as any other stream — a named filter in a file without
@@ -5814,18 +5869,39 @@ public static partial class PdfWriter
             // 20.11.2026, S-B B46; docs/FEHLERGEDAECHTNIS.md, No. 991). Identity and AES-256 (no key per object) stay as they are.
             var chain = StreamFilters.Chain(original);
             PdfCipher? ownCipher = null;
-            if (chain is [("Crypt", var cryptParms), ..])
+            if (chain is [("Crypt", _), ..])
             {
+                // a crypt filter of its own the reader could not choose (one /CF lacks, faulty parameters without a name): read with /StmF.
+                // Where the encryption is kept and needs no key per object, the bytes stay as stored under their filters — a reader that
+                // knows the filter still reads them; otherwise they are written anew only where /StmF reads them whole, and saving stops
+                // where it does not, as for an attachment with a key that is missing (No. 459) — before, the filter went and the bytes
+                // decrypted with /StmF were written, the contents lost (docs/FEHLERGEDAECHTNIS.md, No. 1460)
+                var unchosen = false;
+                if (source?.Doc.Security is { } read) read.OwnCryptCipher(original, out unchosen);
+                if (unchosen)
+                {
+                    if (_keepsFilters && ReferenceEquals(source!.Doc, _options.EncryptionFrom ?? _main) && _security?.StreamCipher is PdfCipher.Aes256 or PdfCipher.Aes256Gcm)
+                    {
+                        var asStored = Clone(original);
+                        asStored.Remove(PdfName.Length);
+                        WriteStreamData(number, asStored, source.Doc.StoredStreamData(stream), compressed: false, encrypt: false, source);
+                        return;
+                    }
+                    if (!ReadsWithTheDefault(stream, source!.Doc))
+                        throw new PdfException(Tr.T("Ein Datenstrom nennt einen Kryptfilter, den die Verschlüsselung nicht kennt, und lässt sich ohne ihn nicht lesen — die Datei lässt sich so nicht speichern, ohne ihn zu zerstören."));
+                }
                 // where the document's default filter for the stream does not encrypt (only some streams are), the stream keeps its filter of
                 // its own as before: written without it, it would lie in the copy unencrypted
                 var fallback = _security is not { } protection ? PdfCipher.None
                     : protection.EmbeddedFileCipher != protection.StreamCipher && source is not null && IsEmbeddedFileStream(stream, source)
                         ? protection.EmbeddedFileCipher : protection.StreamCipher;
-                if (_keepsFilters && _security?.CipherNamed(cryptParms?.GetName(PdfName.Name)) is { } own &&
+                if (_keepsFilters && !unchosen && _security?.OwnCryptCipher(original, out _) is { } own &&
                     (own is not (PdfCipher.Rc4 or PdfCipher.Aes128) || fallback == PdfCipher.None))
                     ownCipher = own;
-                else RemoveFirstFilter(dict);
             }
+            // /Crypt stays only as the first filter where the stream keeps its filter of its own; behind the first one it is read as Identity
+            // (S-A A109) and ISO 32000-2, 7.4.10 asks for it first — the copy goes without it (docs/FEHLERGEDAECHTNIS.md, No. 1460)
+            if (chain.Exists(f => f.Name == "Crypt")) WithoutCryptFilters(dict, keepFirst: ownCipher is not null);
             var identityCrypt = ownCipher is not null;   // the stream keeps its crypt filter: its filters are not rewritten
             var cipher = _security is not { } security ? PdfCipher.None
                 : ownCipher ?? (!security.EncryptMetadata && IsDocumentXmp(number, original, source) ? PdfCipher.None
@@ -5844,7 +5920,7 @@ public static partial class PdfWriter
                 return;
             }
 
-            var compress = _options.CompressStreams && chain.Count == 0 && !original.ContainsKey(PdfName.F) &&
+            var compress = _options.CompressStreams && chain.Count == 0 && !external &&
                            !original.IsType(PdfName.Metadata) && stream.DataLength >= 64;
             if (source is null)
             {
@@ -5855,15 +5931,19 @@ public static partial class PdfWriter
             if (_options.Compression is not null) _cancel.ThrowIfCancellationRequested();   // per stream: repacking images takes time
             (_decoded, _plainPacked) = (null, null);
             var doc = source.Doc;
+            var damageMark = DamageTrace.Count;
             if (!identityCrypt && WithoutSharedGlobals(stream, doc, original) is { } unshared)
             {
+                CountDamaged(damageMark);
                 WriteStreamData(number, unshared.Dict, unshared.Data, compressed: true, encrypt, source, cipher);
                 return;
             }
             // Stored unencrypted: bytes directly from the (memory-mapped) source, without a copy
             ReadOnlySpan<byte> raw = doc.IsStoredPlain(stream) ? doc.StoredStreamData(stream) : doc.GetRawStreamData(stream);
+            damageMark = DamageTrace.Count;
             if (_pdfA is not null && !identityCrypt && PdfAStream(asReadStream ?? stream, source, dict) is { } plain)
             {
+                CountDamaged(damageMark);
                 // PDF/A: LZW unpacked and packed with Flate, content written anew, borrowed resources given
                 plain.Dict.Remove(DecodedLength);
                 WriteStreamData(number, plain.Dict, plain.Compress ? Compress(plain.Data) : plain.Data, plain.Compress, encrypt, source, cipher);
@@ -5875,7 +5955,7 @@ public static partial class PdfWriter
             // (S-A A66)
             var intact = false;
             // a glyph procedure of a Type 3 font as planned for 2.0: its inline images as image XObjects of the font (PlanType3InlineImages; No. 1131)
-            if (_pdfA is null && !_options.ContentAsStored && !identityCrypt && !original.ContainsKey(PdfName.Get("F")) && GlyphPlanOf(doc, asReadStream ?? stream) is { Content: { } glyphContent })
+            if (_pdfA is null && !_options.ContentAsStored && !identityCrypt && !external && GlyphPlanOf(doc, asReadStream ?? stream) is { Content: { } glyphContent })
             {
                 dict.Remove(PdfName.Filter);
                 dict.Remove(PdfName.DecodeParms);
@@ -5886,9 +5966,11 @@ public static partial class PdfWriter
             // a form, pattern, group or appearance with an inline image the display reads only with a tolerance: the image as an XObject in
             // the resources it draws with, now its own (decided on 20.11.2026; docs/FEHLERGEDAECHTNIS.md, No. 993)
             // (not for the copy compared with a signed file: ContentAsStored, No. 1131)
-            if (_pdfA is null && !_options.ContentAsStored && !identityCrypt && !original.ContainsKey(PdfName.Get("F")) && _contentStreams.Contains(doc, stream) &&
+            damageMark = DamageTrace.Count;
+            if (_pdfA is null && !_options.ContentAsStored && !identityCrypt && !external && _contentStreams.Contains(doc, stream) &&
                 FormInlineImages(stream, doc, source) is var (formContent, formResources))
             {
+                CountDamaged(damageMark);
                 dict.Remove(PdfName.Filter);
                 dict.Remove(PdfName.DecodeParms);
                 dict.Remove(DecodedLength);
@@ -5896,7 +5978,7 @@ public static partial class PdfWriter
                 WriteStreamData(number, dict, Compress(formContent), compressed: true, encrypt, source, cipher);
                 return;
             }
-            if (_pdfA is null && !_options.ContentAsStored && !identityCrypt && !original.ContainsKey(PdfName.Get("F")) && _contentStreams.Contains(doc, stream) &&
+            if (_pdfA is null && !_options.ContentAsStored && !identityCrypt && !external && _contentStreams.Contains(doc, stream) &&
                 CanonicalContent(stream, doc, VersionHas(PdfFeature.InlineImageLength), out intact) is { } canonical)
             {
                 dict.Remove(PdfName.Filter);
@@ -5915,7 +5997,7 @@ public static partial class PdfWriter
             }
             // an image of a depth between the allowed ones (ISO 32000-2, 8.9.5.1, Table 87; read leniently, S-A A192): written with 8 or 16
             // bits, the values scaled, the indices of an Indexed space kept — the same appearance (docs/FEHLERGEDAECHTNIS.md, No. 1134)
-            if (_pdfA is null && !identityCrypt && !original.ContainsKey(PdfName.F) && Graphics.ImageDepth.Odd(original) &&
+            if (_pdfA is null && !identityCrypt && !external && Graphics.ImageDepth.Odd(original) &&
                 Graphics.ImageDepth.Conforming(dict, raw.ToArray()) is { } widened)
             {
                 WriteStreamData(number, dict, Compress(widened), compressed: true, encrypt, source, cipher);
@@ -5929,7 +6011,7 @@ public static partial class PdfWriter
                 WriteStreamData(number, image.Dict, image.Data, compressed: false, encrypt, source, cipher);
                 return;
             }
-            if (!compress && !identityCrypt && !original.ContainsKey(PdfName.F) && Repack(stream, source, original, raw) is { } repacked)
+            if (!compress && !identityCrypt && !external && Repack(stream, source, original, raw) is { } repacked)
             {
                 // Compression: repacked, smaller than before
                 dict.Remove(PdfName.DecodeParms);
@@ -5939,21 +6021,21 @@ public static partial class PdfWriter
                 WriteStreamData(number, dict, repacked.Data, compressed: false, encrypt, source, cipher);
                 return;
             }
-            if (!identityCrypt && !original.ContainsKey(PdfName.F) && _options.Compression?.Brotli != true && WithoutBrotli(original, raw) is { } flate)
+            if (!identityCrypt && !external && _options.Compression?.Brotli != true && WithoutBrotli(original, raw) is { } flate)
             {
-                // Brotli is not part of ISO 32000-2: only where the compressor was told to use it, otherwise packed with Flate so that every
-                // reader opens the file (docs/FEHLERGEDAECHTNIS.md, No. 370)
+                // Brotli is not part of ISO 32000-2: only where the compressor was told to use it, otherwise unpacked so that every reader
+                // opens the file — packed with Flate where no filter follows it (docs/FEHLERGEDAECHTNIS.md, No. 370, No. 1485)
                 dict.Remove(PdfName.Filter);
                 dict.Remove(PdfName.DecodeParms);
-                if (flate.Filter is { } imageFilter) dict.Set(PdfName.Filter, imageFilter);
-                if (flate.Parms is { } imageParms) dict.Set(PdfName.DecodeParms, imageParms);
+                if (flate.Filter is { } keptFilter) dict.Set(PdfName.Filter, keptFilter);
+                if (flate.Parms is { } keptParms) dict.Set(PdfName.DecodeParms, keptParms);
                 WriteStreamData(number, dict, flate.Filter is null ? Compress(flate.Data) : flate.Data, flate.Filter is null, encrypt, source, cipher);
                 return;
             }
             // an image the display reads only with a tolerance — bytes before the JPEG start, a bare JPEG 2000 codestream, /Width and /Height not
             // those of the JPEG 2000 data: written as ISO 32000-2 asks, nothing lost (decided on 20.11.2026; S-A A14, S-A A75, S-A A76;
             // docs/FEHLERGEDAECHTNIS.md, No. 992) — the opacity channel /SMaskInData announces for a bare codestream named in the wrapper (No. 996)
-            if (_pdfA is null && !identityCrypt && !original.ContainsKey(PdfName.F) && original.GetName(PdfName.Subtype)?.Value == "Image" &&
+            if (_pdfA is null && !identityCrypt && !external && original.GetName(PdfName.Subtype)?.Value == "Image" &&
                 ImageDataConformance.Repair(dict, raw, ImageDataConformance.BareOpacity(original, raw, source?.Doc)) is { } conformingImage)
             {
                 WriteStreamData(number, dict, conformingImage, compressed: false, encrypt, source, cipher);
@@ -5962,7 +6044,7 @@ public static partial class PdfWriter
             // a Flate stream the decoder read to its end, whose header (a window above 32 KB) or Adler-32 sum (missing, wrong) is not as RFC 1950
             // asks: packed anew as it asks, nothing is lost — damage with bytes behind it stays as stored (decided on 19.11.2026;
             // docs/FEHLERGEDAECHTNIS.md, No. 963)
-            if (!intact && !compress && !identityCrypt && !original.ContainsKey(PdfName.F) && chain is [("FlateDecode", _)] && Flate.Repaired(raw) is { } repaired)
+            if (!intact && !compress && !identityCrypt && !external && chain is [("FlateDecode", _)] && Flate.Repaired(raw) is { } repaired)
             {
                 WriteStreamData(number, dict, repaired, compressed: false, encrypt, source, cipher);
                 return;
@@ -5971,17 +6053,32 @@ public static partial class PdfWriter
         }
 
         /// <summary>
-        /// A stream packed with Brotli, unpacked: the data, and the image format left at the end of the chain (JPEG and the like stay as they
-        /// are); null if the chain has no Brotli or cannot be read (then it stays as stored — nothing is lost).
+        /// A stream packed with Brotli, unpacked up to and including the last BrotliDecode: the data, and the filters that follow it with their
+        /// parameters, as stored (an image format such as JPEG or CCITTFaxDecode stays as it is — decoding the whole chain turned a fax image
+        /// behind Brotli into pixels packed with Flate; docs/FEHLERGEDAECHTNIS.md, No. 1485); null if the chain has no Brotli or that part
+        /// cannot be read (then it stays as stored — nothing is lost).
         /// </summary>
         private static (byte[] Data, PdfObject? Filter, PdfObject? Parms)? WithoutBrotli(PdfDictionary original, ReadOnlySpan<byte> raw)
         {
-            if (!StreamFilters.Chain(original).Any(f => f.Name == "BrotliDecode")) return null;
+            var chain = StreamFilters.Chain(original);
+            var last = chain.FindLastIndex(f => f.Name == "BrotliDecode");
+            if (last < 0) return null;
             try
             {
-                var decoded = StreamFilters.Decode(raw.ToArray(), original);
-                if (decoded.Truncated) return null;
-                return (decoded.Data, decoded.ImageFilter, decoded.ImageFilter is null ? null : decoded.ImageParms);
+                var unpacked = new PdfDictionary();
+                unpacked.Set(PdfName.Filter, new PdfArray(chain.Take(last + 1).Select(f => (PdfObject)PdfName.Get(f.Name)).ToList()));
+                unpacked.Set(PdfName.DecodeParms, new PdfArray(chain.Take(last + 1).Select(f => f.Parms ?? (PdfObject)PdfNull.Instance).ToList()));
+                var decoded = StreamFilters.Decode(raw.ToArray(), unpacked);
+                // an image format in front of Brotli (the data would not be unpacked to the end), or damage: as stored
+                if (decoded.Truncated || decoded.ImageFilter is not null) return null;
+                var rest = chain.Skip(last + 1).ToList();
+                if (rest.Count == 0) return (decoded.Data, null, null);
+                PdfObject filter = rest.Count == 1
+                    ? PdfName.Get(rest[0].Name)
+                    : new PdfArray(rest.Select(f => (PdfObject)PdfName.Get(f.Name)).ToList());
+                PdfObject? parms = rest.TrueForAll(f => f.Parms is null) ? null
+                    : rest.Count == 1 ? rest[0].Parms : new PdfArray(rest.Select(f => f.Parms ?? (PdfObject)PdfNull.Instance).ToList());
+                return (decoded.Data, filter, parms);
             }
             catch (Exception e) when (e is PdfException or InvalidDataException)
             {
@@ -5993,24 +6090,54 @@ public static partial class PdfWriter
         private bool IsEmbeddedFileStream(PdfStream stream, Source source) =>
             stream.Dictionary.IsType(PdfName.Get("EmbeddedFile")) || EmbeddedFiles(source).Contains(stream) || RelatedFiles(source).Contains(stream);
 
-        private static void RemoveFirstFilter(PdfDictionary dict)
+        /// <summary>
+        /// Takes every /Crypt out of the filters of a stream dictionary, with its parameters — the first one stays where
+        /// <paramref name="keepFirst"/> says so. One filter left: its name and its parameters themselves, not arrays of one (ISO 32000-2,
+        /// 7.3.8.2, Table 5; docs/FEHLERGEDAECHTNIS.md, No. 1361); parameters that are all null, or given in another form than the filters
+        /// (read as none), go.
+        /// </summary>
+        private static void WithoutCryptFilters(PdfDictionary dict, bool keepFirst)
         {
-            foreach (var key in new[] { PdfName.Filter, PdfName.DecodeParms })
+            if (dict.Get(PdfName.Filter) is not PdfArray filters)
             {
-                switch (dict.Get(key))
+                if (!keepFirst && dict.Get(PdfName.Filter) is PdfName { Value: "Crypt" })
                 {
-                    // one filter left: its name and its parameters themselves, not arrays of one (ISO 32000-2, 7.3.8.2, Table 5;
-                    // docs/FEHLERGEDAECHTNIS.md, No. 1361)
-                    case PdfArray { Count: 2 } pair when pair[1] is not PdfNull:
-                        dict.Set(key, pair[1]);
-                        break;
-                    case PdfArray { Count: > 2 } array:
-                        dict.Set(key, new PdfArray(array.Skip(1)));
-                        break;
-                    default:
-                        dict.Remove(key);
-                        break;
+                    dict.Remove(PdfName.Filter);
+                    dict.Remove(PdfName.DecodeParms);
                 }
+                return;
+            }
+            var parms = dict.Get(PdfName.DecodeParms) as PdfArray;
+            var keptFilters = new List<PdfObject>();
+            var keptParms = new List<PdfObject>();
+            for (var i = 0; i < filters.Count; i++)
+            {
+                if (filters.Get(i) is PdfName { Value: "Crypt" } && (keptFilters.Count > 0 || !keepFirst)) continue;
+                keptFilters.Add(filters[i]);
+                keptParms.Add(parms is not null && i < parms.Count ? parms[i] : PdfNull.Instance);
+            }
+            if (keptFilters.Count == filters.Count) return;
+            if (keptFilters.Count == 0) dict.Remove(PdfName.Filter);
+            else dict.Set(PdfName.Filter, keptFilters.Count == 1 ? keptFilters[0] : new PdfArray(keptFilters));
+            if (keptParms.TrueForAll(p => p is PdfNull)) dict.Remove(PdfName.DecodeParms);
+            else dict.Set(PdfName.DecodeParms, keptParms.Count == 1 ? keptParms[0] : new PdfArray(keptParms));
+        }
+
+        /// <summary>
+        /// Whether a stream whose crypt filter could not be chosen reads whole with /StmF: under AES whole blocks with a valid padding, and the
+        /// filters behind /Crypt without damage. Under RC4 without further filters nothing tells; it counts as read.
+        /// </summary>
+        private static bool ReadsWithTheDefault(PdfStream stream, PdfDocument doc)
+        {
+            if (doc.Security is not { } security || stream.Id is not { } id) return true;
+            try
+            {
+                return security.DecryptsWhole(id, doc.StoredStreamData(stream).ToArray(), security.StreamCipher) &&
+                       !StreamFilters.Decode(doc.GetRawStreamData(stream), stream.Dictionary).Truncated;
+            }
+            catch (Exception e) when (e is PdfException or InvalidDataException or System.Security.Cryptography.CryptographicException)
+            {
+                return false;
             }
         }
 
@@ -6023,7 +6150,7 @@ public static partial class PdfWriter
         {
             if (_pdfA is not null && !dict.IsType(PdfName.XRef) && !dict.IsType(PdfName.Get("ObjStm")) && !dict.IsType(PdfName.Metadata))
                 dict = (PdfDictionary)PdfAFix(dict, source, number);
-            FullFilterNames(dict);
+            StreamFilters.WriteFullNames(dict);
             if (compressed)
             {
                 // Only streams without filters are packed here, so /Filter is simply set to FlateDecode
@@ -6034,7 +6161,7 @@ public static partial class PdfWriter
             WriteGate.StreamNeeds(dict, Gate);
             // a stream whose contents are an external file (/F) is not encrypted — they are not part of the PDF file (ISO 32000-2, 7.6.2;
             // docs/FEHLERGEDAECHTNIS.md, No. 751)
-            if (dict.GetRaw(PdfName.Get("F")) is not null) encrypt = false;
+            if (StreamFilters.HasExternalFile(dict)) encrypt = false;
             if (encrypt && _security is { } security)
                 data = cipher is { } method ? security.EncryptStream(new PdfObjectId(number, 0), data.ToArray(), method)
                     : security.EncryptStream(new PdfObjectId(number, 0), data.ToArray());
@@ -6051,30 +6178,6 @@ public static partial class PdfWriter
             _scratch.Clear();
             _scratch.Ascii("\nendstream\nendobj\n");
             Emit(_scratch.Written);
-        }
-
-        /// <summary>
-        /// The abbreviated filter names (/AHx, /A85, /LZW, /Fl, /RL, /CCF, /DCT) and /DP belong to inline images only (ISO 32000-2, 8.9.7,
-        /// Table 92); readers are lenient with them in a stream, the copy writes the full names and /DecodeParms — the data stays as it is
-        /// (better than the standard asks of a reader; docs/FEHLERGEDAECHTNIS.md, No. 879). A /Filter given as a reference stays as it is.
-        /// </summary>
-        private static void FullFilterNames(PdfDictionary dict)
-        {
-            switch (dict.GetRaw(PdfName.Filter))
-            {
-                case PdfName name when StreamFilters.FullName(name.Value) is { } full:
-                    dict.Set(PdfName.Filter, PdfName.Get(full));
-                    break;
-                case PdfArray array when array.Any(item => item is PdfName n && StreamFilters.FullName(n.Value) is not null):
-                    dict.Set(PdfName.Filter, new PdfArray(array.Select(item => item is PdfName n && StreamFilters.FullName(n.Value) is { } full ? PdfName.Get(full) : item)));
-                    break;
-            }
-            // /DP: as read, it counts only without /DecodeParms (StreamFilters.Chain)
-            if (dict.GetRaw(PdfName.DP) is { } parms)
-            {
-                dict.Remove(PdfName.DP);
-                if (!dict.ContainsKey(PdfName.DecodeParms)) dict.Set(PdfName.DecodeParms, parms);
-            }
         }
 
         /// <summary>Packs into a reused buffer; the result is valid until the next call.</summary>
@@ -6106,8 +6209,38 @@ public static partial class PdfWriter
         private PdfArray FileId() =>
             new([new PdfString(_firstId, isHex: true), new PdfString(RandomNumberGenerator.GetBytes(16), isHex: true)]);
 
-        private void FillTrailer(PdfDictionary trailer)
+        /// <summary>
+        /// The entries of the main file's trailer that belong to other programs — second-class names and keys that Table 15 does not
+        /// define (ISO 32000-2, 7.5.5 and Annex E) —, with their references pointing into the copy; null where none is kept. They are
+        /// treated as the private data of other programs in the catalogue (/PieceInfo): saving keeps them with the objects they name,
+        /// and they go where that data goes (docs/FEHLERGEDAECHTNIS.md, No. 1385).
+        /// </summary>
+        private PdfDictionary? _foreignTrailer;
+
+        /// <summary>
+        /// Collects <see cref="_foreignTrailer"/> and queues the objects its entries name, before the queue is written for the last time.
+        /// Nothing is kept where the data of other programs is removed (<see cref="CleanupItems.PrivateData"/>), where a redaction is
+        /// applied — a foreign entry may hold the content as it was —, in a part of the document saved on its own and in a copy made
+        /// for printing. What belongs to the previous state of the file is no foreign entry (<see cref="IncrementalUpdate.IsForeignTrailerKey"/>).
+        /// </summary>
+        private void KeepForeignTrailerEntries()
         {
+            if (Cleanup.HasFlag(CleanupItems.PrivateData) || _anyRedaction || _options.PartOfDocument || _options.ForPrint) return;
+            var main = _sources[_main];
+            foreach (var (key, value) in _main.Trailer.Entries)
+                if (IncrementalUpdate.IsForeignTrailerKey(key)) (_foreignTrailer ??= new PdfDictionary()).Set(key, Rebase(value, main));
+        }
+
+        /// <summary>Fills the trailer, or the dictionary of the cross-reference stream standing in its place.</summary>
+        /// <param name="trailer">The dictionary to fill.</param>
+        /// <param name="ofStream">Whether it is the dictionary of a cross-reference stream.</param>
+        private void FillTrailer(PdfDictionary trailer, bool ofStream = false)
+        {
+            if (_foreignTrailer is not null)
+                foreach (var (key, value) in _foreignTrailer.Entries)
+                    // in the dictionary of a cross-reference stream these two would describe the stream itself (ISO 32000-2, 7.5.8.2;
+                    // docs/FEHLERGEDAECHTNIS.md, No. 1381)
+                    if (!(ofStream && key.Value is "Metadata" or "AF")) trailer.Set(key, value);
             trailer.Set(PdfName.Size, PdfInteger.Of(_xref.Count));
             trailer.Set(PdfName.Root, new OutputReference(_catalogNumber));
             if (_infoNumber > 0) trailer.Set(PdfName.Info, new OutputReference(_infoNumber));
@@ -6120,8 +6253,11 @@ public static partial class PdfWriter
         private void WriteXRef()
         {
             if (_writeMac) _tail = new MemoryStream();
-            // Numbers that were not assigned (there should be none) are entered as free
-            if (!_objectStreams)
+            // Numbers that were not assigned (there should be none) are entered as free.
+            // A file that grew beyond the offsets a classic table can name gets a cross-reference stream although its objects stand
+            // outside object streams, where the version written has one (from PDF 1.5; ISO 32000-2, 7.5.4 and 7.5.8.1); below that
+            // version saving ends with the message of the table (docs/FEHLERGEDAECHTNIS.md, No. 1376)
+            if (!_objectStreams && !(_position > PdfLimits.MaxTableOffset && VersionHas(PdfFeature.CrossReferenceStreams)))
             {
                 // the table itself lies within the size a file with a classic table may have, as every object it names
                 // (docs/FEHLERGEDAECHTNIS.md, No. 1363)
@@ -6181,7 +6317,7 @@ public static partial class PdfWriter
             }
             var dict = new PdfDictionary();
             dict.Set(PdfName.Type, PdfName.XRef);
-            FillTrailer(dict);
+            FillTrailer(dict, ofStream: true);
             dict.Set(PdfName.W, new PdfArray([PdfInteger.Of(1), PdfInteger.Of(w2), PdfInteger.Of(2)]));
             // The cross-reference stream is never encrypted
             WriteStreamData(number, dict, Compress(data), compressed: true, encrypt: false, null);

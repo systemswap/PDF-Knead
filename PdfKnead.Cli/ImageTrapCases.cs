@@ -395,8 +395,9 @@ internal static class ImageTrapCases
         bw.Write("II"u8);
         bw.Write((ushort)42);
         bw.Write(8u);              // IFD0
-        bw.Write((ushort)0);       // no entries
-        bw.Write(14u);             // IFD1 at 14
+        bw.Write((ushort)1);       // one entry: a directory holds at least one (TIFF 6.0, section 2)
+        Entry(0x0112, 3, 1);       // Orientation: as stored
+        bw.Write(26u);             // IFD1 at 26
         bw.Write((ushort)3);
         void Entry(ushort tag, ushort type, uint value)
         {
@@ -405,7 +406,7 @@ internal static class ImageTrapCases
             bw.Write(1u);
             bw.Write(value);
         }
-        var thumbAt = 14u + 2 + 3 * 12 + 4;
+        var thumbAt = 26u + 2 + 3 * 12 + 4;
         Entry(0x0103, 3, 6);                           // Compression: JPEG
         Entry(0x0201, 4, thumbAt);                     // JPEGInterchangeFormat
         Entry(0x0202, 4, (uint)thumb.Length);          // JPEGInterchangeFormatLength

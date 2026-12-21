@@ -196,9 +196,10 @@ internal static class FieldAppearance
 
     /// <summary>
     /// The box readers draw around free text without an appearance of its own: the background from /C (as the three reference readers and
-    /// common editors use it for free text), the border from /BS /W, else /Border (ISO 32000-2, 12.5.4, Table 166: default width 1; 0: none), dashed with
-    /// /BS /S /D or the dash array of /Border, in the colour of the text, around the inner rectangle /RD (Table 177). Before, only the text was
-    /// drawn, in the display and in a PDF 2.0 copy (test file annotation_freetext; docs/FEHLERGEDAECHTNIS.md, No. 892).
+    /// common editors use it for free text), the border from /BS /W, else /Border (ISO 32000-2, 12.5.4, Table 168, and 12.5.2, Table 166:
+    /// default width 1; 0: none), dashed with /BS /S /D or the dash array of /Border, in the colour of the text, around the inner rectangle
+    /// /RD (Table 177). Before, only the text was drawn, in the display and in a PDF 2.0 copy (test file annotation_freetext;
+    /// docs/FEHLERGEDAECHTNIS.md, No. 892).
     /// </summary>
     private static ElementAppearance FreeTextBox(PdfDictionary annot, ElementAppearance text, int textColor)
     {

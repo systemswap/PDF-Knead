@@ -89,7 +89,7 @@ public sealed class DisplayNamesUiTests
 
     /// <summary>
     /// The attachment „Rechnung U+202E fdp.exe“: the question shows the character (it cannot read „Rechnungexe.pdf“), the document opened from it is
-    /// named — and proposed for saving — without it; the name in the file stays.
+    /// named — and proposed for saving — without it and with the extension of a PDF file, which is what was opened; the name in the file stays.
     /// </summary>
     [Fact]
     public void Attachment_QuestionShowsTheCharacter_ProposedNameWithoutIt()
@@ -117,7 +117,7 @@ public sealed class DisplayNamesUiTests
             Assert.DoesNotContain('\u202E', question!);
             Assert.Equal("Rechnung⟨U+202E⟩fdp.exe", asked);
             Assert.Equal(2, vm.Documents.Count);
-            Assert.Equal("Rechnungfdp.exe", vm.SelectedDocument!.FileName);
+            Assert.Equal("Rechnungfdp.pdf", vm.SelectedDocument!.FileName);
             Assert.DoesNotContain(vm.SelectedDocument.Path, c => Core.Fonts.Layout.Bidi.IsControl(c));
             foreach (var d in vm.Documents.ToList()) d.Dispose();
         });

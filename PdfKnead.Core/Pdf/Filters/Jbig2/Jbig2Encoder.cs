@@ -7,7 +7,7 @@ namespace PdfKnead.Core.Pdf.Filters.Jbig2;
 internal sealed class MqEncoder
 {
     private byte[] _buffer = new byte[4096];
-    private int _bp;   // position of byte B; _buffer[0] is a placeholder before the start (ITU-T T.800, C.2.8: BP = BPST − 1)
+    private int _bp;   // position of byte B; _buffer[0] is a placeholder before the start (ITU-T T.88, E.2.8; ITU-T T.800, C.2.8: BP = BPST − 1)
     private uint _a = 0x8000, _c;
     private int _ct = 12;
 
@@ -165,7 +165,7 @@ public static class Jbig2Encoder
     /// <param name="cancel">Cancels the work.</param>
     /// <param name="tpgdon">Skip identical rows (TPGDON). Off by default: at least one widely used reader shows only noise with it (checked with the
     /// test file bitmap-tpgdon.pdf), and it saves hardly anything.</param>
-    /// <returns>The segments: page information, immediate lossless generic region — no end of page: ISO 32000-2, 7.4.7 does not allow it in the
+    /// <returns>The segments: page information, immediate generic region (type 38) — no end of page: ISO 32000-2, 7.4.7 does not allow it in the
     /// embedded stream (docs/FEHLERGEDAECHTNIS.md, No. 731).</returns>
     /// <exception cref="ArgumentOutOfRangeException">The image is empty.</exception>
     /// <exception cref="ArgumentException"><paramref name="pdfBits"/> is too short.</exception>
@@ -222,7 +222,7 @@ public static class Jbig2Encoder
         }
         var (coded, length) = encoder.FinishRaw();
 
-        // Page information, immediate lossless generic region (type 38: region info, flags (optional TPGDON, template 0,
+        // Page information, immediate generic region (type 38: region info, flags (optional TPGDON, template 0,
         // arithmetic), AT pixels, data): in one array, without intermediate copies. No end-of-page segment (ISO 32000-2, 7.4.7)
         const int pageInfo = 11 + 19, regionHead = 11 + 17 + 1 + 8;
         var result = new byte[pageInfo + regionHead + length];

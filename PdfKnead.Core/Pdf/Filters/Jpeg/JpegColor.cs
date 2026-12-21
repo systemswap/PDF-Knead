@@ -10,8 +10,9 @@ namespace PdfKnead.Core.Pdf.Filters.Jpeg;
 /// <remarks>
 /// Upsampling is not part of ITU-T T.81. Twofold steps are interpolated: a chroma sample stands between the luma samples it covers
 /// (ITU-T T.871, JFIF, centred siting), each output sample takes three quarters of the nearer and one quarter of the farther one in each
-/// direction ("triangle filter") — what common decoders do, so that photos keep their soft colour edges. Other ratios repeat the
-/// samples, as TN 5116, section 15, describes for its own decoder.
+/// direction ("triangle filter") — what common decoders do, so that photos keep their soft colour edges; TN 5116, section 15, Table 2
+/// repeats the samples there (S-B B81). Other integral ratios repeat them as that table does, ratios like 3 : 2 and 4 : 3 take the
+/// nearest sample (<see cref="Row"/>).
 /// With SSE4.1 and AVX2 the twofold steps and the colour transform run 8 samples at a time with the same integer operations — bit for bit the
 /// scalar result (JpegSimdTests, through the <c>simd</c> argument). Every pointer access stays inside its row: plane rows hold at least the
 /// image width (whole blocks), row buffers 16 bytes more than it, and the inputs are bytes, so the indices into the tables cannot leave them.
@@ -19,9 +20,10 @@ namespace PdfKnead.Core.Pdf.Filters.Jpeg;
 internal static class JpegColor
 {
     // YCbCr → RGB (TN 5116, 13.2; ITU-T T.871, 7): 16 fractional bits, rounded. One set of constants for the tables and the vector path — they
-    // had drifted apart (FG 1010: 22 553 here, 22 554 there for the Cb part of G); these are the values of libjpeg-turbo (FIX(1.40200),
-    // FIX(1.77200), FIX(0.34414), FIX(0.71414)) and lie within one step of the exact relations of ITU-T T.871, clause 7, for every input
-    // (JpegDecoderTests.YccToRgb_TheRelationsOfT871Clause7).
+    // had drifted apart (docs/FEHLERGEDAECHTNIS.md, No. 1010); these are 1.40200, 1.77200, 0.34414 and 0.71414 in 16 fractional bits, rounded,
+    // the values common decoders use, and lie within one step of the exact relations of ITU-T T.871, clause 7, for every input
+    // (JpegDecoderTests.YccToRgb_TheRelationsOfT871Clause7). The Cb part of G is 22 554 / 65 536, where Adobe TN 5116, 13.2 gives 0.3441363
+    // (22 553.3) — at most one step in G (S-B B78).
     private const int KR = 91881, KB = 116130, KGb = 22554, KGr = 46802;
     private static readonly int[] CrR = new int[256], CbB = new int[256], CrG = new int[256], CbG = new int[256];
 
@@ -317,9 +319,9 @@ internal static class JpegColor
         {
             // ratios like 4 : 3 (allowed by ITU-T T.81, A.1.1): the nearest sample, the samples centred as ITU-T T.871, clause 9 places them — sample k
             // of a component with factor H lies at (k + 0.5) × Hmax / H − 0.5 of the full grid, the nearest to x is ⌊(2x + 1) × H / (2 Hmax)⌋
-            // (FG 1012: before ⌊x × H / Hmax⌋, the sample to the left). A pixel halfway between two samples (3 : 2) as Adobe TN 5116, table 2:
-            // vertically the upper sample, horizontally the mean of both — so 3 : 2 and 4 : 3 give exactly that table (decided by the user on
-            // 22.11.2026; the integral ratios stay centred as libjpeg-turbo and the reference readers draw them)
+            // (docs/FEHLERGEDAECHTNIS.md, No. 1012). A pixel halfway between two samples (3 : 2) as Adobe TN 5116, 15, Table 2: vertically the
+            // upper sample, horizontally the mean of both — so 3 : 2 and 4 : 3 give exactly that table (docs/ENTSCHEIDUNGEN.md, the decision on
+            // upsampling JPEG colour); the twofold ratios stay interpolated between centred samples as the reference readers draw them (S-B B81)
             long vk = (2L * y + 1) * p.V, vd = 2L * vMax;
             var r = Last((int)(vk / vd) - (vk % vd == 0 && vk > 0 ? 1 : 0));
             var line = r * p.Stride;

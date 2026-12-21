@@ -235,7 +235,8 @@ public sealed partial class JpxColourTests
 
     /// <summary>
     /// T.801 M.11.7.4.1, Equation M-18 on signed 12-bit channels (MAX 2 047, 2^⌈log2 MAX⌉ = 2 048, 2^n = 4 096): an offset counts as O/2 —
-    /// EP RL 100, OL 0, RA 170, OA 1 000, RB 200, OB 0: L* = 100·x/2047, a* = 170·(x − 500)/2047, b* = 200·x/2047. Before OA counted in full
+    /// EP RL 100, OL 0, RA 170, OA 1 000, RB 200, OB 0: L* = 100·x/2047, a* = 170·(x − 500)/2047, b* = 200·x/2047 — a* from −212 to 129, b*
+    /// from −201 to 200, the range of the colour space (docs/FEHLERGEDAECHTNIS.md, No. 1553). Before OA counted in full
     /// (a* = 170·(x − 1 000)/2047).
     /// </summary>
     [Fact]
@@ -245,13 +246,17 @@ public sealed partial class JpxColourTests
         byte[] ep = [.. U32(100), .. U32(0), .. U32(170), .. U32(1000), .. U32(200), .. U32(0), .. U32(0x00443530)];
         var image = JpxDecoder.Decode(Jpx(SignedRow(6, 12, x), [Enumerated(14, ep: ep)]), long.MaxValue);
         Assert.Equal(JpxColor.Lab, image.Color);
-        Near([0, 0, 0, 0, 86, 128, 255, 255, 255, 125, 128, 30, 37, 211, 196, 0, 28, 255], image.Samples);
+        Assert.Equal(new double[] { -212, 129, -201, 200 }, image.LabRange);
+        double[] ranges = [100, 170, 200], offsets = [0, 500, 0];
+        Near([.. Enumerable.Range(0, 18).Select(i =>
+            M117Colour.Code(i % 3, (x[i % 3][i / 3] - offsets[i % 3]) * ranges[i % 3] / 2047, image.LabRange))], image.Samples);
     }
 
     /// <summary>
     /// T.801 M.11.7.4.1, Equation M-18 on signed fixed point channels (MAX 1.0, so 2^⌈log2 MAX⌉ = 1; n = 8): an offset counts as O/2^n of 1.0 —
-    /// format 0x3006 (N = x/64, within −1 … 1), EP RL 100, OL 64, RA 170, OA 0, RB 200, OB 0: L* = 100·(N − 0.25), a* = 170·N, b* = 200·N.
-    /// Before the offset counted as an integer of the stored level.
+    /// format 0x3006 (N = x/64, within −1 … 1), EP RL 100, OL 64, RA 170, OA 0, RB 200, OB 0: L* = 100·(N − 0.25), a* = 170·N, b* = 200·N —
+    /// a* from −171 to 170, b* from −201 to 200, the range of the colour space (docs/FEHLERGEDAECHTNIS.md, No. 1553). Before the offset counted
+    /// as an integer of the stored level.
     /// </summary>
     [Fact]
     public void CieLab_SignedFixedPoint_OffsetAFractionOfOne()
@@ -260,7 +265,10 @@ public sealed partial class JpxColourTests
         byte[] ep = [.. U32(100), .. U32(64), .. U32(170), .. U32(0), .. U32(200), .. U32(0), .. U32(0x00443530)];
         var image = JpxDecoder.Decode(Jpx(SignedRow(6, 8, x), [Enumerated(14, ep: ep), M117Colour.Pxfm(3, 0x3006)]), long.MaxValue);
         Assert.Equal(JpxColor.Lab, image.Color);
-        Near([0, 128, 144, 0, 155, 112, 0, 75, 253, 64, 208, 3, 191, 255, 128, 191, 0, 255], image.Samples);
+        Assert.Equal(new double[] { -171, 170, -201, 200 }, image.LabRange);
+        double[] ranges = [100, 170, 200], offsets = [0.25, 0, 0];
+        Near([.. Enumerable.Range(0, 18).Select(i =>
+            M117Colour.Code(i % 3, (Math.Clamp(x[i % 3][i / 3] / 64.0, -1, 1) - offsets[i % 3]) * ranges[i % 3], image.LabRange))], image.Samples);
     }
 
     // ---- No. 1070: signed palette columns as signed components

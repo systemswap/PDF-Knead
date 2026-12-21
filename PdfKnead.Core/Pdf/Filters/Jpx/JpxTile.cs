@@ -149,6 +149,12 @@ internal sealed class JpxTile
     private JpxTileComponent[] _components = [];
     private int _layers;
     private int _order;
+
+    /// <summary>Scod bit 2 of the COD that holds for the tile: EPH behind each packet header (ITU-T T.800, Table A.13).</summary>
+    private bool _eph;
+
+    /// <summary>Scod bit 1 of the COD that holds for the tile: SOP may stand before each packet (ITU-T T.800, Table A.13).</summary>
+    private bool _sop;
     private bool _mct;
     private int _componentTransform;
     private byte[] _body = [];
@@ -188,7 +194,7 @@ internal sealed class JpxTile
         Setup();
         ReadPackets();
         DecodeBlocks();
-        foreach (var tc in _components) JpxWavelet.Inverse(tc);
+        foreach (var tc in _components) JpxWavelet.Inverse(tc, _state);
     }
 
     internal void Setup()
@@ -198,16 +204,21 @@ internal sealed class JpxTile
         var header = tile.HasCod ? tile : main;
         _layers = Math.Max(1, header.Layers);
         _order = header.Order;
+        _eph = (header.Scod & 4) != 0;
+        _sop = (header.Scod & 2) != 0;
         _mct = header.MultipleComponentTransform;
         _componentTransform = header.ComponentTransform;
 
         _components = new JpxTileComponent[_cs.Components.Length];
         long precincts = 0;
+        var most = new Dictionary<JpxQuantization, int>(ReferenceEqualityComparer.Instance);
         for (var c = 0; c < _components.Length; c++)
         {
             var comp = _cs.Components[c];
             var coding = JpxHeaderValues.At(tile.ComponentCoding, c, true) ?? tile.Coding ?? main.ComponentCoding[c] ?? main.Coding!;
-            var quant = JpxHeaderValues.At(tile.ComponentQuantization, c, true) ?? tile.Quantization ?? main.ComponentQuantization[c] ?? main.Quantization!;
+            var tileQcc = JpxHeaderValues.At(tile.ComponentQuantization, c, true);
+            var mainQcc = main.ComponentQuantization[c];
+            var quant = tileQcc ?? tile.Quantization ?? mainQcc ?? main.Quantization!;
             var tc = new JpxTileComponent
             {
                 Component = c,
@@ -221,6 +232,20 @@ internal sealed class JpxTile
                 Roi = JpxHeaderValues.At(tile.RoiShift, c) ?? main.RoiShift[c] ?? 0,
             };
             var levels = coding.Levels;
+            // without quantization or expounded, QCD and QCC give a value for every sub-band of the tile-component (ITU-T T.800, A.6.4,
+            // Table A.30): with fewer the last stands for the rest, as before, and the image is reported (S-A A321;
+            // docs/FEHLERGEDAECHTNIS.md, No. 1461)
+            if (quant.Style != 1 && quant.Exponents.Length < 3 * levels + 1) _state.Truncated = true;
+            // the levels the values of the segment may be counted for (Equations A-4, A-5): those of the coding its header gives — a QCC's of its
+            // component there, a QCD's of the COD there — or those of a component of this tile that takes it, whichever are more (checked below)
+            var counted = tileQcc is not null ? levels
+                : tile.Quantization is null && mainQcc is not null ? (main.ComponentCoding[c] ?? main.Coding!).Levels
+                : ReferenceEquals(quant, tile.Quantization) ? (tile.Coding ?? main.Coding!).Levels : main.Coding!.Levels;
+            most[quant] = Math.Max(most.GetValueOrDefault(quant), Math.Max(counted, levels));
+            // derived quantization gives sub-band b the exponent εo − NL + nb (ITU-T T.800, Equation E-5), never below 0 in a conforming
+            // codestream: an εo below NL − 1 gives the sub-bands of the finest level a negative one, taken as 0 (JpxQuantization.Band), as
+            // before, and the image is reported (S-A A321; docs/FEHLERGEDAECHTNIS.md, No. 1549)
+            if (quant.Style == 1 && quant.Exponents.Length > 0 && quant.Exponents[0] < levels - 1) _state.Truncated = true;
             tc.Keep = levels - Math.Min(_reduce, levels);
             tc.Resolutions = new JpxResolution[levels + 1];
             for (var r = 0; r <= levels; r++)
@@ -246,6 +271,10 @@ internal sealed class JpxTile
             }
             _components[c] = tc;
         }
+        // more values than the sub-bands they may be counted for: the values the sub-bands need are taken, as before, and the image is
+        // reported (S-A A321; docs/FEHLERGEDAECHTNIS.md, No. 1549)
+        foreach (var (quant, levels) in most)
+            if (quant.Style != 1 && quant.Exponents.Length > 3 * levels + 1) _state.Truncated = true;
     }
 
     /// <summary>
@@ -341,26 +370,65 @@ internal sealed class JpxTile
         if (length > Array.MaxLength) throw new JpxException("JPX: Kachel zu groß");
         _body = new byte[length];
         var at = 0;
-        foreach (var (start, end) in _data.Bodies)
+        _partEnds = new int[_data.Bodies.Count];
+        for (var i = 0; i < _data.Bodies.Count; i++)
         {
+            var (start, end) = _data.Bodies[i];
             Buffer.BlockCopy(_cs.Data, start, _body, at, end - start);
             at += end - start;
+            _partEnds[i] = at;
         }
         byte[]? headers = null;
-        if (_data.PpmChunks.Count > 0) headers = [.. _data.PpmChunks.SelectMany(c => c)];
+        // where a PPM or PPT segment ends among the joined headers, and where the headers of a tile-part end (ReadPacket)
+        var cuts = new List<int>();
+        if (_data.PpmChunks.Count > 0)
+        {
+            headers = [.. _data.PpmChunks.SelectMany(c => c)];
+            var start = 0;
+            for (var i = 0; i < _data.PpmChunks.Count; i++)
+            {
+                if (i < _data.PpmCuts.Count) cuts.AddRange(_data.PpmCuts[i].Select(c => start + c));
+                cuts.Add(start += _data.PpmChunks[i].Length);
+            }
+        }
         // Zppt counts within each tile-part header (ITU-T T.800, A.7.5): the tile-parts in their order, in each its PPT by Zppt — before all
         // PPT of the tile were ordered by Zppt alone, and with several tile-parts the packet headers were mixed (M2, ITU-T T.800 A.7.5, 23.11.2026)
-        else if (_data.Ppt.Count > 0) headers = [.. _data.Ppt.OrderBy(p => p.Part).ThenBy(p => p.Index).SelectMany(p => p.Data)];
+        else if (_data.Ppt.Count > 0)
+        {
+            var ordered = _data.Ppt.OrderBy(p => p.Part).ThenBy(p => p.Index).ToList();
+            headers = [.. ordered.SelectMany(p => p.Data)];
+            var start = 0;
+            foreach (var segment in ordered) cuts.Add(start += segment.Data.Length);
+        }
         if (headers is not null) _headers = new JpxBits(headers, 0, headers.Length);
+        _cuts = [.. cuts];
 
+        // a PPT stands in a tile-part header no later than the data of its packets (ITU-T T.800, A.7.5): headers only in a later tile-part
+        // while the first one has data are read as before, and reported (S-A A321; docs/FEHLERGEDAECHTNIS.md, No. 1461)
+        if (_data.Ppt.Count > 0 && !_data.Ppt.Exists(p => p.Part == 0) && _data.Bodies is [var (firstStart, firstEnd), ..] && firstEnd > firstStart)
+            _state.Truncated = true;
         try
         {
             var steps = 0;
+            var walked = true;
             foreach (var (layer, c, r, p) in Packets())
             {
-                if (++steps > MaxPacketSteps || Exhausted) break;
+                if (++steps > MaxPacketSteps || Exhausted)
+                {
+                    walked = false;
+                    break;
+                }
+                // a progression order volume is described in a tile-part header before its first packet (ITU-T T.800, B.12.3): a packet in an
+                // earlier tile-part than the POC of its volume is read as before, and the image is reported (S-A A321;
+                // docs/FEHLERGEDAECHTNIS.md, No. 1549)
+                if (_volumePart > 0 && PartAt(_bodyPos) < _volumePart) _state.Truncated = true;
                 ReadPacket(layer, _components[c], r, p);
             }
+            // every packet of the tile is described by the progression (ITU-T T.800, B.12.3): with POC the volumes may leave packets out, which
+            // then are not read — reported; and with the headers in PPT or PPM the bit stream holds the data of the packets only (A.7.4, A.7.5):
+            // bytes left over are headers or markers in the bit stream as well, read as data — reported (S-A A321;
+            // docs/FEHLERGEDAECHTNIS.md, No. 1461)
+            if (walked && (LeftOut() || _headers is not null && _bodyPos < _body.Length)) _state.Truncated = true;
         }
         catch (Exception e) when (e is JpxException or IndexOutOfRangeException or ArgumentException or OverflowException)
         {
@@ -371,13 +439,58 @@ internal sealed class JpxTile
 
     private bool Exhausted => _bodyPos >= _body.Length && (_headers is null || _headers.Ended);
 
+    /// <summary>Where each tile-part ends in <see cref="_body"/>, and the first of them not behind the packets read so far.</summary>
+    private int[] _partEnds = [];
+    private int _nextPartEnd;
+
+    /// <summary>The tile-part a packet starting at <paramref name="position"/> of <see cref="_body"/> stands in (past the last: their count).</summary>
+    private int PartAt(int position)
+    {
+        var i = _nextPartEnd;
+        while (i < _partEnds.Length && _partEnds[i] <= position) i++;
+        return i;
+    }
+
+    /// <summary>
+    /// Where a PPM or PPT segment, or the packet headers of a tile-part in PPM, end in <see cref="_headers"/>: each of them ends with a completed
+    /// packet header (ITU-T T.800, A.7.4, A.7.5); and the first not before the packets read so far.
+    /// </summary>
+    private int[] _cuts = [];
+    private int _nextCut;
+
+    /// <summary>The tile-part whose header describes the progression order volume <see cref="Packets"/> walks (0 for the main header and COD).</summary>
+    private int _volumePart;
+
+    /// <summary>Whether a precinct of the tile has packets the progression did not reach (layers below the number of layers).</summary>
+    private bool LeftOut()
+    {
+        foreach (var tc in _components)
+            foreach (var res in tc.Resolutions)
+                if (Array.Exists(res.NextLayer, next => next < _layers)) return true;
+        return false;
+    }
+
     private readonly List<(JpxSegment Segment, int Length)> _contributions = [];
 
     private void ReadPacket(int layer, JpxTileComponent tc, int r, int precinctIndex)
     {
         var res = tc.Resolutions[r];
-        // SOP before the packet (even if COD does not announce it)
-        if (_bodyPos + 6 <= _body.Length && _body[_bodyPos] == 0xFF && _body[_bodyPos + 1] == 0x91) _bodyPos += 6;
+        var packetStart = _bodyPos;
+        var headerStart = _headers?.Position ?? 0;
+        // SOP before the packet: only where Scod bit 1 allows it (ITU-T T.800, A.8.1), of length 4 (Table A.40) — passed over either way, as
+        // before, and reported where not (S-A A321; docs/FEHLERGEDAECHTNIS.md, No. 1549)
+        if (_bodyPos + 6 <= _body.Length && _body[_bodyPos] == 0xFF && _body[_bodyPos + 1] == 0x91)
+        {
+            if (!_sop || _body[_bodyPos + 2] != 0 || _body[_bodyPos + 3] != 4) _state.Truncated = true;
+            _bodyPos += 6;
+        }
+        // with the headers in PPT or PPM, EPH follows them there and not in the bit stream (ITU-T T.800, A.8.2): one in the bit stream is passed
+        // over and reported — before it was read as packet data (S-A A321; docs/FEHLERGEDAECHTNIS.md, No. 1461)
+        if (_headers is not null && _bodyPos + 2 <= _body.Length && _body[_bodyPos] == 0xFF && _body[_bodyPos + 1] == 0x92)
+        {
+            _bodyPos += 2;
+            _state.Truncated = true;
+        }
         var bits = _headers ?? new JpxBits(_body, _bodyPos, _body.Length);
         var precinct = res.Precincts[precinctIndex] ??= BuildPrecinct(res, precinctIndex);
         _contributions.Clear();
@@ -425,14 +538,27 @@ internal sealed class JpxTile
             }
         }
         bits.Align();
-        bits.SkipMarker(0xFF92);
+        // EPH behind each packet header if and only if Scod bit 2 says so (ITU-T T.800, A.6.1, A.8.2): read either way, as before, and
+        // reported where they differ (S-A A321; docs/FEHLERGEDAECHTNIS.md, No. 1461)
+        if (bits.SkipMarker(0xFF92) != _eph) _state.Truncated = true;
         if (_headers is null) _bodyPos = bits.Position;
+        else
+        {
+            // a PPM or PPT segment, or the headers of a tile-part in PPM, that ends inside this packet header (ITU-T T.800, A.7.4, A.7.5): the
+            // header is read across, as before, and the image is reported (S-A A321; docs/FEHLERGEDAECHTNIS.md, No. 1549)
+            while (_nextCut < _cuts.Length && _cuts[_nextCut] <= headerStart) _nextCut++;
+            if (_nextCut < _cuts.Length && _cuts[_nextCut] < _headers.Position) _state.Truncated = true;
+        }
 
         var keep = r <= tc.Keep;
         foreach (var (segment, length) in _contributions)
         {
             var available = Math.Max(0, Math.Min(length, _body.Length - _bodyPos));
-            if (available < length) _state.Truncated = true;
+            // a tile may end inside its last packet (ITU-T T.800, B.11): with the headers in the bit stream a contribution cut by the end of the
+            // tile's data is such a truncation, which Psot reflects — the cut itself is no damage; a codestream cut short is reported where its
+            // tile-parts are read (JpxCodestream.Read). With the headers in PPM or PPT the headers name data the tile does not have: reported
+            // (docs/FEHLERGEDAECHTNIS.md, No. 1549)
+            if (available < length && _headers is not null) _state.Truncated = true;
             if (keep && available > 0)
             {
                 (segment.Pieces ??= []).Add((_body, _bodyPos, available));
@@ -440,6 +566,10 @@ internal sealed class JpxTile
             }
             _bodyPos += available;
         }
+        // tile-parts are divided at packet boundaries (ITU-T T.800, B.11): a tile-part that ends inside the packet is read on as before, and
+        // the image is reported (S-A A321; docs/FEHLERGEDAECHTNIS.md, No. 1461)
+        while (_nextPartEnd < _partEnds.Length && _partEnds[_nextPartEnd] <= packetStart) _nextPartEnd++;
+        if (_nextPartEnd < _partEnds.Length && _partEnds[_nextPartEnd] < _bodyPos) _state.Truncated = true;
     }
 
     internal static int Passes(JpxBits bits)
@@ -512,10 +642,13 @@ internal sealed class JpxTile
     internal IEnumerable<(int Layer, int Component, int Resolution, int Precinct)> Packets()
     {
         var maxResolutions = _components.Max(c => c.Coding.Levels) + 1;
-        var progressions = _data.Header.Progressions ?? _cs.Main.Progressions
+        var own = _data.Header.Progressions;
+        var progressions = own ?? _cs.Main.Progressions
             ?? [new JpxProgression(0, 0, _layers, maxResolutions, _components.Length, _order)];
-        foreach (var prog in progressions)
+        for (var volume = 0; volume < progressions.Count; volume++)
         {
+            var prog = progressions[volume];
+            _volumePart = own is not null && volume < _data.ProgressionParts.Count ? _data.ProgressionParts[volume] : 0;
             var lye = Math.Min(prog.LayerEnd, _layers);
             var re = Math.Min(prog.ResolutionEnd, maxResolutions);
             var ce = Math.Min(prog.ComponentEnd, _components.Length);
@@ -557,6 +690,11 @@ internal sealed class JpxTile
                     }
                     break;
                 default:  // RPCL, PCRL, CPRL: by position of the precincts on the reference grid
+                    // RPCL and PCRL want XRsiz and YRsiz powers of two for each component (ITU-T T.800, B.12.1.3, B.12.1.4): with others the
+                    // packets are walked as before, and the image is reported (S-A A321; docs/FEHLERGEDAECHTNIS.md, No. 1461)
+                    if (prog.Order is 2 or 3)
+                        for (var c = cs; c < ce; c++)
+                            if (!int.IsPow2(_cs.Components[c].Dx) || !int.IsPow2(_cs.Components[c].Dy)) _state.Truncated = true;
                     foreach (var (c, r, p) in ByPosition(prog.Order, rs, re, cs, ce, lye))
                     {
                         var res = _components[c].Resolutions[r];
@@ -768,9 +906,13 @@ internal sealed class JpxDecodeState(long workBudget, long memoryBudget, long bl
         if (Interlocked.Add(ref _work, work) > workBudget) Truncated = true;
     }
 
+    /// <summary>The most memory reserved at one time.</summary>
+    public long Peak { get; private set; }
+
     public void Reserve(long bytes)
     {
         _memory += bytes;
+        Peak = Math.Max(Peak, _memory);
         if (_memory > memoryBudget) throw new JpxException("JPX: zu groß");
     }
 

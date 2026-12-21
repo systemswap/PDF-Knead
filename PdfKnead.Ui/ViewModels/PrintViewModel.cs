@@ -6,6 +6,7 @@ using PdfKnead.Core.Pdf.Document;
 using PdfKnead.Core.Pdf.Editing;
 using PdfKnead.Core.Pdf.Security;
 using PdfKnead.Core.Printing;
+using PdfKnead.Core.Security;
 using PdfKnead.Rendering;
 using PdfKnead.Services;
 using SkiaSharp;
@@ -1070,7 +1071,7 @@ public sealed partial class PrintViewModel : ObservableObject, IDisposable
     private async Task SaveAsPdfAsync(PrintJobSheets sheets, CancellationToken cancel)
     {
         if (PickSavePath is null) return;
-        var name = Path.GetFileNameWithoutExtension(FileName) + " " + Tr.T("(Druck)") + ".pdf";
+        var name = DisplayNames.PdfFileName(FileName, Tr.T("(Druck)"));
         if (await PickSavePath(Tr.T("Als PDF speichern"), name, null) is not { } path) return;
         // Do not overwrite an open file (its tab would then read foreign content)
         if (IsOpen?.Invoke(Path.GetFullPath(path)) == true)

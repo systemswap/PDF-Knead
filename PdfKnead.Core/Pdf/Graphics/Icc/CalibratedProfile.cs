@@ -62,6 +62,15 @@ internal static class CalibratedProfile
     /// </summary>
     public static byte[] SrgbGray() => (byte[])SrgbGrayBytes.Value.Clone();
 
+    /// <summary>
+    /// Whether a profile describes sRGB: an RGB matrix profile with the matrix and tone curves of sRGB (also one from another maker), or the
+    /// own grey profile with the sRGB tone curve (<see cref="SrgbGray"/>).
+    /// </summary>
+    /// <param name="profile">The profile bytes.</param>
+    /// <returns>True for sRGB; false for any other profile and for one that cannot be read.</returns>
+    internal static bool DescribesSrgb(byte[] profile) =>
+        IccProfile.SameProfile(profile, SrgbGrayBytes.Value) || IccProfile.Parse(profile) is { Channels: 3 } parsed && parsed.HasSrgbMatrixAndCurves();
+
     /// <summary>The registry name of ROMM RGB, the description of <see cref="RommRgb"/>.</summary>
     public const string RommName = "ROMM RGB (ISO 22028-2)";
 

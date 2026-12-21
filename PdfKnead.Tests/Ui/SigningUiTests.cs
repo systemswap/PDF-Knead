@@ -875,7 +875,16 @@ public sealed class SigningUiTests
                     Assert.All(checks, c => Assert.True(SignatureTexts.IsValid(c), c.Problem));
                 }
 
+                // renewing asks before it contacts the servers the file's certificates name (docs/FEHLERGEDAECHTNIS.md, No. 1390)
+                var asked = 0;
+                vm.AskChoice = (_, text, _, _) =>
+                {
+                    asked++;
+                    Assert.Contains("muster-ca.example", text, StringComparison.Ordinal);
+                    return Task.FromResult(1);
+                };
                 Assert.True(await vm.AddArchiveTimestampAsync(doc), vm.Message);
+                Assert.Equal(1, asked);
                 using (var renewed = PdfDocument.Open(File.ReadAllBytes(pdf)))
                 {
                     var checks = SignatureVerifier.Verify(renewed, null, [X509CertificateLoader.LoadCertificate(ca.Root.RawData)], CancellationToken.None);

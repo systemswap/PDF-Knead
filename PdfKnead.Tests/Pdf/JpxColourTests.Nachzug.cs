@@ -33,9 +33,9 @@ public sealed partial class JpxColourTests
         var first = method switch
         {
             1 => Enumerated(17, 1),                                         // sRGB grey: not fitting three channels, passed over
-            2 or 3 => Box("colr", [(byte)method, 1, 0], CalibratedProfile.RommRgb()),
+            2 or 3 => Box("colr", [(byte)method, 1, 1], CalibratedProfile.RommRgb()),
             5 => Parameterized(1, 13, 0, true, precedence: 1),              // BT.709 primaries, sRGB curve, identity matrix (G, B, R)
-            _ => Box("colr", [(byte)method, 1, 0], [.. new byte[16], 1, 2, 3]),
+            _ => Box("colr", [(byte)method, 1, 1], [.. new byte[16], 1, 2, 3]),
         };
         byte[][] header = [Jp2HeaderBoxes.Ihdr(2, 3, 3, 7), first, Enumerated(16)];
         var asJpx = Reported(Jp2HeaderBoxes.File(cs, header, "jp2 jpx "));
@@ -59,7 +59,7 @@ public sealed partial class JpxColourTests
     public void ColourMethod_ReservedOnlyWithoutJpxBrand()
     {
         var cs = Jp2HeaderBoxes.Three();
-        byte[][] header = [Jp2HeaderBoxes.Ihdr(2, 3, 3, 7), Box("colr", [3, 1, 0], CalibratedProfile.RommRgb()), Enumerated(16)];
+        byte[][] header = [Jp2HeaderBoxes.Ihdr(2, 3, 3, 7), Box("colr", [3, 1, 1], CalibratedProfile.RommRgb()), Enumerated(16)];
         Assert.False(Reported(Jpx(cs, header)).Truncated);
         Assert.False(Reported(Jp2HeaderBoxes.File(cs, header, "jpx ")).Truncated);
         Assert.False(Reported(Jp2HeaderBoxes.File(cs, header, "jp2 jpxbjpx ")).Truncated);
@@ -90,9 +90,12 @@ public sealed partial class JpxColourTests
     }
 
     /// <summary>
-    /// T.801 Table A.37: Mmcc counts 1 to 16 384 output components. A collection of 16 385 outputs (components 3 to 16 387, none of them shown;
-    /// without a matrix only the first takes input 0) beside the identity for components 0 to 2 is read as given and reported; the same with
-    /// 16 384 outputs is no damage. The shown components are the spatially reconstructed ones plus the offsets either way.
+    /// T.801 Table A.37: Mmcc counts 1 to 16 384 output components. A collection of 16 385 outputs (components 3 to 16 387; without a matrix
+    /// only the first takes input 0) beside the identity for components 0 to 2 is read as given and reported; the same with 16 384 outputs is no
+    /// damage. A second stage reads every intermediate component and gives four reconstructed ones (Ncbd 4), as ITU-T T.801, J.2.3.1 asks:
+    /// the identity for 0 to 2 and one collection of all the others into component 3 (with the offset that keeps it in its depth). The
+    /// first three shown components are the spatially
+    /// reconstructed ones plus the offsets either way.
     /// </summary>
     [TestPdfsTheory]
     [InlineData(16384, false)]
@@ -103,9 +106,11 @@ public sealed partial class JpxColourTests
         const int l = Part2Segments.Level;
         var many = Part2Segments.Collection([0], [.. Enumerable.Range(3, outputs)], 0, 0, wideOutputs: true);
         var identity = Part2Segments.Collection([0, 1, 2], [0, 1, 2], 0, 1);
-        var file = Part2Segments.File(Part2Segments.Cbd(0x8003, 0x0B), Part2Segments.Offsets(1, l, l, l), Part2Segments.Mcc(0, many, identity),
-            Part2Segments.Mco(0));
-        Part2Segments.Equal([.. raw.Select(c => Part2Segments.Of(c, l))], Part2Segments.Planes(file));
+        var plain = Part2Segments.Collection([0, 1, 2], [0, 1, 2], 0, 0);
+        var rest = Part2Segments.Collection([.. Enumerable.Range(3, outputs)], [3], 0, 2, wideInputs: true);
+        var file = Part2Segments.File(Part2Segments.Cbd(0x8004, 0x0B), Part2Segments.Offsets(1, l, l, l), Part2Segments.Offsets(2, l),
+            Part2Segments.Mcc(0, many, identity), Part2Segments.Mcc(1, plain, rest), Part2Segments.Mco(0, 1));
+        Part2Segments.Equal([.. raw.Select(c => Part2Segments.Of(c, l))], [.. Part2Segments.Planes(file).Take(3)]);
         Assert.Equal(reported, JpxDecoder.DecodePlanes(file, long.MaxValue).Truncated);
     }
 }

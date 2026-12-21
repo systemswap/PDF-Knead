@@ -28,6 +28,18 @@ internal sealed class JpegBits(byte[] data, int position, int end)
     /// <summary>Bytes before a restart marker that did not belong there were passed over, or the restart markers were out of order.</summary>
     public bool Skipped { get; private set; }
 
+    /// <summary>
+    /// The restart marker at the end of the interval belongs to a later one and stays for it: the interval that begins now has lost its data
+    /// with its marker and stays empty (ITU-T T.81, F.2.4.4; S-A A100).
+    /// </summary>
+    public bool Held { get; private set; }
+
+    /// <summary>
+    /// Fill bytes 0xFF stood before a stuffed zero: they stand only before a marker (ITU-T T.81, B.1.1.2, F.1.2.3), so 0xFF 0xFF 0x00 is
+    /// no data an encoder writes; it is read as one stuffed 0xFF (S-A A327; docs/FEHLERGEDAECHTNIS.md, No. 1521).
+    /// </summary>
+    public bool Overfilled { get; private set; }
+
     /// <summary>Fills the buffer up to at least 57 bits (zeros after the end of the data).</summary>
     private void Fill()
     {
@@ -48,6 +60,7 @@ internal sealed class JpegBits(byte[] data, int position, int end)
                     while (p < end && data[p] == 0xFF) p++;
                     if (p < end && data[p] == 0x00)
                     {
+                        if (p > Position + 1) Overfilled = true;
                         Position = p + 1;
                     }
                     else
@@ -147,12 +160,16 @@ internal sealed class JpegBits(byte[] data, int position, int end)
 
     /// <summary>
     /// At the end of a restart interval (ITU-T T.81, B.2.1, F.1.2.3): the bits up to the byte boundary are dropped and the restart marker
-    /// <paramref name="number"/> (0–7) is consumed. Bytes before it are passed over; a restart marker with another number is taken
-    /// as well (both noted in <see cref="Skipped"/>; S-A A100).
+    /// <paramref name="number"/> (0–7) is consumed. Bytes before it are passed over. A restart marker with another number right after the data
+    /// of the interval has a wrong number and is taken; one after data the interval did not use, or one already held, follows lost markers
+    /// and stays for its own interval (<see cref="Held"/>) — the numbers compared modulo 8 (ITU-T T.81, F.2.4.4). All of these are noted in
+    /// <see cref="Skipped"/> (S-A A100).
     /// </summary>
     /// <returns>False if another marker comes first (the scan ends there).</returns>
     public bool Restart(int number)
     {
+        // whole bytes of data in the buffer that the interval did not use (the bits up to the byte boundary are fewer than eight)
+        var unused = _count - _fake >= 8;
         _buffer = 0;
         _count = 0;
         _fake = 0;
@@ -162,28 +179,47 @@ internal sealed class JpegBits(byte[] data, int position, int end)
             if (at < 0)
             {
                 Position = end;
+                Held = false;
                 return false;
             }
-            if (at != Position) Skipped = true;
+            if (at != Position)
+            {
+                Skipped = true;
+                unused |= HasData(data, Position, at);
+            }
             Marker = at;
         }
         var code = data[Marker + 1];
         if (code is < 0xD0 or > 0xD7)
         {
             Position = Marker;
+            Held = false;
             return false;
         }
-        if (code != 0xD0 + number) Skipped = true;
+        if (code != 0xD0 + number)
+        {
+            Skipped = true;
+            if (unused || Held)
+            {
+                Held = true;
+                Position = Marker;
+                return true;
+            }
+        }
+        Held = false;
         Position = Marker + 2;
         Marker = -1;
         return true;
     }
 
+    /// <summary>Whether data stand between <paramref name="from"/> and <paramref name="to"/>: a byte other than a fill byte 0xFF.</summary>
+    internal static bool HasData(byte[] data, int from, int to) => data.AsSpan(from, to - from).IndexOfAnyExcept((byte)0xFF) >= 0;
+
     /// <summary>Where the next marker starts after the scan: the one that ended the data, otherwise the next in the bytes after it.</summary>
     public int End() => Marker >= 0 ? Marker : NextMarker(data, Position, end) is var at and >= 0 ? at : end;
 
     /// <summary>The position of the next marker (0xFF followed by neither 0x00 nor 0xFF) from <paramref name="from"/> on; −1 if none.</summary>
-    internal static int NextMarker(byte[] data, int from, int end)
+    internal static int NextMarker(ReadOnlySpan<byte> data, int from, int end)
     {
         for (var p = from; p + 1 < end; p++)
         {

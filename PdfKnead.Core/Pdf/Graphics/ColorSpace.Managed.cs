@@ -290,17 +290,7 @@ public abstract partial class ColorSpace
     /// <summary>
     /// sRGB as a matrix profile (often attached to every image): treated like DeviceRGB — the same colour, without the detour through tables.
     /// </summary>
-    private static bool IsSrgb(IccProfile profile)
-    {
-        if (!profile.IsMatrixShaper || profile.Matrix is not { } m || profile.Curves is not { } curves) return false;
-        float[] srgb = [0.4361f, 0.3851f, 0.1431f, 0.2225f, 0.7169f, 0.0606f, 0.0139f, 0.0971f, 0.7141f];
-        for (var i = 0; i < 9; i++)
-            if (Math.Abs(m[i] - srgb[i]) > 0.003f) return false;
-        foreach (var curve in curves)
-            foreach (var x in new[] { 0.02f, 0.1f, 0.3f, 0.5f, 0.8f, 1f })
-                if (Math.Abs(curve.Evaluate(x) - IccColor.Decode(x)) > 0.004f) return false;
-        return true;
-    }
+    private static bool IsSrgb(IccProfile profile) => profile.HasSrgbMatrixAndCurves();
 
     // ------------------------------------------------------------ ICC
 

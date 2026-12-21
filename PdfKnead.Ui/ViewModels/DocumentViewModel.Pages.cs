@@ -330,11 +330,13 @@ public sealed partial class DocumentViewModel
     /// Version for „Speichern“: that of the file, or the newer one of a file whose pages were inserted (ISO 32000-2, I.2, sentence 17) — at
     /// least 1.4, as PDF-Knead writes nothing older; an unknown newer version becomes 2.0 (7.5.2, sentence 15).
     /// </summary>
-    public Core.Pdf.PdfVersion SaveVersion => PdfWriter.WritableVersion(NewestSourceVersion);
+    public Core.Pdf.PdfVersion SaveVersion => PdfWriter.SaveVersion(SourceVersions);
 
     /// <summary>The newest version of the file and of the files its pages come from (<see cref="PdfWriter.NewestVersion"/>).</summary>
-    public Core.Pdf.PdfVersion NewestSourceVersion =>
-        PdfWriter.NewestVersion(History.Pages.Select(p => p.Source).Prepend(Document).Distinct().Select(d => d.Version));
+    public Core.Pdf.PdfVersion NewestSourceVersion => PdfWriter.NewestVersion(SourceVersions);
+
+    /// <summary>The versions of the file and of every file its pages come from.</summary>
+    private IEnumerable<Core.Pdf.PdfVersion> SourceVersions => History.Pages.Select(p => p.Source).Prepend(Document).Distinct().Select(d => d.Version);
 
     /// <summary>
     /// Saves all pages to <paramref name="path"/> (also over the opened file) and opens the

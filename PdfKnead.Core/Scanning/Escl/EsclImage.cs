@@ -8,7 +8,8 @@ namespace PdfKnead.Core.Scanning.Escl;
 /// <summary>
 /// Turns a page as an eSCL scanner delivers it into a <see cref="ScannedImage"/> (KONZEPT.md §5.25, S9, „Bilder“). The data is untrusted:
 /// the kind is taken from the first bytes, not from the media type the device names (a difference is only noted); the size is checked before
-/// any memory is taken; JPEG goes through the program's own decoder with its limits, PNG through its own reader. The resolution comes from the
+/// any memory is taken; JPEG goes through the program's own decoder with its limits and its colour profile (<see cref="JpegFile"/>), PNG
+/// through its own reader. The resolution comes from the
 /// file if it names a plausible one, else from the request.
 /// </summary>
 public static class EsclImage
@@ -41,7 +42,8 @@ public static class EsclImage
 
     private static ScannedImage Jpeg(byte[] data, int requestedDpi)
     {
-        if (JpegDecoder.ReadFrame(data) is not { } frame || frame.Width <= 0 || frame.Components is not (1 or 3))
+        // one, three or four components, as a JPEG file outside a PDF is read (ITU-T T.872, 5; JpegFile; docs/FEHLERGEDAECHTNIS.md, No. 1540)
+        if (JpegDecoder.ReadFrame(data) is not { } frame || frame.Width <= 0 || frame.Components is not (1 or 3 or 4))
             throw Damaged();
         // a scanner may write a placeholder for the number of lines and give the real one at the end (DNL); the width is always right
         CheckSize(frame.Width, Math.Max(1, frame.Height), frame.Components);
@@ -49,15 +51,9 @@ public static class EsclImage
         // least a byte per 256 pixels — a tiny file claiming a huge page would otherwise take its full image memory before the decoder finds
         // there is nothing (Fehlergedächtnis 958)
         if (!frame.Progressive && (long)frame.Width * Math.Max(1, frame.Height) > 256L * data.Length) throw Damaged();
-        JpegImage image;
-        try
-        {
-            image = JpegDecoder.Decode(data, new JpegOptions(MaxPixels: MaxPixelBytes / frame.Components));
-        }
-        catch (PdfException)
-        {
-            throw Damaged();
-        }
+        // in sRGB with the colour profile of the page, where it has one (ITU-T T.872, 6.5.2; docs/FEHLERGEDAECHTNIS.md, No. 1524); four
+        // components become RGB
+        if (JpegFile.Srgb(data, new JpegOptions(MaxPixels: MaxPixelBytes / frame.Components)) is not { } image) throw Damaged();
         if (image.Damaged || image.Scale != 1 || image.Channels is not (1 or 3)) throw Damaged();
         CheckSize(image.Width, image.Height, image.Channels);
         var dpi = ImageMetadata.FromJpeg(data)?.StoredDpi;
@@ -74,9 +70,13 @@ public static class EsclImage
         }
         catch (Exception e) when (e is InvalidDataException or ArgumentException or OverflowException)
         {
+            // a chunk the reader does not know and must not pass over: the user is told so, as when inserting such a picture
+            // (ISO/IEC 15948, 5.4 and 13.5; docs/FEHLERGEDAECHTNIS.md, No. 1472)
+            if (PngDecoder.IsUnknownCriticalChunk(e)) throw UnknownChunk();
             throw Damaged();
         }
         if (image.Damaged) throw Damaged();   // read past an error: a page with wrong pixels is not taken (FG 1013)
+        image.OnWhite();   // transparent pixels on the paper, not in the colour stored under them (ISO/IEC 15948, 13.16; FG 1421)
         var pixels = image.Pixels;
         var count = image.Width * image.Height;
         var gray = true;
@@ -111,7 +111,7 @@ public static class EsclImage
             var length = BinaryPrimitives.ReadUInt32BigEndian(data[at..]);
             if (length > int.MaxValue || at + 12 + (long)length > data.Length) return null;
             var type = data.Slice(at + 4, 4);
-            // nine bytes with a right CRC (RFC 2083, 4.2.5, 10.1), unit metre
+            // nine bytes with a right CRC (ISO/IEC 15948, 11.3.5.3, 13.2), unit metre
             if (type.SequenceEqual("pHYs"u8) && length == 9 && data[at + 16] == 1 &&
                 (Imaging.Crc32.Update(0xFFFFFFFF, data.Slice(at + 4, 13)) ^ 0xFFFFFFFF) == BinaryPrimitives.ReadUInt32BigEndian(data[(at + 17)..]))
                 return (BinaryPrimitives.ReadUInt32BigEndian(data[(at + 8)..]) * 0.0254, BinaryPrimitives.ReadUInt32BigEndian(data[(at + 12)..]) * 0.0254);
@@ -122,7 +122,8 @@ public static class EsclImage
     }
 
     // the file's value only if it is plausible and the same in both directions; scanners often write 72 or 96 as a mere default — those
-    // count only if asked for
+    // count only if asked for. A page has one resolution for both directions, so unequal values in the file (TIFF 6.0, section 7 allows
+    // them) give the one asked for: eSCL asks for both directions alike, and unequal values are rather a fault of the device (S-B B74).
     private static int Dpi((double X, double Y)? stored, int requested)
     {
         if (stored is not { } d || Math.Abs(d.X - d.Y) > 0.5 || d.X is < 30 or > ResolutionChoices.Max) return requested;
@@ -137,4 +138,6 @@ public static class EsclImage
     }
 
     private static EsclProtocolException Damaged() => new(Tr.T("Der Scanner hat ein unvollständiges oder beschädigtes Bild geliefert."));
+
+    private static EsclProtocolException UnknownChunk() => new(Tr.T("Das Bild enthält unbekannte Daten und lässt sich nicht sicher anzeigen."));
 }

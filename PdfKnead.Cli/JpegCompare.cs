@@ -64,7 +64,8 @@ internal static class JpegCompare
                     var t0 = Stopwatch.GetTimestamp();
                     try
                     {
-                        own = JpegDecoder.Decode(data, new JpegOptions((int?)parms?.GetInteger(PdfName.Get("ColorTransform")), height));
+                        var transform = JpegOptions.Transform(parms?.GetInteger(PdfName.Get("ColorTransform")));
+                        own = JpegDecoder.Decode(data, new JpegOptions(transform, height));
                     }
                     catch (Exception e) when (e is JpegException or IndexOutOfRangeException or ArgumentException or OverflowException or InvalidOperationException)
                     {

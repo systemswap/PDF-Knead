@@ -21,6 +21,9 @@ internal sealed class Jbig2Budget(long imagePixels = 1L << 26, long dataLength =
         if (width * height > _maxBitmap) throw new Jbig2Exception("JBIG2: Bitmap größer als das Bild");
     }
 
+    /// <summary>The most rows a bitmap <paramref name="width"/> pixels wide may have (<see cref="Allocate"/>).</summary>
+    public long MaxRows(long width) => width <= 0 ? long.MaxValue : _maxBitmap / width;
+
     /// <summary>Charges work for <paramref name="pixels"/> pixels plus a base price per call (region, symbol, placement); otherwise
     /// millions of empty symbols would cost nothing and keep the decoder busy for 40 s.</summary>
     public void Spend(long pixels)
@@ -28,10 +31,79 @@ internal sealed class Jbig2Budget(long imagePixels = 1L << 26, long dataLength =
         _spent += Math.Max(0, pixels) + 64;
         if (_spent > _limit) throw new Jbig2Exception("JBIG2: zu viel Arbeit");
     }
+
+    /// <summary>
+    /// Charges a context array of <paramref name="bytes"/> bytes (ITU-T T.88, 6.2.5.1, 6.3.5.1, A.3), eight bytes like one pixel; one a symbol
+    /// dictionary keeps for the next (7.4.2.1.1, bit 9) stays until the image is decoded and costs eight times a byte. Unpaid, a stream of
+    /// cheap regions allocated 64 KB each, and dictionaries that kept their contexts held 72 KB each (docs/FEHLERGEDAECHTNIS.md, No. 1450).
+    /// </summary>
+    public void Contexts(long bytes, bool kept = false) => Spend(kept ? bytes * 8 : bytes / 8);
+
+    private int _tableLines;
+
+    /// <summary>
+    /// Charges <paramref name="lines"/> lines of a code table segment (ITU-T T.88, 7.4.13, B.2): all tables of the image together hold at
+    /// most <see cref="PdfLimits.MaxJbig2TableLines"/> lines, since they stay until the image is decoded (docs/FEHLERGEDAECHTNIS.md, No. 1450).
+    /// </summary>
+    public void TableLines(int lines)
+    {
+        _tableLines += lines;
+        if (_tableLines > PdfLimits.MaxJbig2TableLines) throw new Jbig2Exception("JBIG2: zu viele Tabellenzeilen");
+        Spend(lines);
+    }
+
+    /// <summary>
+    /// What the decoder met that ITU-T T.88 does not allow, by a short code each. ITU-T T.88, 6.1 leaves a decoder free there; this one decodes on
+    /// as each place says, and it reports the image as damaged where the result may differ from what the data meant (S-A A318), but passes
+    /// over in silence what changes nothing in the image (S-A A319).
+    /// </summary>
+    public HashSet<string> Deviations { get; } = [];
+
+    /// <summary>Whether a deviation reported as damage was met (<see cref="Deviate"/>).</summary>
+    public bool Damaged { get; private set; }
+
+    /// <summary>Notes the deviation <paramref name="code"/>; with <paramref name="damage"/> the image is reported as damaged.</summary>
+    public void Deviate(string code, bool damage)
+    {
+        Deviations.Add(code);
+        Damaged |= damage;
+    }
+
+    /// <summary>
+    /// At the end of the arithmetically coded data of a segment: did the decoder run past them (<see cref="MqDecoder.PastEnd"/>)? Then data
+    /// were cut off — the segment shorter than its length, the stream shorter than the segment — and what was decoded from 1-bits
+    /// beyond is no part of the image: the image is reported as damaged, not counted as whole (ITU-T T.88, E.3.6; docs/FEHLERGEDAECHTNIS.md,
+    /// No. 1450). Data that do not end at a marker where the decoder stops are in error as well (E.3.6), and are
+    /// reported the same (No. 1463).
+    /// </summary>
+    public void ArithmeticEnd(MqDecoder decoder)
+    {
+        // where the data stop before their end, the decoder stands on the 0xFF of the terminating marker (ITU-T T.88, E.3.6): otherwise the
+        // data are in error — read as decoded, reported as damage (S-A A318)
+        if (decoder.PastEnd > ArithmeticSlack || decoder.PastEnd == 0 && !decoder.AtMarker) Deviate("arithmetic-end", damage: true);
+    }
+
+    /// <summary>Bytes of 1-bits past the end that data without their end marker may need (<see cref="ArithmeticEnd"/>).</summary>
+    private const int ArithmeticSlack = 2;
 }
 
-/// <summary>Exported symbols of a symbol dictionary, plus the retained contexts if any (ITU-T T.88, 7.4.2.1.1).</summary>
-internal sealed record Jbig2SymbolDictionary(List<Jbig2Bitmap> Symbols, byte[]? Gb, byte[]? Gr);
+/// <summary>Exported symbols of a symbol dictionary, plus the retained contexts if any and how it was coded (ITU-T T.88, 7.4.2.1.1, 7.4.2.2).</summary>
+internal sealed record Jbig2SymbolDictionary(List<Jbig2Bitmap> Symbols, byte[]? Gb, byte[]? Gr, Jbig2DictionaryCoding Coding);
+
+/// <summary>
+/// The settings a dictionary that uses the retained contexts of another must share with it (ITU-T T.88, 7.4.2.2): SDHUFF, SDREFAGG,
+/// SDTEMPLATE, SDRTEMPLATE and the AT pixels of both templates, each set packed a byte per value.
+/// </summary>
+internal readonly record struct Jbig2DictionaryCoding(bool Huffman, bool RefAgg, int Template, int RefineTemplate, long At, long RefineAt)
+{
+    /// <summary>The AT values <paramref name="values"/> packed a byte each, the first in the highest byte.</summary>
+    public static long Pack(int[] values)
+    {
+        long packed = 0;
+        foreach (var v in values) packed = (packed << 8) | (byte)v;
+        return packed;
+    }
+}
 
 /// <summary>Settings of a text region (ITU-T T.88, 6.4.2); also used for aggregate symbols in the dictionary.</summary>
 internal sealed class Jbig2TextParams
@@ -62,7 +134,7 @@ internal static class Jbig2Regions
     private static readonly int[] TpgdonContexts = [0x9B25, 0x0795, 0x00E5, 0x0195];
 
     /// <summary>
-    /// Context for SLTP with the extended template (ITU-T T.88 Amd. 2, GBTEMPLATE 0 and EXTTEMPLATE 1): Figure 8 gives the pixel values of the
+    /// Context for SLTP with the extended template (ITU-T T.88, 6.2.5.7, GBTEMPLATE 0 and EXTTEMPLATE 1): Figure 8 gives the pixel values of the
     /// template of GBTEMPLATE 0 — rows −2, −1, 0 with 5, 7 and 4 pixels, „10011“, „0110010“, „0101“ from left to right —; Figure 3(b) has the
     /// same shape, so each value goes to the pixel of Figure 3(b) at the same place, the AT pixels at their nominal places (6.2.5.7, NOTE: the
     /// same values wherever the AT pixels are). In the bit order of <see cref="ExtendedRow"/>: 0x5749. No conformance data covers it; the
@@ -90,6 +162,16 @@ internal static class Jbig2Regions
     /// <summary>Context for SLTP with TPGRON (ITU-T T.88, 6.3.5.6) per template, in the bit order of <see cref="Refine"/>.</summary>
     internal static readonly int[] TpgronContexts = [0x0100, 0x0080];
 
+    /// <summary>
+    /// An adaptive pixel must lie above the current row, or in it to the left of the current pixel (ITU-T T.88, 6.2.5.4, 6.3.5.3, Figure 7):
+    /// one elsewhere reads pixels not yet decoded. They are read as 0, as a decoder that starts from a cleared bitmap finds them, but decoders
+    /// differ there (one measured refuses the image, one reads other values), so the image is reported as damaged (S-A A318).
+    /// </summary>
+    private static void CheckAt(int x, int y, Jbig2Budget budget)
+    {
+        if (y > 0 || y == 0 && x >= 0) budget.Deviate("at", damage: true);
+    }
+
     private static int P(byte[] data, int row, int x, int width) =>
         row >= 0 && (uint)x < (uint)width ? (data[row + (x >> 3)] >> (7 - (x & 7))) & 1 : 0;
 
@@ -99,13 +181,14 @@ internal static class Jbig2Regions
     /// Generic region, arithmetic (ITU-T T.88, 6.2.5). The context is formed per row from three
     /// shift registers (rows −2, −1, 0) and the AT pixels, in the bit order of
     /// Figures 3–6 of the standard; otherwise the fixed SLTP contexts would not match.
-    /// With <paramref name="extended"/> (template 0 only, Amd. 2): the template of Figure 3(b), see <see cref="ExtendedRow"/>.
+    /// With <paramref name="extended"/> (template 0 only, ITU-T T.88, 6.2.5.3): the template of Figure 3(b), see <see cref="ExtendedRow"/>.
     /// </summary>
     public static Jbig2Bitmap Generic(MqDecoder dec, byte[] cx, int width, int height, int template, bool tpgdon,
         Jbig2Bitmap? skip, int[] at, Jbig2Budget budget, bool extended = false)
     {
         var atCount = extended ? 12 : template == 0 ? 4 : 1;
         if (at.Length < atCount * 2 || extended && template != 0) throw new Jbig2Exception("JBIG2: AT-Pixel");
+        for (var k = 0; k < atCount; k++) CheckAt(at[2 * k], at[2 * k + 1], budget);
         budget.Allocate(width, height);
         budget.Spend((long)width * height);
         var bm = new Jbig2Bitmap(width, height);
@@ -226,7 +309,7 @@ internal static class Jbig2Regions
     }
 
     /// <summary>
-    /// One row with the extended template (ITU-T T.88 Amd. 2; 6.2.5.3, Figure 3(b); 6.2.5.4): four fixed pixels — the current row at x − 1 and the row
+    /// One row with the extended template (ITU-T T.88, 6.2.5.3, Figure 3(b); 6.2.5.4): four fixed pixels — the current row at x − 1 and the row
     /// above at x + 1, x, x − 1, in bits 0 to 3 — and the twelve AT pixels A1 … A12 in bits 4 to 15. The order of the bits is free (6.2.5.3:
     /// consistent, independent of the AT positions); the SLTP context <see cref="ExtendedTpgdonContext"/> is formed in the same order. The
     /// positions are checked with the conformance stream TT7 of Annex K (docs/FEHLERGEDAECHTNIS.md, No. 966).
@@ -293,14 +376,27 @@ internal static class Jbig2Regions
     private static int Window(byte[] data, int row, int i, int stride) => row < 0 ? 0
         : data[row + i] << 16 | (i + 1 < stride ? data[row + i + 1] << 8 : 0) | (i + 2 < stride ? data[row + i + 2] : 0);
 
-    /// <summary>Generic region with MMR (ITU-T T.88, 6.2.6), using Group 4 from the CCITT filter.</summary>
-    public static Jbig2Bitmap Mmr(byte[] data, int start, int end, int width, int height, out int endByte, Jbig2Budget budget)
+    /// <summary>
+    /// Generic region with MMR (ITU-T T.88, 6.2.6), using Group 4 from the CCITT filter. The uncompressed mode of ITU-T T.6, which 6.2.6
+    /// does not allow there, is read as ITU-T T.6 says, the image reported as damaged (S-A A318). Data that hold fewer than
+    /// <paramref name="height"/> whole rows — a code ITU-T T.6 does not know, another extension, data or an EOFB that end before the last
+    /// row — leave the rows from there on white or as read, and the image is reported as damaged as well (S-A A318); unreported, the
+    /// cleanup cut such an image as whole and wrote the white rows as its content (docs/FEHLERGEDAECHTNIS.md, No. 1503). Where the length of
+    /// the data is not known — the bit planes of a halftone region, a generic region found by its end sequence — they end with an EOFB
+    /// (6.2.6, sentences 13, 14): data without one are read as they stand and noted (S-A A319).
+    /// </summary>
+    public static Jbig2Bitmap Mmr(byte[] data, int start, int end, int width, int height, out int endByte, Jbig2Budget budget,
+        bool lengthUnknown = false)
     {
         budget.Allocate(width, height);
         budget.Spend((long)width * height / 8);
         endByte = start;
         if (width == 0 || height == 0) return new Jbig2Bitmap(width, height);
-        return new Jbig2Bitmap(width, height, CcittFax.DecodeMmr(data, start, end, width, height, out endByte));
+        var bits = CcittFax.DecodeMmr(data, start, end, width, height, out endByte, out var uncompressed, out var damaged, out var endOfBlock);
+        if (uncompressed) budget.Deviate("mmr-uncompressed", damage: true);
+        if (damaged) budget.Deviate("mmr", damage: true);
+        if (lengthUnknown && !endOfBlock) budget.Deviate("eofb", damage: false);
+        return new Jbig2Bitmap(width, height, bits);
     }
 
     // ------------------------------------------------------------ 6.3 Refinement
@@ -314,6 +410,7 @@ internal static class Jbig2Regions
     {
         budget.Allocate(width, height);
         budget.Spend((long)width * height);
+        if (template == 0) CheckAt(at[0], at[1], budget);
         var bm = new Jbig2Bitmap(width, height);
         var ltp = 0;
         for (var y = 0; y < height; y++)
@@ -373,13 +470,19 @@ internal static class Jbig2Regions
         var refagg = (flags & 2) != 0;
         var template = (flags >> 10) & 3;
         var refineTemplate = (flags >> 12) & 1;
+        // bits 13 to 15 are reserved; the table selections without Huffman coding, the template with it, the context bits with Huffman coding
+        // and without refinement (only the refinement is coded arithmetically then) and the refinement template without refinement have no
+        // meaning (ITU-T T.88, 7.4.2.1.1): passed over (S-A A319)
+        if ((flags & 0xE000) != 0) budget.Deviate("reserved", damage: false);
+        if (huff ? (flags & 0x0C00) != 0 || !refagg && (flags & 0x0380) != 0 : (flags & 0x00FC) != 0) budget.Deviate("unused", damage: false);
+        if (!refagg && (flags & 0x1000) != 0) budget.Deviate("unused", damage: false);
         var at = new int[huff ? 0 : template == 0 ? 8 : 2];
         for (var i = 0; i < at.Length; i++) at[i] = Jbig2Read.I8(d, p++, end);
         int[] rat = [-1, -1, -1, -1];
         if (refagg && refineTemplate == 0)
             for (var i = 0; i < 4; i++) rat[i] = Jbig2Read.I8(d, p++, end);
-        var numExported = Jbig2Read.Count(Jbig2Read.U32(d, p, end), 1 << 22);
-        var numNew = Jbig2Read.Count(Jbig2Read.U32(d, p + 4, end), 1 << 20);
+        var numExported = Jbig2Read.Count(Jbig2Read.U32(d, p, end), 2 * PdfLimits.MaxJbig2Symbols);
+        var numNew = Jbig2Read.Count(Jbig2Read.U32(d, p + 4, end), PdfLimits.MaxJbig2SymbolSize);
         p += 8;
 
         Jbig2Huffman? tableDh = null, tableDw = null, tableBmSize = null, tableAgg = null;
@@ -388,15 +491,29 @@ internal static class Jbig2Regions
             tableDh = ((flags >> 2) & 3) switch { 0 => Jbig2Huffman.Standard(4), 1 => Jbig2Huffman.Standard(5), 3 => Next(custom), _ => throw Bad() };
             tableDw = ((flags >> 4) & 3) switch { 0 => Jbig2Huffman.Standard(2), 1 => Jbig2Huffman.Standard(3), 3 => Next(custom), _ => throw Bad() };
             tableBmSize = (flags & 0x40) == 0 ? Jbig2Huffman.Standard(1) : Next(custom);
-            tableAgg = (flags & 0x80) == 0 ? Jbig2Huffman.Standard(1) : Next(custom);
+            // SDHUFFAGGINST has a meaning with refinement or aggregation only (ITU-T T.88, 7.4.2.1.1): without, no table is taken for it (S-A A319)
+            tableAgg = !refagg || (flags & 0x80) == 0 ? Jbig2Huffman.Standard(1) : Next(custom);
+            // a table taken for SDHUFFDH, SDHUFFBMSIZE or SDHUFFAGGINST cannot code the out-of-band value (ITU-T T.88, 7.4.2.1.6,
+            // sentence 11); one that can is read as written while the data never code it — the codes are those of the table, the image
+            // the same — and passed over (S-A A319); an out-of-band value coded there is damage (Jbig2Huffman.Value)
+            if (tableDh.HasOob || tableBmSize.HasOob || tableAgg.HasOob) budget.Deviate("oob-unused", damage: false);
         }
 
+        budget.Contexts(Jbig2Contexts.Bytes);
         var cx = new Jbig2Contexts();
-        if ((flags & 0x100) != 0 && previous is { Gb: { } gb, Gr: { } gr })
+        var coding = new Jbig2DictionaryCoding(huff, refagg, template, refineTemplate, Jbig2DictionaryCoding.Pack(at), Jbig2DictionaryCoding.Pack(rat));
+        if ((flags & 0x100) != 0 && (!huff || refagg))
         {
-            // Reuse the contexts of the previous dictionary (ITU-T T.88, 7.4.2.2)
-            cx.Gb = (byte[])gb.Clone();
-            cx.Gr = (byte[])gr.Clone();
+            // the contexts of the last dictionary referred to (ITU-T T.88, 7.4.2.2, sentences 6, 7; with Huffman coding and without refinement
+            // the bit has no meaning, see above): it retained them and was coded with the
+            // same SDHUFF, SDREFAGG, SDTEMPLATE, SDRTEMPLATE and AT pixels; otherwise those there are taken (fresh ones where it retained none),
+            // and the image is reported as damaged (S-A A318)
+            if (previous is not { Gb: not null, Gr: not null } || previous.Coding != coding) budget.Deviate("contexts", damage: true);
+            if (previous is { Gb: { } gb, Gr: { } gr })
+            {
+                cx.Gb = (byte[])gb.Clone();
+                cx.Gr = (byte[])gr.Clone();
+            }
         }
         var dec = huff ? null : new MqDecoder(d, p, end);
         var hr = huff ? new Jbig2BitReader(d, p, end) : null;
@@ -412,18 +529,21 @@ internal static class Jbig2Regions
         while (newCount < numNew)
         {
             budget.Spend(0);   // height classes without a symbol make no progress, so they cost too
-            heightClassHeight += huff ? tableDh!.Value(hr!) : dec!.Int(cx.Iadh);
-            if (heightClassHeight < 0 || heightClassHeight > 1 << 20) throw Bad();
-            int symbolWidth = 0, totalWidth = 0;
+            heightClassHeight = Bounded(heightClassHeight + (long)(huff ? tableDh!.Value(hr!) : dec!.Int(cx.Iadh)), PdfLimits.MaxJbig2SymbolSize);
+            var symbolWidth = 0;
+            // TOTWIDTH is a 32-bit unsigned value (ITU-T T.88, 6.5.4): summed in an int it overflowed — 4 096 symbols of width 2^20 gave 0,
+            // the collective bitmap passed the budget empty, and cutting the symbols from it took 32 GB from a stream under 1 KB
+            // (docs/FEHLERGEDAECHTNIS.md, No. 1448)
+            long totalWidth = 0;
             widths.Clear();
             while (true)
             {
                 var dw = huff ? tableDw!.Decode(hr!) : dec!.DecodeInt(cx.Iadw);
                 if (dw is null) break;
                 if (newCount >= numNew) throw Bad();
-                symbolWidth += dw.Value;
-                if (symbolWidth < 0 || symbolWidth > 1 << 20) throw Bad();
+                symbolWidth = Bounded(symbolWidth + (long)dw.Value, PdfLimits.MaxJbig2SymbolSize);
                 totalWidth += symbolWidth;
+                if (totalWidth > int.MaxValue) throw Bad();
                 newCount++;
                 if (huff && !refagg)
                 {
@@ -438,7 +558,7 @@ internal static class Jbig2Regions
                 else
                 {
                     var instances = huff ? tableAgg!.Value(hr!) : dec!.Int(cx.Iaai);
-                    if (instances <= 0 || instances > 1 << 20) throw Bad();
+                    if (instances <= 0 || instances > PdfLimits.MaxJbig2SymbolSize) throw Bad();
                     if (instances > 1)
                     {
                         // Aggregate: a small text region made of symbols already known (ITU-T T.88, 6.5.8.2.1)
@@ -459,19 +579,23 @@ internal static class Jbig2Regions
                         var id = (int)hr!.ReadBits(symbolCodeLength);
                         var rdx = Jbig2Huffman.Standard(15).Value(hr);
                         var rdy = Jbig2Huffman.Standard(15).Value(hr);
-                        var size = Jbig2Huffman.Standard(1).Value(hr);
+                        var size = Size(Jbig2Huffman.Standard(1).Value(hr));
                         hr.Align();
                         var start = hr.BytePosition;
                         var refDec = new MqDecoder(d, start, (int)Math.Min(end, (long)start + size));
-                        symbol = Refine(refDec, cx.Gr, symbolWidth, heightClassHeight, refineTemplate, Symbol(all, id), rdx, rdy, false, rat, budget);
+                        symbol = Refine(refDec, cx.Gr, symbolWidth, heightClassHeight, refineTemplate, Symbol(all, id), Shift(rdx), Shift(rdy), false, rat, budget);
+                        budget.ArithmeticEnd(refDec);
+                        // the refinement takes BMSIZE bytes (ITU-T T.88, 6.5.8.2.2, sentence 20): bytes behind its end marker up to that size
+                        // are passed over, the next field follows behind them — noted (S-A A319; docs/FEHLERGEDAECHTNIS.md, No. 1506)
+                        if (refDec.AtMarker && refDec.Position + 2 < (long)start + size) budget.Deviate("fill", damage: false);
                         hr.SkipBytes(size);
                     }
                     else
                     {
-                        var id = dec!.DecodeId(cx.Iaid(symbolCodeLength), symbolCodeLength);
+                        var id = dec!.DecodeId(cx.Iaid(symbolCodeLength, budget), symbolCodeLength);
                         var rdx = dec.Int(cx.Iardx);
                         var rdy = dec.Int(cx.Iardy);
-                        symbol = Refine(dec, cx.Gr, symbolWidth, heightClassHeight, refineTemplate, Symbol(all, id), rdx, rdy, false, rat, budget);
+                        symbol = Refine(dec, cx.Gr, symbolWidth, heightClassHeight, refineTemplate, Symbol(all, id), Shift(rdx), Shift(rdy), false, rat, budget);
                     }
                 }
                 all.Add(symbol);
@@ -480,14 +604,14 @@ internal static class Jbig2Regions
             if (huff && !refagg)
             {
                 // Collective bitmap of the height class: uncompressed or MMR, then split into symbols (ITU-T T.88, 6.5.9)
-                var size = tableBmSize!.Value(hr!);
+                var size = Size(tableBmSize!.Value(hr!));
                 hr!.Align();
                 var start = hr.BytePosition;
                 Jbig2Bitmap collective;
                 if (size == 0)
                 {
                     budget.Allocate(totalWidth, heightClassHeight);
-                    collective = new Jbig2Bitmap(totalWidth, heightClassHeight);
+                    collective = new Jbig2Bitmap((int)totalWidth, heightClassHeight);
                     var bytes = collective.Data.Length;
                     if ((long)start + bytes > end) throw Bad();
                     Array.Copy(d, start, collective.Data, 0, bytes);
@@ -496,36 +620,64 @@ internal static class Jbig2Regions
                 }
                 else
                 {
-                    collective = Mmr(d, start, (int)Math.Min(end, (long)start + size), totalWidth, heightClassHeight, out _, budget);
+                    collective = Mmr(d, start, (int)Math.Min(end, (long)start + size), (int)totalWidth, heightClassHeight, out _, budget);
                     hr.SkipBytes(size);
                 }
                 var x = 0;
                 foreach (var w in widths)
                 {
+                    // every symbol cut from it is paid for, as one decoded on its own
+                    budget.Spend((long)w * heightClassHeight);
                     all.Add(collective.Crop(x, 0, w, heightClassHeight));
                     x += w;
                 }
             }
         }
 
-        // Exported symbols: alternating runs of "not exported" / "exported" (ITU-T T.88, 6.5.10)
+        // Exported symbols: alternating runs of "not exported" / "exported" (ITU-T T.88, 6.5.10). Runs of length 0 make no progress — an
+        // endless stream of them would keep the decoder busy (found by fuzzing) — so each run is paid for; two zero runs in a row are
+        // allowed (docs/FEHLERGEDAECHTNIS.md, No. 1450). Step 5 comes after the first run: a dictionary without symbols has one run as well,
+        // of length 0 — without it, the fields behind would be read one value early (No. 1508)
         var exported = new List<Jbig2Bitmap>(Math.Min(numExported, all.Count));
         var exportFlag = false;
-        var zeroRuns = 0;
-        for (var index = 0; index < all.Count;)
+        var index = 0;
+        do
         {
+            budget.Spend(0);
             var run = huff ? Jbig2Huffman.Standard(1).Value(hr!) : dec!.Int(cx.Iaex);
             if (run < 0 || run > all.Count - index) throw Bad();
-            // Runs of length 0 make no progress: consecutive zero runs caused an endless loop (found by fuzzing)
-            zeroRuns = run == 0 ? zeroRuns + 1 : 0;
-            if (zeroRuns > 2) throw Bad();
             if (exportFlag) exported.AddRange(all.GetRange(index, run));
             index += run;
             exportFlag = !exportFlag;
-        }
-        var retain = (flags & 0x200) != 0;
-        return new Jbig2SymbolDictionary(exported, retain ? cx.Gb : null, retain ? cx.Gr : null);
+        } while (index < all.Count);
+        if (dec is not null) budget.ArithmeticEnd(dec);
+        // exactly SDNUMEXSYMS symbols are exported (ITU-T T.88, 6.5.10, step 5): otherwise the symbol numbers of every region that refers to this
+        // dictionary and to one after it are off — read as they come, the image reported as damaged (S-A A318)
+        if (exported.Count != numExported) budget.Deviate("exported", damage: true);
+        // the contexts are kept for the next dictionary only where there are any: with Huffman coding only those of the refinement
+        // (ITU-T T.88, 7.4.2.1.1, 7.4.2.2)
+        var retain = (flags & 0x200) != 0 && (!huff || refagg);
+        if (retain) budget.Contexts(cx.Gb.Length + cx.Gr.Length, kept: true);
+        return new Jbig2SymbolDictionary(exported, retain ? cx.Gb : null, retain ? cx.Gr : null, coding);
     }
+
+    /// <summary>
+    /// <paramref name="value"/> as a size between 0 and <paramref name="max"/>; anything else is damage. Sums of decoded differences are
+    /// formed in 64 bits, as the decoded values are exact (docs/FEHLERGEDAECHTNIS.md, No. 1450).
+    /// </summary>
+    internal static int Bounded(long value, int max) => value is >= 0 && value <= max ? (int)value : throw Bad();
+
+    /// <summary>
+    /// A byte count read from a table (BMSIZE, the size of a refinement in Huffman coding; ITU-T T.88, 6.5.9, 6.4.11.1): a negative one, which
+    /// only a table of the file can give, led the reader back into data already read (docs/FEHLERGEDAECHTNIS.md, No. 1450) and is damage.
+    /// </summary>
+    private static int Size(int value) => value >= 0 ? value : throw Bad();
+
+    /// <summary>
+    /// A shift of a reference bitmap held within ±2^30: one beyond lies wholly beside any bitmap of the limits, as does the bound, and the
+    /// arithmetic of the refinement stays within 32 bits (the values of a table or of the integer decoder are exact).
+    /// </summary>
+    private static int Shift(long value) => (int)Math.Clamp(value, -(1L << 30), 1L << 30);
 
     private static Jbig2Bitmap Symbol(IReadOnlyList<Jbig2Bitmap> symbols, int id) =>
         (uint)id < (uint)symbols.Count ? symbols[id] : throw Bad();
@@ -567,33 +719,36 @@ internal static class Jbig2Regions
                 {
                     var ds = p.Huffman ? p.Ds!.Decode(hr!) : dec!.DecodeInt(cx.Iads);
                     if (ds is null) break;   // OOB: end of the strip
-                    if (instances >= p.Instances) break;
-                    curS += ds.Value + p.DsOffset;
+                    if (instances >= p.Instances)
+                    {
+                        // a strip that gives a value instead of the out-of-band value after the last instance (ITU-T T.88, 6.4.5,
+                        // step 4 c ii) ends there: the region has all its instances, and what would follow is no part of it (S-A A319)
+                        budget.Deviate("strip-end", damage: false);
+                        break;
+                    }
+                    curS += (long)ds.Value + p.DsOffset;
                 }
 
                 var curT = strips == 1 ? 0 : p.Huffman ? (int)hr!.ReadBits(p.LogStrips) : dec!.Int(cx.Iait);
                 var t = stripT + curT;
                 var id = p.Huffman
                     ? p.SymbolTable is { } table ? table.Value(hr!) : (int)hr!.ReadBits(p.SymbolCodeLength)
-                    : dec!.DecodeId(cx.Iaid(p.SymbolCodeLength), p.SymbolCodeLength);
+                    : dec!.DecodeId(cx.Iaid(p.SymbolCodeLength, budget), p.SymbolCodeLength);
                 var symbol = Symbol(p.Symbols, id);
 
                 if (p.Refine && (p.Huffman ? hr!.ReadBit() : dec!.Int(cx.Iari)) != 0)
                 {
-                    var rdw = Value(p.Rdw, cx.Iardw);
-                    var rdh = Value(p.Rdh, cx.Iardh);
-                    var rdx = Value(p.Rdx, cx.Iardx);
-                    var rdy = Value(p.Rdy, cx.Iardy);
-                    int w = symbol.Width + rdw, h = symbol.Height + rdh;
-                    if (w < 0 || h < 0) throw Bad();
-                    int gdx = (rdw >> 1) + rdx, gdy = (rdh >> 1) + rdy;
+                    long rdw = Value(p.Rdw, cx.Iardw), rdh = Value(p.Rdh, cx.Iardh), rdx = Value(p.Rdx, cx.Iardx), rdy = Value(p.Rdy, cx.Iardy);
+                    int w = Bounded(symbol.Width + rdw, PdfLimits.MaxJbig2Size), h = Bounded(symbol.Height + rdh, PdfLimits.MaxJbig2Size);
+                    int gdx = Shift((rdw >> 1) + rdx), gdy = Shift((rdh >> 1) + rdy);
                     if (p.Huffman)
                     {
-                        var size = p.RSize!.Value(hr!);
+                        var size = Size(p.RSize!.Value(hr!));
                         hr!.Align();
                         var start = hr.BytePosition;
                         var refDec = new MqDecoder(data, start, (int)Math.Min(dataEnd, (long)start + size));
                         symbol = Refine(refDec, cx.Gr, w, h, p.RefineTemplate, symbol, gdx, gdy, false, p.RefineAt, budget);
+                        budget.ArithmeticEnd(refDec);
                         hr.SkipBytes(size);
                     }
                     else
@@ -662,27 +817,54 @@ internal static class Jbig2Regions
 
     // ------------------------------------------------------------ 6.7 Patterns, 6.6 Halftone
 
-    /// <summary>Decodes a pattern dictionary (ITU-T T.88, 6.7): the collective bitmap split into GRAYMAX + 1 patterns.</summary>
+    /// <summary>
+    /// Decodes a pattern dictionary (ITU-T T.88, 6.7): the collective bitmap split into GRAYMAX + 1 patterns. Patterns of width or height 0
+    /// (7.4.4.1.2, 7.4.4.1.3: both greater than 0) are made as they say, empty, and the image is reported as damaged — a halftone region on
+    /// them draws nothing (S-A A318). The reserved bits 3 to 7 and the template with MMR are passed over (S-A A319).
+    /// </summary>
     public static List<Jbig2Bitmap> PatternDictionary(byte[] d, int p, int end, Jbig2Budget budget)
     {
         var flags = Jbig2Read.U8(d, p, end);
         var mmr = (flags & 1) != 0;
         var template = (flags >> 1) & 3;
+        if ((flags & 0xF8) != 0) budget.Deviate("reserved", damage: false);
+        if (mmr && template != 0) budget.Deviate("unused", damage: false);
         var pw = Jbig2Read.U8(d, p + 1, end);
         var ph = Jbig2Read.U8(d, p + 2, end);
-        var grayMax = Jbig2Read.Count(Jbig2Read.U32(d, p + 3, end), 1 << 16);
+        if (pw == 0 || ph == 0) budget.Deviate("pattern-size", damage: true);
+        // GRAYMAX + 1 patterns, at most PdfLimits.MaxJbig2Patterns (docs/FEHLERGEDAECHTNIS.md, No. 1507)
+        var grayMax = Jbig2Read.Count(Jbig2Read.U32(d, p + 3, end), PdfLimits.MaxJbig2Patterns - 1);
         p += 7;
         var width = (grayMax + 1) * pw;
         int[] at = template == 0 ? [-pw, 0, -3, -1, 2, -2, -2, -2] : [-pw, 0];
-        var collective = mmr
-            ? Mmr(d, p, end, width, ph, out _, budget)
-            : Generic(new MqDecoder(d, p, end), new byte[1 << 16], width, ph, template, false, null, at, budget);
+        Jbig2Bitmap collective;
+        if (mmr)
+        {
+            collective = Mmr(d, p, end, width, ph, out _, budget);   // the length is known (ITU-T T.88, 6.2.6, sentence 10)
+        }
+        else
+        {
+            budget.Contexts(1 << 16);
+            var dec = new MqDecoder(d, p, end);
+            collective = Generic(dec, new byte[1 << 16], width, ph, template, false, null, at, budget);
+            budget.ArithmeticEnd(dec);
+        }
         var patterns = new List<Jbig2Bitmap>(grayMax + 1);
-        for (var i = 0; i <= grayMax; i++) patterns.Add(collective.Crop(i * pw, 0, pw, ph));
+        for (var i = 0; i <= grayMax; i++)
+        {
+            // every pattern cut from it is paid for, as a symbol cut from a height class: unpaid, dictionaries of 65 536 patterns of 1 × 1
+            // pixel, a few bytes each, made bitmaps without end (docs/FEHLERGEDAECHTNIS.md, No. 1495)
+            budget.Spend((long)pw * ph);
+            patterns.Add(collective.Crop(i * pw, 0, pw, ph));
+        }
         return patterns;
     }
 
-    /// <summary>Decodes a halftone region (ITU-T T.88, 6.6).</summary>
+    /// <summary>
+    /// Decodes a halftone region (ITU-T T.88, 6.6). A combination operator 5 to 7 (7.4.5.1.1: only 0 to 4) composes as REPLACE and a grey
+    /// value beyond HNUMPATS − 1 (6.6.5.2) takes the last pattern — both reported as damage (S-A A318); the template and HENABLESKIP with MMR
+    /// have no meaning and are passed over (S-A A319), and no skip mask is made for MMR (6.6.5.1 applies to arithmetic coding only).
+    /// </summary>
     public static Jbig2Bitmap Halftone(byte[] d, int p, int end, int width, int height,
         List<Jbig2Bitmap> patterns, Jbig2Budget budget)
     {
@@ -692,8 +874,10 @@ internal static class Jbig2Regions
         var enableSkip = (flags & 8) != 0;
         var op = (flags >> 4) & 7;
         var defaultPixel = (flags >> 7) & 1;
-        var gw = Jbig2Read.Count(Jbig2Read.U32(d, p + 1, end), 1 << 20);
-        var gh = Jbig2Read.Count(Jbig2Read.U32(d, p + 5, end), 1 << 20);
+        if (op > Jbig2Bitmap.Replace) budget.Deviate("operator", damage: true);
+        if (mmr && (template != 0 || enableSkip)) budget.Deviate("unused", damage: false);
+        var gw = Jbig2Read.Count(Jbig2Read.U32(d, p + 1, end), PdfLimits.MaxJbig2SymbolSize);
+        var gh = Jbig2Read.Count(Jbig2Read.U32(d, p + 5, end), PdfLimits.MaxJbig2SymbolSize);
         long gx = Jbig2Read.I32(d, p + 9, end), gy = Jbig2Read.I32(d, p + 13, end);
         long rx = Jbig2Read.U16(d, p + 17, end), ry = Jbig2Read.U16(d, p + 19, end);
         p += 21;
@@ -705,7 +889,7 @@ internal static class Jbig2Regions
         var hbm = new Jbig2Bitmap(width, height, defaultPixel);
         int pw = patterns[0].Width, ph = patterns[0].Height;
         Jbig2Bitmap? skip = null;
-        if (enableSkip)
+        if (enableSkip && !mmr)
         {
             // Do not decode grid points whose pattern would lie completely outside (ITU-T T.88, 6.6.5.1)
             skip = new Jbig2Bitmap(gw, gh);
@@ -721,13 +905,15 @@ internal static class Jbig2Regions
         var bpp = Jbig2Read.CeilLog2(patterns.Count);
         var planes = new Jbig2Bitmap[bpp];
         var dec = mmr ? null : new MqDecoder(d, p, end);
-        var gb = new byte[1 << 16];
+        if (!mmr) budget.Contexts(1 << 16);
+        var gb = mmr ? [] : new byte[1 << 16];
         int[] at = template switch { 0 => [3, -1, -3, -1, 2, -2, -2, -2], 1 => [3, -1], _ => [2, -1] };
         var position = p;
         for (var j = bpp - 1; j >= 0; j--)
             planes[j] = mmr
-                ? Mmr(d, position, end, gw, gh, out position, budget)
+                ? Mmr(d, position, end, gw, gh, out position, budget, lengthUnknown: true)
                 : Generic(dec!, gb, gw, gh, template, false, skip, at, budget);
+        if (dec is not null) budget.ArithmeticEnd(dec);
         for (var j = bpp - 2; j >= 0; j--)
         {
             var target = planes[j].Data;
@@ -740,7 +926,12 @@ internal static class Jbig2Regions
         {
             var value = 0;
             for (var j = 0; j < bpp; j++) value |= planes[j].Get(ng, mg) << j;
-            var pattern = patterns[Math.Min(value, patterns.Count - 1)];
+            if (value >= patterns.Count)
+            {
+                budget.Deviate("gray", damage: true);
+                value = patterns.Count - 1;
+            }
+            var pattern = patterns[value];
             long x = (gx + mg * ry + ng * rx) >> 8, y = (gy + mg * rx - ng * ry) >> 8;
             budget.Spend((long)pw * ph / 8 + 1);
             hbm.Compose(pattern, x, y, op);

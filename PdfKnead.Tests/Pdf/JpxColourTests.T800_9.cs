@@ -13,12 +13,13 @@ public sealed partial class JpxColourTests
     internal static class Jp2HeaderBoxes
     {
         /// <summary>Signature box, file type box with brand „jp2 “ and <paramref name="compatibility"/>, JP2 Header box with
-        /// <paramref name="header"/>, Contiguous Codestream box.</summary>
+        /// <paramref name="header"/> (behind the Image Header box of the codestream where it has none, <see cref="WithImageHeader"/>),
+        /// Contiguous Codestream box.</summary>
         internal static byte[] File(byte[] codestream, byte[][] header, string compatibility = "jp2 ") =>
         [
             .. Box("jP  ", [0x0D, 0x0A, 0x87, 0x0A]),
             .. Box("ftyp", Encoding.ASCII.GetBytes("jp2 "), U32(0), Encoding.ASCII.GetBytes(compatibility)),
-            .. Box("jp2h", header),
+            .. Box("jp2h", WithImageHeader(codestream, header)),
             .. Box("jp2c", codestream),
         ];
 
@@ -208,17 +209,18 @@ public sealed partial class JpxColourTests
     }
 
     /// <summary>
-    /// T.800 I.5.3.3 sentences 44, 45 and 47: PREC is a signed byte — 0xFF is −1, below 0: the specification with precedence 0 (sRGB) counts
-    /// before the one with 0xFF (sYCC) that stands first, as the JPX baseline orders them (ISO 32000-2, 7.4.9). Read as 255 the sYCC would
-    /// count; with precedence 1 it does.
+    /// T.800 I.5.3.3 sentences 44, 45 and 47: PREC is a signed byte — 0xFF is −1, below 0: in a file that lists „jpx “ among its brands the
+    /// specification with precedence 0 (sRGB) counts before the one with 0xFF (sYCC) that stands first, as the JPX baseline orders them
+    /// (ITU-T T.801, M.11.7.2; ISO 32000-2, 7.4.9). Read as 255 the sYCC would count; with precedence 1 it does. A JP2 file alone ignores
+    /// PREC and takes the first (M2NormTests.Fb_PlainJp2_TheFirstColourSpecificationCounts_NotThePrecedence).
     /// </summary>
     [Fact]
     public void Precedence_ASignedByte_InTheJp2Header()
     {
         var cs = Jp2HeaderBoxes.Three();
         var plain = AnnexI.Interleaved(AnnexI.Ycc);
-        Assert.Equal(plain, JpxDecoder.Decode(Jp2HeaderBoxes.File(cs, [Enumerated(18, -1), Enumerated(16, 0)]), long.MaxValue).Samples);
-        NearSycc(plain, JpxDecoder.Decode(Jp2HeaderBoxes.File(cs, [Enumerated(18, 1), Enumerated(16, 0)]), long.MaxValue));
+        Assert.Equal(plain, JpxDecoder.Decode(Jp2HeaderBoxes.File(cs, [Enumerated(18, -1), Enumerated(16, 0)], "jp2 jpx "), long.MaxValue).Samples);
+        NearSycc(plain, JpxDecoder.Decode(Jp2HeaderBoxes.File(cs, [Enumerated(18, 1), Enumerated(16, 0)], "jp2 jpx "), long.MaxValue));
     }
 
     /// <summary>

@@ -56,6 +56,7 @@ public static partial class PdfWriter
             {
                 var holds = false;
                 long count = 0;
+                var damage = DamageTrace.Count;
                 foreach (var part in parts)
                 {
                     decoded.Add(source.Doc.DecodeStreamPooled(part));
@@ -65,6 +66,9 @@ public static partial class PdfWriter
                     if (count > PdfKnead.Core.Pdf.Content.PageInterpreter.ContentPartsLimit(parts.Count)) return null;
                 }
                 if (!holds) return null;
+                // a damaged part: the page stays as stored, as a form does — written anew it would lose the bytes behind the damage
+                // (docs/FEHLERGEDAECHTNIS.md, No. 937, 1446)
+                if (DamageTrace.Count != damage) return null;
                 var total = decoded.Sum(d => (long)d.Length + 1);
                 if (total > Array.MaxLength) return null;
                 content = new byte[total];

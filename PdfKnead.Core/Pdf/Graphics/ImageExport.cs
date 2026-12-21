@@ -78,77 +78,89 @@ public static class ImageExport
     /// called at most once; null = not written.</param>
     /// <returns>What was written.</returns>
     /// <exception cref="PdfException">The image data cannot be read, or the image cannot be saved.</exception>
-    /// <param name="drawn">The size of the image as drawn on its page in points (the lengths of its axes), or null: it gives the resolution of
-    /// a file that notes one (TIFF; FG 1019).</param>
+    /// <param name="drawn">The size of the image as drawn on its page in points (the lengths of its axes), or null: it gives the resolution
+    /// the file notes (TIFF, FG 1019; pHYs of a PNG and of the mask beside it, docs/FEHLERGEDAECHTNIS.md, No. 1436).</param>
     public static ImageExportPlan Write(PdfDocument doc, ImageSource source, Stream output, Func<Stream>? maskOutput, (double Width, double Height)? drawn = null)
     {
         var s = Analyse(doc, source);
         var plan = PlanOf(s);
-        if (plan.MaskBeside && maskOutput is not null) WriteMask(doc, s.Mask!, maskOutput);
+        // the size it is drawn at gives the resolution; PNG notes it in pHYs, as ISO/IEC 15948, 12.11.3 encourages for every standard
+        // ancillary chunk whose data the encoder has (No. 1436)
+        var resolution = Resolution(s.Width, s.Height, drawn);
+        if (plan.MaskBeside && maskOutput is not null) WriteMask(doc, s.Mask!, maskOutput, drawn);
         if (s.Kind is Kind.Jpeg or Kind.Jpeg2000)
         {
             var decoded = Decoded(doc, source, s);
             // a JPEG as a file of its own: what the PDF says about it (/ColorTransform, the number of lines) goes into the file, so that
             // other programs read it as the PDF means it (FG 457)
-            output.Write(s.Kind == Kind.Jpeg ? JpegHeader.Prepare(decoded.Data, decoded.ImageParms, s.Height) : decoded.Data);
+            output.Write(s.Kind == Kind.Jpeg
+                ? JpegHeader.Prepare(decoded.Data, decoded.ImageParms, s.Height, s.Components == 4 && s.Decode is [1, 0, 1, 0, 1, 0, 1, 0], s.Profile)
+                : decoded.Data);
             return plan;
         }
         using var rows = OpenRows(doc, source, s);
         using var alpha = s.MaskInside ? OpenAlpha(doc, s) : null;
+        // a mask of 16 bits keeps all of them: the image is written at 16 bits, its colours scaled up (noted in sBIT). Before only a 16-bit
+        // image did, and an image of 8 bits or less, a palette or converted colours lost the lower byte of the mask
+        // (docs/FEHLERGEDAECHTNIS.md, No. 1412; ISO/IEC 15948, 12.5)
+        var deep = alpha is { Bits: 16 };
         switch (s.Kind)
         {
             case Kind.Stencil:
                 // bit 0 paints, with /Decode [1 0] bit 1 (ISO 32000-2, 8.9.6.2): painted places become black
-                PngEncoder.Encode(s.Width, s.Height, 1, PngColorType.Gray, Packed(rows, s.Decode is { Length: >= 2 } d && d[0] > d[1]), output);
+                PngEncoder.Encode(s.Width, s.Height, 1, PngColorType.Gray, Packed(rows, s.Decode is { Length: >= 2 } d && d[0] > d[1]), output, dpi: resolution);
                 break;
             case Kind.Gray:
-                if (alpha is null && s.ColorKey is null)
-                    PngEncoder.Encode(s.Width, s.Height, s.Bpc, PngColorType.Gray, Packed(rows, s.InvertGray), output, iccProfile: s.Profile);
+                if (alpha is null && s.ColorKey is null && ImageDepth.Allowed(s.Bpc))
+                    PngEncoder.Encode(s.Width, s.Height, s.Bpc, PngColorType.Gray, Packed(rows, s.InvertGray), output, iccProfile: s.Profile, dpi: resolution);
                 else
                 {
-                    // grey with alpha exists only with 8 or 16 bits: smaller depths are spread to 8 bits (every value stays distinct)
-                    var depth = s.Bpc == 16 ? 16 : 8;
-                    PngEncoder.Encode(s.Width, s.Height, depth, PngColorType.GrayAlpha, Channels(s, rows, alpha, depth, s.InvertGray), output, iccProfile: s.Profile,
-                        significantBits: SignificantBits(s, alpha, depth, 1));
+                    // grey with alpha exists only with 8 or 16 bits, and a depth between the allowed ones does not exist in PNG: spread to 8
+                    // bits below 8, to 16 above (every value stays distinct)
+                    var depth = s.Bpc > 8 || deep ? 16 : 8;
+                    var withAlpha = alpha is not null || s.ColorKey is not null;
+                    PngEncoder.Encode(s.Width, s.Height, depth, withAlpha ? PngColorType.GrayAlpha : PngColorType.Gray, Channels(s, rows, alpha, depth, s.InvertGray),
+                        output, iccProfile: s.Profile, dpi: resolution, significantBits: SignificantBits(s, alpha, depth, 1));
                 }
                 break;
             case Kind.Rgb:
             {
-                var depth = s.Bpc == 16 ? 16 : 8;
+                var depth = s.Bpc > 8 || deep ? 16 : 8;
                 var withAlpha = alpha is not null || s.ColorKey is not null;
                 var bits = SignificantBits(s, alpha, depth, 3);
                 if (depth == 16)
                 {
                     PngEncoder.Encode(s.Width, s.Height, 16, withAlpha ? PngColorType.Rgba : PngColorType.Rgb, Channels(s, rows, alpha, 16, false),
-                        output, iccProfile: s.Profile, significantBits: bits);
+                        output, iccProfile: s.Profile, dpi: resolution, significantBits: bits);
                     break;
                 }
-                // at most 256 colours: a palette image (RFC 2083, 9.6)
+                // at most 256 colours: a palette image (ISO/IEC 15948, 12.8)
                 using var again = new Reopener(doc, source, s, rows, alpha);
                 PngEncoder.EncodeColour(s.Width, s.Height, withAlpha, () =>
                 {
                     var (r, a) = again.Next();
                     return Channels(s, r, a, 8, false);
-                }, output, s.Profile, significantBits: bits);
+                }, output, s.Profile, dpi: resolution, significantBits: bits);
                 break;
             }
             case Kind.Cmyk:
             {
-                var depth = s.Bpc == 16 ? 16 : 8;
+                // a separated TIFF, 16 bits per channel kept: PNG knows no CMYK (S-B B73)
+                var depth = s.Bpc > 8 || deep ? 16 : 8;
                 TiffEncoder.EncodeCmyk(s.Width, s.Height, depth, alpha is not null || s.ColorKey is not null, Channels(s, rows, alpha, depth, false),
-                    s.Profile ?? CmykProfile(doc), output, Resolution(s, drawn));
+                    s.Profile ?? CmykProfile(doc), output, resolution);
                 break;
             }
             case Kind.Indexed:
             {
                 using var again = new Reopener(doc, source, s, rows, alpha);
-                WriteIndexed(s, again, output);
+                WriteIndexed(s, again, output, resolution);
                 break;
             }
             default:
             {
                 using var again = new Reopener(doc, source, s, rows, alpha);
-                WriteConverted(s, again, output);
+                WriteConverted(s, again, output, resolution);
                 break;
             }
         }
@@ -194,7 +206,7 @@ public static class ImageExport
         for (var i = 3; i < image.Pixels.Length && opaque; i += 4) opaque = image.Pixels[i] == 255;
         int w = image.Width, h = image.Height;
         using var output = new MemoryStream();
-        // at most 256 colours: a palette image (RFC 2083, 9.6)
+        // at most 256 colours: a palette image (ISO/IEC 15948, 12.8)
         PngEncoder.EncodeColour(w, h, !opaque, () => (y, row) =>
         {
             var src = image.Pixels.AsSpan(y * w * 4, w * 4);
@@ -236,7 +248,8 @@ public static class ImageExport
                                             && (int)(Get(mask.Dictionary, "Height", "H").AsNumber() ?? 0) == height;
         var colorKey = !stencil && mask is null && dict.Get(PdfName.Get("Mask")) is PdfArray key && PdfFunction.Numbers(key) is { } k && k.Length >= 2 * n ? k : null;
 
-        if (last is "DCTDecode") return new Setup(Kind.Jpeg, width, height, bpc, n, (int)rowBytes, dict, space, decode, false, null, null, null, mask, false, ".jpg");
+        if (last is "DCTDecode" && JpegKept(doc, source, spaceObj, space, decode, bpc, n, width, height, out var jpegProfile))
+            return new Setup(Kind.Jpeg, width, height, bpc, n, (int)rowBytes, dict, space, decode, false, jpegProfile, null, null, mask, false, ".jpg");
         if (last is "JPXDecode")
         {
             // a file of the JPEG 2000 family (signature box, ITU-T T.800, I.5.1) or a bare codestream (.j2k); a JPX file .jpf unless its
@@ -246,7 +259,9 @@ public static class ImageExport
             return new Setup(Kind.Jpeg2000, width, height, bpc, n, (int)rowBytes, dict, space, decode, false, null, null, null, mask, false,
                 !file ? ".j2k" : Jp2Compatible(head) ? ".jp2" : ".jpf");
         }
-        // a depth between the allowed ones is read leniently (1–16 bits, S-A A192) and saved converted as displayed (docs/FEHLERGEDAECHTNIS.md, No. 1134)
+        // a depth between the allowed ones is read leniently (1–16 bits, S-A A192); grey, RGB and CMYK of such a depth are saved with every
+        // value, scaled up to the next depth the file format holds (ISO/IEC 15948, 12.5) — converted as displayed, 12 bits would lose their
+        // lower 4 (docs/FEHLERGEDAECHTNIS.md, No. 1425); an indexed image of such a depth is converted as displayed (No. 1134)
         if (!ImageDepth.Readable(bpc)) throw new PdfException(Tr.T("Bilder mit {0} Bit je Farbe lassen sich nicht speichern.", bpc));
         // a mask of another size cannot become the alpha channel without resampling: it is saved beside the image
         if (stencil) return new Setup(Kind.Stencil, width, height, 1, 1, (int)rowBytes, dict, space, decode, false, null, null, null, null, false, ".png");
@@ -258,7 +273,7 @@ public static class ImageExport
         var invertedGray = n == 1 && decode is [1, 0];
         var kind = Kind.Converted;
         (byte[] Rgb, bool Converted, byte[]? Profile)? palette = null;
-        switch (ImageDepth.Allowed(bpc) ? family : null)
+        switch (family)
         {
             case "DeviceGray" or "CalGray" or "ICCBased" when n == 1 && (plainDecode || invertedGray) && (profile is null || profileSpace == "GRAY"):
                 kind = Kind.Gray;
@@ -270,7 +285,7 @@ public static class ImageExport
                 kind = Kind.Cmyk;
                 break;
             // an Indexed space is an array (base, highest index, lookup); a bare name /Indexed has no palette — converted like any other
-            case "Indexed" when bpc <= 8 && plainDecode && spaceObj is PdfArray indexed && space is not null &&
+            case "Indexed" when ImageDepth.Allowed(bpc) && bpc <= 8 && plainDecode && spaceObj is PdfArray indexed && space is not null &&
                                 Palette(doc, indexed, space, source.Resources) is { } p:
                 kind = Kind.Indexed;
                 palette = p;
@@ -279,10 +294,45 @@ public static class ImageExport
         }
         if (kind == Kind.Converted) profile = null;
         // a soft mask of the same size with /Matte: the colours are premultiplied with it (ISO 32000-2, 11.6.5.3); PNG keeps them
-        // unpremultiplied (RFC 2083, 2.4, 9.4), so they are unblended on export (FG 1014)
+        // unpremultiplied (ISO/IEC 15948, 6.2, 12.4), so they are unblended on export (docs/FEHLERGEDAECHTNIS.md, No. 1014)
         var matte = maskSameSize && dict.Get(PdfName.Get("SMask")) is PdfStream && space is not null ? MatteOf(mask!.Dictionary, space) : null;
         return new Setup(kind, width, height, bpc, n, (int)rowBytes, dict, space ?? ColorSpace.DeviceGray, decode, invertedGray, profile, palette, colorKey,
             mask, maskSameSize, kind == Kind.Cmyk ? ".tif" : ".png", matte);
+    }
+
+    /// <summary>
+    /// Whether a JPEG is saved as the JPEG it is: outside PDF a file of one component is grey with 0 black, of three RGB, of four CMYK with
+    /// (0, 0, 0, 0) white or, with an Adobe marker, all four complemented (ITU-T T.872, 6.1, 6.5.3), and only an ICC profile in the file gives other
+    /// colours (6.5.2). In a PDF the colour space and /Decode give the meaning (ISO 32000-2, 8.9.5.1, 8.9.5.2). The JPEG is kept where the file can
+    /// say the same: grey, RGB and the calibrated and ICC-based spaces of the same number of components (the profile that gives their colours goes
+    /// into the file in place of its own, none for grey and RGB of the device) with the
+    /// default /Decode, and four components the PDF shows complemented, with the Adobe marker they have or get. Common decoders read every JPEG of
+    /// four components complemented, with or without the marker (checked: DctNormTests), so four components the PDF shows as stored are not kept.
+    /// Otherwise the samples are saved as the other images are — grey with /Decode [1 0] as PNG, CMYK as TIFF, the rest converted — so the file shows
+    /// what the PDF shows (docs/FEHLERGEDAECHTNIS.md, No. 1466). Kept as stored: other than 8 bits (the decoder reads no other) and data that do not
+    /// fit the image (another number of components, another width or height), whose samples could not be saved as the PDF shows them either.
+    /// </summary>
+    private static bool JpegKept(PdfDocument doc, ImageSource source, PdfObject spaceObj, ColorSpace? space, double[]? decode, int bpc, int n,
+        int width, int height, out byte[]? profile)
+    {
+        profile = null;
+        if (bpc != 8 || space is null) return true;
+        var data = Decoded(doc, source, null).Data;
+        if (Filters.Jpeg.JpegDecoder.ReadFrame(data) is not { } frame || frame.Components != n || frame.Width != width ||
+            frame.Height != height && frame.Height is > 0 and < Filters.Jpeg.JpegDecoder.PlaceholderLines)
+            return true;
+        var family = Family(spaceObj);
+        var own = ProfileOf(doc, spaceObj, family);
+        var same = n switch { 1 => "GRAY", 3 => "RGB ", 4 => "CMYK", _ => null };
+        if (family is not ("DeviceGray" or "DeviceRGB" or "DeviceCMYK" or "CalGray" or "CalRGB" or "ICCBased")) return false;
+        if (own is not null && ProfileSpace(own) != same) return false;
+        var complemented = n == 4 && decode is [1, 0, 1, 0, 1, 0, 1, 0];
+        if (!complemented && decode is not null && !decode.SequenceEqual(space.DefaultDecode(bpc))) return false;
+        // the colour space decides (ISO 32000-2, 8.9.5.1): its profile in place of the file's own; for DeviceCMYK the one the other images of
+        // four components get (an output intent, otherwise the built-in CMYK profile), for grey and RGB none (docs/FEHLERGEDAECHTNIS.md, No. 1538)
+        profile = own ?? (family == "DeviceCMYK" ? CmykProfile(doc) : null) ?? [];
+        // four components: complemented with an Adobe marker of transform 0 or 2 (YCCK), or one that is added (2 for /ColorTransform 1)
+        return n != 4 || complemented && JpegHeader.AdobeTransform(data) is null or 0 or 2;
     }
 
     private static StreamFilters.DecodeResult Decoded(PdfDocument doc, ImageSource source, Setup? s)
@@ -294,6 +344,14 @@ public static class ImageExport
             ? doc.DecodeStream(stream, hint)
             : StreamFilters.Decode(source.Inline?.Data ?? [], PdfImageDecoder.InlineFilters(source.Dictionary), hint);
         if (s is not null && decoded.ImageFilter is { Value: "JBIG2Decode" }) decoded = PdfImageDecoder.Jbig2(decoded, doc, s.Width, s.Height);
+        // a JPEG saved as its samples (see JpegKept): through the own decoder, at the size and with the components of the PDF
+        if (s is { Kind: not Kind.Jpeg } && decoded.ImageFilter is { Value: "DCTDecode" })
+        {
+            if (PdfImageDecoder.Jpeg(decoded, s.Height, long.MaxValue) is not { } jpeg || jpeg.Width != s.Width || jpeg.Height != s.Height ||
+                jpeg.Channels != s.Components)
+                throw new PdfException(Tr.T("Die JPEG-Daten des Bildes lassen sich nicht lesen."));
+            decoded = new StreamFilters.DecodeResult(jpeg.Samples, Truncated: decoded.Truncated || jpeg.Damaged);
+        }
         return decoded;
     }
 
@@ -386,7 +444,7 @@ public static class ImageExport
                     var v = Sample(line, x * n + c, s.Bpc);
                     if (keyed) keyed = v >= s.ColorKey![2 * c] && v <= s.ColorKey[2 * c + 1];
                     if (invert) v = max - v;
-                    var value = s.Bpc == depth ? v : Spread(v, s.Bpc);
+                    var value = s.Bpc == depth ? v : depth == 16 ? Scale(v, max, 65535) : Spread(v, s.Bpc);
                     // the output value is the place of the component in its decode range times the maximum, and so is the matte (an
                     // inverted grey writes the component itself: its range 1 … 0 counts from 0)
                     if (opacity < 1) value = Unblend(value, MatteOut(s, c, outMax), opacity, outMax);
@@ -442,7 +500,7 @@ public static class ImageExport
         }
     }
 
-    private static void WriteIndexed(Setup s, Reopener again, Stream output)
+    private static void WriteIndexed(Setup s, Reopener again, Stream output, (double X, double Y)? resolution)
     {
         var (palette, _, profile) = s.Palette!.Value;
         var (rows, alpha) = (again.First, again.FirstAlpha);
@@ -455,12 +513,30 @@ public static class ImageExport
                 paletteAlpha = new byte[palette.Length / 3];
                 for (var i = 0; i < paletteAlpha.Length; i++) paletteAlpha[i] = i >= low && i <= high ? (byte)0 : (byte)255;
             }
-            PngEncoder.Encode(s.Width, s.Height, s.Bpc, PngColorType.Palette, Packed(rows, false), output, palette, paletteAlpha, profile);
+            PngEncoder.Encode(s.Width, s.Height, s.Bpc, PngColorType.Palette, Packed(rows, false), output, palette, paletteAlpha, profile, resolution);
             return;
         }
         // a palette with an alpha channel per pixel: the colours with their opacity, as a palette image again if at most 256 of them
-        // (RFC 2083, 9.6), otherwise RGBA; a /Matte unblended in the colours of the palette
+        // (ISO/IEC 15948, 12.8), otherwise RGBA; a /Matte unblended in the colours of the palette
         var matte = MatteRgb(s);
+        if (alpha.Bits == 16)
+        {
+            // a mask of 16 bits: RGBA at 16 bits, the palette colours scaled up (FG 1412)
+            PngEncoder.Encode(s.Width, s.Height, 16, PngColorType.Rgba, (y, row) =>
+            {
+                var line = rows.Line(y);
+                var wide = alpha.Line16(y);
+                for (var x = 0; x < s.Width; x++)
+                {
+                    var i = Math.Min(Sample(line, x, s.Bpc), palette.Length / 3 - 1) * 3;
+                    for (var c = 0; c < 3; c++)
+                        Put(row, x * 4 + c, 16, matte is null || wide[x] == 65535 ? palette[i + c] * 257
+                            : Unblend(palette[i + c] * 257, matte[c] * 257, wide[x] / 65535.0, 65535));
+                    Put(row, x * 4 + 3, 16, wide[x]);
+                }
+            }, output, iccProfile: profile, dpi: resolution, significantBits: matte is null ? [8, 8, 8, 16] : null);   // unblended colours use every bit
+            return;
+        }
         PngEncoder.EncodeColour(s.Width, s.Height, true, () =>
         {
             var (r, opacity) = again.Next();
@@ -477,11 +553,11 @@ public static class ImageExport
                     row[x * 4 + 3] = alphaX;
                 }
             };
-        }, output, profile, significantBits: alpha.Bits < 8 ? [8, 8, 8, (byte)alpha.Bits] : null);
+        }, output, profile, resolution, significantBits: alpha.Bits < 8 ? [8, 8, 8, (byte)alpha.Bits] : null);
     }
 
     /// <summary>Colours the file format cannot hold: converted row by row the way they are drawn, RGB with 8 bits.</summary>
-    private static void WriteConverted(Setup s, Reopener again, Stream output)
+    private static void WriteConverted(Setup s, Reopener again, Stream output, (double X, double Y)? resolution)
     {
         var convert = PdfImageDecoder.RowToRgba(s.Space!, s.Bpc, s.Decode);
         var alpha = again.FirstAlpha;
@@ -490,7 +566,25 @@ public static class ImageExport
         var matte = alpha is null ? null : MatteRgb(s);
         var rgba = new byte[s.Width * 4];
         var raw = s.ColorKey is not null ? new ushort[s.Width * s.Components] : null;
-        // at most 256 colours: a palette image (RFC 2083, 9.6)
+        if (alpha is { Bits: 16 })
+        {
+            // a mask of 16 bits: RGBA at 16 bits, the converted colours scaled up (FG 1412)
+            var rows16 = again.First;
+            PngEncoder.Encode(s.Width, s.Height, 16, PngColorType.Rgba, (y, row) =>
+            {
+                convert(rows16.Line(y), s.Width, rgba, raw);
+                var wide = alpha.Line16(y);
+                for (var x = 0; x < s.Width; x++)
+                {
+                    for (var c = 0; c < 3; c++)
+                        Put(row, x * 4 + c, 16, matte is null || wide[x] == 65535 ? rgba[x * 4 + c] * 257
+                            : Unblend(rgba[x * 4 + c] * 257, matte[c] * 257, wide[x] / 65535.0, 65535));
+                    Put(row, x * 4 + 3, 16, wide[x]);
+                }
+            }, output, dpi: resolution, significantBits: matte is null ? [8, 8, 8, 16] : null);
+            return;
+        }
+        // at most 256 colours: a palette image (ISO/IEC 15948, 12.8)
         PngEncoder.EncodeColour(s.Width, s.Height, withAlpha, () =>
         {
             var (rows, opacity) = again.Next();
@@ -510,7 +604,7 @@ public static class ImageExport
                     else rgba.AsSpan(x * 4, 3).CopyTo(row[(x * 3)..]);
                 }
             };
-        }, output, significantBits: alpha is { Bits: < 8 } ? [8, 8, 8, (byte)alpha.Bits] : null);
+        }, output, dpi: resolution, significantBits: alpha is { Bits: < 8 } ? [8, 8, 8, (byte)alpha.Bits] : null);
     }
 
     /// <summary>
@@ -548,14 +642,14 @@ public static class ImageExport
 
     /// <summary>
     /// c = m + (c′ − m) / α (ISO 32000-2, 11.6.5.3), rounded and bounded to 0 … <paramref name="max"/>; at opacity 0 the colour is undefined
-    /// and written as 0 (RFC 2083, 9.4 Satz 13: black in a PNG; in a CMYK TIFF 0 is no ink).
+    /// and written as 0 (ISO/IEC 15948, 12.4: black in a PNG; in a CMYK TIFF 0 is no ink).
     /// </summary>
     private static int Unblend(int premultiplied, double matte, double opacity, int max) =>
         opacity <= 0 ? 0 : (int)Math.Clamp(Math.Round(matte + (premultiplied - matte) / opacity), 0, max);
 
     /// <summary>
-    /// sBIT for a grey or RGB image written at <paramref name="depth"/> (RFC 2083, 4.2.6 Satz 6: recommended when the data were scaled up from
-    /// a smaller depth): the colour channels with the bits of the PDF image, unless a /Matte was unblended (then every bit counts); the alpha
+    /// sBIT for a grey or RGB image written at <paramref name="depth"/> (ISO/IEC 15948, 11.3.3.4, 12.5: recommended when the data were scaled
+    /// up from a smaller depth): the colour channels with the bits of the PDF image, unless a /Matte was unblended (then every bit counts); the alpha
     /// channel with the bits of its mask (a colour key gives full depth). Null when nothing was scaled up.
     /// </summary>
     private static byte[]? SignificantBits(Setup s, AlphaRows? alpha, int depth, int colours)
@@ -570,9 +664,10 @@ public static class ImageExport
         return bits;
     }
 
-    /// <summary>The resolution of the image at its drawn size (pixels per inch on each axis), or null when the size is not known.</summary>
-    private static (double X, double Y)? Resolution(Setup s, (double Width, double Height)? drawn) =>
-        drawn is { Width: > 0, Height: > 0 } d ? (s.Width * 72 / d.Width, s.Height * 72 / d.Height) : null;
+    /// <summary>The resolution of an image of the given pixels at its drawn size (pixels per inch on each axis), or null when the size is not
+    /// known.</summary>
+    private static (double X, double Y)? Resolution(int width, int height, (double Width, double Height)? drawn) =>
+        drawn is { Width: > 0, Height: > 0 } d ? (width * 72 / d.Width, height * 72 / d.Height) : null;
 
     /// <summary>The drawn size of an image from the matrix that maps its unit square onto the page: the lengths of its two axes in points.</summary>
     public static (double Width, double Height) DrawnSize(Matrix imageToPage) =>
@@ -659,8 +754,9 @@ public static class ImageExport
         return PdfImageDecoder.Alpha(mask, doc) is { } a && a.Width == s.Width && a.Height == s.Height ? new AlphaRows(null, a.Alpha, s.Width, 8, false, false) : null;
     }
 
-    /// <summary>The opacity as a greyscale PNG of its own (white = opaque), from the mask at its own size.</summary>
-    private static void WriteMask(PdfDocument doc, PdfStream mask, Func<Stream> open)
+    /// <summary>The opacity as a greyscale PNG of its own (white = opaque), from the mask at its own size; drawn as large as the image, so at
+    /// its own resolution.</summary>
+    private static void WriteMask(PdfDocument doc, PdfStream mask, Func<Stream> open, (double Width, double Height)? drawn)
     {
         var d = mask.Dictionary;
         var width = (int)(Get(d, "Width", "W").AsNumber() ?? 0);
@@ -672,6 +768,7 @@ public static class ImageExport
             && !(chain.Count > 0 && chain[^1].Name is "DCTDecode" or "JPXDecode" or "JBIG2Decode"))
         {
             var decode = PdfFunction.Numbers(Get(d, "Decode", "D") as PdfArray);
+            var resolution = Resolution(width, height, drawn);
             var setup = new Setup(Kind.Gray, width, height, bpc, 1, (int)(((long)width * bpc + 7) / 8), d, ColorSpace.DeviceGray, decode, false, null, null, null,
                 null, false, ".png");
             using var rows = OpenRows(doc, new ImageSource(mask, null, null, false, 0), setup);
@@ -680,19 +777,34 @@ public static class ImageExport
             {
                 // at its own depth: PNG spreads grey the same way (v × 255 / (2^bits − 1)), and a mask of a large image stays an eighth
                 // of the data; an image mask is visible where its bit is 0 (ISO 32000-2, 8.9.6.3), so its bits are flipped unless /Decode flips them
-                PngEncoder.Encode(width, height, bpc, PngColorType.Gray, Packed(rows, stencil != inverted), open());
+                PngEncoder.Encode(width, height, bpc, PngColorType.Gray, Packed(rows, stencil != inverted), open(), dpi: resolution);
                 return;
             }
             using var alpha = new AlphaRows(rows, null, width, bpc, stencil, inverted);
-            PngEncoder.Encode(width, height, 8, PngColorType.Gray, (y, row) => alpha.Line(y).CopyTo(row), open());
+            if (bpc == 16)
+            {
+                // all 16 bits (FG 1412: before 8)
+                PngEncoder.Encode(width, height, 16, PngColorType.Gray, (y, row) =>
+                {
+                    var wide = alpha.Line16(y);
+                    for (var x = 0; x < width; x++) Put(row, x, 16, wide[x]);
+                }, open(), dpi: resolution);
+                return;
+            }
+            PngEncoder.Encode(width, height, 8, PngColorType.Gray, (y, row) => alpha.Line(y).CopyTo(row), open(), dpi: resolution);
             return;
         }
         if (PdfImageDecoder.Alpha(mask, doc) is not { } a) return;
-        PngEncoder.Encode(a.Width, a.Height, 8, PngColorType.Gray, (y, row) => a.Alpha.AsSpan(y * a.Width, a.Width).CopyTo(row), open());
+        PngEncoder.Encode(a.Width, a.Height, 8, PngColorType.Gray, (y, row) => a.Alpha.AsSpan(y * a.Width, a.Width).CopyTo(row), open(),
+            dpi: Resolution(a.Width, a.Height, drawn));
     }
 
     // ------------------------------------------------------------ samples
 
+    /// <summary>
+    /// Sample number <paramref name="index"/> of a row of <paramref name="bpc"/> bits (1 to 16, the most significant bit first); a sample of a
+    /// depth between the allowed ones may span two or three bytes. 0 past the end of the row.
+    /// </summary>
     private static int Sample(ReadOnlySpan<byte> line, int index, int bpc)
     {
         switch (bpc)
@@ -703,12 +815,22 @@ public static class ImageExport
                 return index * 2 + 1 < line.Length ? line[index * 2] << 8 | line[index * 2 + 1] : 0;
             default:
                 var bit = (long)index * bpc;
-                var b = (int)(bit >> 3);
-                return b < line.Length ? line[b] >> (8 - bpc - (int)(bit & 7)) & ((1 << bpc) - 1) : 0;
+                int first = (int)(bit >> 3), last = (int)((bit + bpc - 1) >> 3);
+                if (last >= line.Length) return 0;
+                var word = 0;
+                for (var b = first; b <= last; b++) word = word << 8 | line[b];
+                return word >> ((last - first + 1) * 8 - (int)(bit & 7) - bpc) & ((1 << bpc) - 1);
         }
     }
 
-    private static int Spread(int v, int bpc) => bpc == 8 ? v : v * 255 / ((1 << bpc) - 1);
+    /// <summary>A sample of <paramref name="bpc"/> bits at 8 bits by the linear equation, rounded (ISO/IEC 15948, 12.5).</summary>
+    private static int Spread(int v, int bpc) => bpc == 8 ? v : Scale(v, (1 << bpc) - 1, 255);
+
+    /// <summary>
+    /// floor(v · outMax / inMax + 0.5), the linear equation of ISO/IEC 15948, 12.5: exact for the allowed depths, and for a depth between
+    /// them the nearest value (truncating would give 4 of 5 bits as 32 instead of 33).
+    /// </summary>
+    private static int Scale(long v, int inMax, int outMax) => (int)((2 * v * outMax + inMax) / (2L * inMax));
 
     private static void Put(Span<byte> row, int index, int depth, int v)
     {

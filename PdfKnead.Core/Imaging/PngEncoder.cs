@@ -40,14 +40,15 @@ public static class PngEncoder
     /// <param name="output">Where the file goes.</param>
     /// <param name="palette">For <see cref="PngColorType.Palette"/>: RGB triples (at most 256).</param>
     /// <param name="paletteAlpha">For <see cref="PngColorType.Palette"/>: opacity of the first entries (tRNS), or null for opaque.</param>
-    /// <param name="iccProfile">An ICC profile to embed (iCCP), or null; it must describe the colour type (RGB or grey).</param>
-    /// <param name="dpi">The resolution to note in the file (pHYs, in pixels per metre), or 0 for none.</param>
+    /// <param name="iccProfile">An ICC profile to embed (iCCP), or null; it must describe the colour type (RGB or grey). Beside a profile of
+    /// sRGB the file also has gAMA and, for colour, cHRM.</param>
+    /// <param name="dpi">The resolution to note in the file (pHYs, in pixels per metre), per axis in pixels per inch, or null for none.</param>
     /// <param name="level">How hard to compress: the smallest file by default, <see cref="CompressionLevel.Optimal"/> for large pages.</param>
     /// <param name="significantBits">The original number of bits of each channel when the data were scaled up from a smaller depth (sBIT,
-    /// RFC 2083, 4.2.6: one value per channel, the palette channels for colour type 3), or null.</param>
+    /// ISO/IEC 15948, 11.3.3.4: one value per channel, the palette channels for colour type 3), or null.</param>
     /// <exception cref="ArgumentException">Bit depth and colour type do not fit together, or the palette is missing.</exception>
     public static void Encode(int width, int height, int bitDepth, PngColorType type, Action<int, Span<byte>> row, Stream output,
-        byte[]? palette = null, byte[]? paletteAlpha = null, byte[]? iccProfile = null, double dpi = 0,
+        byte[]? palette = null, byte[]? paletteAlpha = null, byte[]? iccProfile = null, (double X, double Y)? dpi = null,
         CompressionLevel level = CompressionLevel.SmallestSize, byte[]? significantBits = null)
     {
         var channels = type switch { PngColorType.Gray or PngColorType.Palette => 1, PngColorType.GrayAlpha => 2, PngColorType.Rgb => 3, _ => 4 };
@@ -68,15 +69,23 @@ public static class PngEncoder
         header[8] = (byte)bitDepth;
         header[9] = (byte)type;
         Chunk(output, "IHDR", header);
-        if (dpi > 0)
+        if (dpi is { X: > 0, Y: > 0 } resolution)
         {
-            // pixels per metre in both directions, unit 1 = metre (ISO/IEC 15948, 11.3.5.3)
+            // pixels per metre on each axis, unit 1 = metre (ISO/IEC 15948, 11.3.5.3)
             var physical = new byte[9];
-            var perMetre = (uint)Math.Round(dpi / 0.0254);
-            BinaryPrimitives.WriteUInt32BigEndian(physical, perMetre);
-            BinaryPrimitives.WriteUInt32BigEndian(physical.AsSpan(4), perMetre);
+            BinaryPrimitives.WriteUInt32BigEndian(physical, PerMetre(resolution.X));
+            BinaryPrimitives.WriteUInt32BigEndian(physical.AsSpan(4), PerMetre(resolution.Y));
             physical[8] = 1;
             Chunk(output, "pHYs", physical);
+        }
+        if (iccProfile is { Length: > 0 } && Pdf.Graphics.Icc.CalibratedProfile.DescribesSrgb(iccProfile))
+        {
+            // beside a profile of sRGB also gAMA and, for colour, cHRM with the values of sRGB (ISO/IEC 15948, 11.3.3.5), for decoders without
+            // colour management (12.2, sentences 3–5; 12.3, sentences 3–6); beside another profile neither (S-B B72;
+            // docs/FEHLERGEDAECHTNIS.md, No. 1431)
+            Chunk(output, "gAMA", U32s(45455));
+            if (type is not (PngColorType.Gray or PngColorType.GrayAlpha))
+                Chunk(output, "cHRM", U32s(31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000));
         }
         if (iccProfile is { Length: > 0 })
         {
@@ -85,14 +94,14 @@ public static class PngEncoder
             using (var z = new ZLibStream(packed, CompressionLevel.SmallestSize, leaveOpen: true)) z.Write(iccProfile);
             Chunk(output, "iCCP", packed.ToArray());
         }
-        // sBIT before PLTE and IDAT (RFC 2083, 4.2.6): written only when a channel has fewer bits than the sample depth
+        // sBIT before PLTE and IDAT (ISO/IEC 15948, 5.6, 11.3.3.4): written only when a channel has fewer bits than the sample depth
         var sampleDepth = type == PngColorType.Palette ? 8 : bitDepth;
         if (significantBits is not null && significantBits.Length == (type == PngColorType.Palette ? 3 : channels) &&
             significantBits.All(b => b >= 1 && b <= sampleDepth) && significantBits.Any(b => b < sampleDepth))
             Chunk(output, "sBIT", significantBits);
         if (type == PngColorType.Palette)
         {
-            // no more entries than the bit depth can name (RFC 2083, 4.1.2): an indexed PDF image of 4 bits may still have hival 255
+            // no more entries than the bit depth can name (ISO/IEC 15948, 11.2.3): an indexed PDF image of 4 bits may still have hival 255
             // (docs/FEHLERGEDAECHTNIS.md, No. 941); the data cannot name the others
             palette = palette![..(Math.Min(palette.Length / 3, 1 << bitDepth) * 3)];
             Chunk(output, "PLTE", palette);
@@ -122,8 +131,8 @@ public static class PngEncoder
                 row(y, current);
                 var bestType = 0;
                 var bestSum = long.MaxValue;
-                // RFC 2083, 9.6: palette images and depths below 8 bits with filter 0; otherwise per row the filter with the smallest sum of
-                // its output bytes taken as signed differences — for filter 0 as well (FG 1015: before, its bytes counted unsigned)
+                // ISO/IEC 15948, 12.8: palette images and depths below 8 bits with filter 0; otherwise per row the filter with the smallest sum
+                // of its output bytes taken as signed differences — for filter 0 as well (docs/FEHLERGEDAECHTNIS.md, No. 1015)
                 for (var f = 0; f <= lastFilter; f++)
                 {
                     Filter(f, current, previous, candidate, bpp);
@@ -145,7 +154,7 @@ public static class PngEncoder
 
     /// <summary>
     /// Encodes a colour image of 8 bits per channel (RGB, or RGBA with <paramref name="withAlpha"/>): with at most 256 different colours as a
-    /// palette image, as RFC 2083, 9.6 recommends (decided by the user on 22.11.2026), otherwise as RGB or RGBA. A first pass counts the colours
+    /// palette image, as ISO/IEC 15948, 12.8 recommends (docs/FEHLERGEDAECHTNIS.md, No. 1016), otherwise as RGB or RGBA. A first pass counts the colours
     /// and stops at the 257th; the second writes. The palette keeps the order in which the colours first appear, the entries with opacity
     /// below 255 first, so that tRNS stays short; the index depth is the smallest that names all entries (1, 2, 4 or 8 bits). The colours
     /// and opacities are exactly those of the rows.
@@ -156,13 +165,13 @@ public static class PngEncoder
     /// <param name="rows">Called once per pass: gives the writer of the rows (row <c>y</c> from the top, 3 or 4 bytes per pixel). The rows
     /// must be the same in both passes; a caller whose source can be read only once opens it again.</param>
     /// <param name="output">Where the file goes.</param>
-    /// <param name="iccProfile">An RGB ICC profile to embed (iCCP), or null.</param>
-    /// <param name="dpi">The resolution to note in the file (pHYs), or 0 for none.</param>
+    /// <param name="iccProfile">An RGB ICC profile to embed (iCCP), or null; beside a profile of sRGB also gAMA and cHRM.</param>
+    /// <param name="dpi">The resolution to note in the file (pHYs), per axis in pixels per inch, or null for none.</param>
     /// <param name="level">How hard to compress.</param>
     /// <param name="significantBits">sBIT of the channels (3 or 4 values; a palette image keeps those of the colours), or null.</param>
     /// <returns>Whether a palette image was written.</returns>
     public static bool EncodeColour(int width, int height, bool withAlpha, Func<Action<int, Span<byte>>> rows, Stream output,
-        byte[]? iccProfile = null, double dpi = 0, CompressionLevel level = CompressionLevel.SmallestSize, byte[]? significantBits = null)
+        byte[]? iccProfile = null, (double X, double Y)? dpi = null, CompressionLevel level = CompressionLevel.SmallestSize, byte[]? significantBits = null)
     {
         var channels = withAlpha ? 4 : 3;
         var colours = new Dictionary<uint, int>();
@@ -275,6 +284,18 @@ public static class PngEncoder
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
+    // pixels per inch as pixels per metre, the unit of pHYs; at most 2^31 − 1, the range of a four-byte unsigned integer of PNG
+    // (ISO/IEC 15948, 7.1)
+    private static uint PerMetre(double dpi) => (uint)Math.Min(int.MaxValue, Math.Round(dpi / 0.0254));
+
+    /// <summary>Values as four-byte unsigned integers, most significant byte first (ISO/IEC 15948, 7.1).</summary>
+    private static byte[] U32s(params ReadOnlySpan<uint> values)
+    {
+        var bytes = new byte[values.Length * 4];
+        for (var i = 0; i < values.Length; i++) BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(i * 4), values[i]);
+        return bytes;
     }
 
     private static void Chunk(Stream output, string type, ReadOnlySpan<byte> body)

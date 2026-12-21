@@ -211,13 +211,13 @@ public sealed partial class JpxMarkerTests
     // ---- A.8.1: SOP
 
     /// <summary>
-    /// T.800 A.8.1 (sentences 1, 5): SOP marks the start of a packet and is optional — before every packet, before only one, with the SOP bit in
-    /// Scod and without it, and in front of the packet bodies when the headers are in PPT: the image is the same as without SOP.
+    /// T.800 A.8.1 (sentences 1, 5): SOP marks the start of a packet and is optional — before every packet or before only one, where the SOP
+    /// bit of Scod allows it, and in front of the packet bodies when the headers are in PPT: the image is the same as without SOP. Without the
+    /// bit (sentence 4) and of another length: M2NormTests.Fb_Codestream_RuleBroken_ReadAsItsCounterpartAndReported.
     /// </summary>
     [Theory]
     [InlineData(true, "every", false)]
     [InlineData(true, "second", false)]
-    [InlineData(false, "every", false)]
     [InlineData(true, "every", true)]
     [InlineData(true, "second", true)]
     public void StartOfPacket_Optional_SameImage(bool allowed, string which, bool ppt)
@@ -361,7 +361,7 @@ public sealed partial class JpxMarkerTests
     /// <summary>
     /// T.800 A.10.1, Table A.55 (sentence 302) with A.5.3: PRFnum is 4095 plus Pprf; 0 to 4095 are not allowed. A PRF with Pprf 0 (PRFnum 4095)
     /// behind SIZ with Rsiz 0x0FFF (profile in PRF) is passed over like one with an allowed number (Pprf 1, PRFnum 4096): the image of the
-    /// codestream without PRF.
+    /// codestream without PRF; the number that is not allowed is reported.
     /// </summary>
     [Theory]
     [InlineData(0)]
@@ -369,7 +369,9 @@ public sealed partial class JpxMarkerTests
     public void ProfileNumber_NotAllowedOrAllowed_PassedOver(int pprf)
     {
         var cs = WithRsiz(BuiltCodestream(), 0x0FFF);
-        Assert.Equal(BuiltImage(), Decoded(Insert(cs, AfterSiz(cs), Segment(0xFF56, (byte)(pprf >> 8), (byte)pprf))));
+        var image = JpxDecoder.Decode(Insert(cs, AfterSiz(cs), Segment(0xFF56, (byte)(pprf >> 8), (byte)pprf)), long.MaxValue);
+        Assert.Equal(BuiltImage(), image.Samples);
+        Assert.Equal(pprf == 0, image.Truncated);
     }
 
     /// <summary>

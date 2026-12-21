@@ -20,11 +20,12 @@ internal static class CcittFax
     public static byte[] Decode(byte[] data, PdfDictionary? parms, ref bool truncated, int sizeHint = 0)
     {
         var k = (int)Math.Clamp(parms?.GetInteger(PdfName.Get("K")) ?? 0, int.MinValue, int.MaxValue);
-        var columns = (int)Math.Clamp(parms?.GetInteger(PdfName.Get("Columns")) ?? 1728, 1, 1 << 20);
+        var columns = (int)Math.Clamp(parms?.GetInteger(PdfName.Get("Columns")) ?? 1728, 1, PdfLimits.MaxCcittColumns);
         var rows = (int)Math.Clamp(parms?.GetInteger(PdfName.Get("Rows")) ?? 0, 0, int.MaxValue);
         var byteAlign = parms?.GetBoolean(PdfName.Get("EncodedByteAlign")) ?? false;
         var blackIs1 = parms?.GetBoolean(PdfName.Get("BlackIs1")) ?? false;
         var endOfBlock = parms?.GetBoolean(PdfName.Get("EndOfBlock")) ?? true;
+        var endOfLine = parms?.GetBoolean(PdfName.Get("EndOfLine")) ?? false;
         var rowBytes = (columns + 7) / 8;
 
         // Row count: with /EndOfBlock true (the default) the data end with EOFB or RTC, which overrides /Rows (ISO 32000-2, 7.4.6, Table 11) —
@@ -41,7 +42,28 @@ internal static class CcittFax
         // rows decoded — before, a kilobyte of data with a large /Columns and /Rows took nearly a gigabyte at once (docs/FEHLERGEDAECHTNIS.md,
         // No. 961)
         var first = sizeHint > 0 ? expected : (int)Math.Min(expected, Math.Max(16, (4 << 20) / rowBytes));
-        return Run(data, 0, data.Length, k, columns, expected, byteAlign, blackIs1, ref truncated, out _, first);
+        if (endOfBlock && sizeHint <= 0)
+        {
+            // without the image size the rows run to the EOFB or RTC, which overrides /Rows (ISO 32000-2, 7.4.6, Table 11) — before they
+            // stopped at /Rows, and the rows below it were lost on every way that decodes without the size (docs/FEHLERGEDAECHTNIS.md,
+            // No. 1464)
+            var flagged = false;
+            // at least the rows of the first allocation, white below the end mark as with /Rows known (bounded as in
+            // docs/FEHLERGEDAECHTNIS.md, No. 961)
+            var decoded = Run(data, 0, data.Length, k, columns, 0, byteAlign, blackIs1, ref flagged, out _, out _, out var whole, out _, first, first,
+                needed: rows, endOfLine: endOfLine);
+            // data without EOFB or RTC read up to /Rows, as with EndOfBlock false: bits behind the rows of /Rows that are no rows (fill or
+            // padding) leave that image without a report — the rows before them are the same in this one run; damage within /Rows is
+            // reported
+            if (flagged && expected > 0 && whole >= expected) return decoded[..(expected * rowBytes)];
+            truncated |= flagged;
+            return decoded;
+        }
+        // the rows the data must hold when they end without an end mark: those of the image, and with /EndOfBlock true only up to /Rows
+        var height = sizeHint > 0 ? Math.Max(1, sizeHint / rowBytes) : 0;
+        var needed = !endOfBlock ? expected : rows > 0 && height > 0 ? Math.Min(rows, height) : Math.Max(rows, height);
+        return Run(data, 0, data.Length, k, columns, expected, byteAlign, blackIs1, ref truncated, out _, out _, out _, out _, first, needed: needed,
+            endOfLine: endOfLine);
     }
 
     /// <summary>
@@ -49,16 +71,48 @@ internal static class CcittFax
     /// A following EOFB is consumed as well; <paramref name="endByte"/> is the first byte after it
     /// (halftones: several bit planes in a row).
     /// </summary>
-    internal static byte[] DecodeMmr(byte[] data, int start, int end, int width, int height, out int endByte)
+    internal static byte[] DecodeMmr(byte[] data, int start, int end, int width, int height, out int endByte) =>
+        DecodeMmr(data, start, end, width, height, out endByte, out _, out _, out _);
+
+    /// <summary>
+    /// As <see cref="DecodeMmr(byte[], int, int, int, int, out int)"/>, and what the data hold besides the rows.
+    /// </summary>
+    /// <param name="uncompressed">Whether the data use the uncompressed mode (ITU-T T.6, 2.3.1), which MMR data in JBIG2 must not (ITU-T T.88,
+    /// 6.2.6) — read all the same.</param>
+    /// <param name="damaged">Whether the data hold fewer than <paramref name="height"/> whole rows: a code ITU-T T.6 does not know, an
+    /// extension other than the uncompressed mode, data or an EOFB that end before the last row, or a deviation of S-A A325 (the rows from
+    /// there on are white or as read).</param>
+    /// <param name="endOfBlock">Whether an EOFB ends the data (ITU-T T.6, 2.4.1.1).</param>
+    internal static byte[] DecodeMmr(byte[] data, int start, int end, int width, int height, out int endByte, out bool uncompressed,
+        out bool damaged, out bool endOfBlock)
     {
         var truncated = false;
-        var result = Run(data, start, end, -1, width, height, false, true, ref truncated, out var endBit);
+        var result = Run(data, start, end, -1, width, height, false, true, ref truncated, out var endBit, out uncompressed, out var whole,
+            out endOfBlock, needed: height);
         endByte = (int)Math.Min(end, (endBit + 7) >> 3);
+        damaged = truncated || whole < height;
         return result;
     }
 
+    /// <summary>
+    /// Decodes the rows: <paramref name="expected"/> of them, or with 0 up to the end mark or the end of the data; <paramref name="whole"/>
+    /// is the number of rows before the first damaged one (all rows if none is), <paramref name="endMark"/> whether an RTC or EOFB ends the
+    /// rows. <paramref name="firstRows"/> are allocated at once; with
+    /// <paramref name="expected"/> 0 at least <paramref name="keepRows"/> are returned, white below the rows decoded.
+    /// </summary>
+    /// <remarks>
+    /// Data that break ITU-T T.4 or ITU-T T.6 where the rows still have one reading are read on and reported as damaged (S-A A325): a run or a
+    /// changing element beyond the end of the row (cut at the row end), a changing element of vertical mode at or left of a0 (taken at a0),
+    /// a make-up code after a make-up code other than 2 560 (added up), a first row coded two-dimensionally with /K > 0 (read against a
+    /// white row; ITU-T T.4, 4.2.2), data that end without RTC or EOFB before <paramref name="needed"/> rows (white below), and a row without
+    /// an EOL in front of it where <paramref name="endOfLine"/> says the rows have one (ISO 32000-2, 7.4.6, Table 11, EndOfLine; read as
+    /// without the entry). None of these occurs in the 5 787 CCITT images of the test collection, none of which has /EndOfLine true
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1481, No. 1484). More two-dimensional rows in a row than /K − 1 are read as their tag bits say,
+    /// without a report (S-A A324).
+    /// </remarks>
     private static byte[] Run(byte[] data, int start, int end, int k, int columns, int expected, bool byteAlign, bool blackIs1,
-        ref bool truncated, out long endBit, int firstRows = 0)
+        ref bool truncated, out long endBit, out bool uncompressed, out int whole, out bool endMark, int firstRows = 0, int keepRows = 0, int needed = 0,
+        bool endOfLine = false)
     {
         var rowBytes = (columns + 7) / 8;
         var maxRows = expected > 0 ? expected : int.MaxValue;
@@ -69,6 +123,7 @@ internal static class CcittFax
         var output = new byte[size];
         output.AsSpan().Fill(white);
 
+        var firstDamaged = -1;
         var reader = new BitReader(data, start, end);
         // Changing elements (colour changes) of the reference row and the current row, each with end markers
         var reference = new int[columns + 4];
@@ -77,6 +132,7 @@ internal static class CcittFax
         var count = 0;
         var row = 0;
         var previousDamaged = false;
+        endMark = false;
         // the uncompressed mode running on into the next row (Group 4, ITU-T T.6, 2.3.1)
         var carry = new UncompressedCarry();
         while (row < maxRows && (!reader.AtEnd || carry.Active))
@@ -93,11 +149,14 @@ internal static class CcittFax
                 eols++;
                 if (k > 0) tag = reader.ReadBit();
             }
+            endMark = eols >= 2;
             if (eols >= 2 || (reader.AtEnd && !carry.Active)) break;
+            if (endOfLine && eols == 0 && !carry.Active) reader.Deviates = true;
             if (eols == 0 && byteAlign && !carry.Active) reader.Align();
             if (k > 0 && tag < 0) tag = reader.ReadBit();
 
             var twoD = k < 0 || (k > 0 && tag == 0);
+            if (row == 0 && k > 0 && twoD) reader.Deviates = true;
             var ok = twoD
                 ? Decode2D(ref reader, reference, current, out count, columns, ref carry, k < 0)
                 : Decode1D(ref reader, current, out count, columns);
@@ -110,6 +169,7 @@ internal static class CcittFax
                 output.AsSpan(old).Fill(white);
             }
             Paint(output.AsSpan(row * rowBytes, rowBytes), current, count, columns, !blackIs1);
+            if (reader.Deviates && firstDamaged < 0) firstDamaged = row;
             row++;
 
             // The current row becomes the reference row
@@ -122,11 +182,13 @@ internal static class CcittFax
                 continue;
             }
             truncated = true;
+            if (firstDamaged < 0) firstDamaged = row - 1;
             // Group 4 depends on the damaged row and stops
             if (k < 0) break;
             // Group 3 resynchronises at the next EOL. The damaged row is replaced by the previous row if that one was not damaged, else by a
             // white row, and the replacement is the reference row of what follows (ISO 32000-2, 7.4.6, Table 11, DamagedRowsBeforeError;
-            // docs/FEHLERGEDAECHTNIS.md, No. 776; S-A A72) — before, the part decoded up to the fault was painted and referred to
+            // docs/FEHLERGEDAECHTNIS.md, No. 776; S-A A72), also without /EndOfLine true; the part decoded up to the fault is neither painted nor
+            // referred to
             var damagedRow = output.AsSpan((row - 1) * rowBytes, rowBytes);
             if (row >= 2 && !previousDamaged)
             {
@@ -145,10 +207,31 @@ internal static class CcittFax
         // An exit code of the uncompressed mode (without pixels) after a last row the mode filled, and an EOFB after the last row, still belong
         // to the data
         if (row == maxRows && carry is { Active: true, Whites: 0, Black: false, Exit: false } && reader.Peek(8) >> 1 == 1) reader.Skip(8);
-        if (row == maxRows && reader.TryEol()) reader.TryEol();
+        // An end mark is two EOLs: the EOFB (ITU-T T.6, 2.4.1.1) or the start of an RTC (ITU-T T.4, 4.1.4). One EOL alone is none: zero fill
+        // bits and the first bits of whatever follows — the next bitplane of a JBIG2 halftone region without its EOFB (ITU-T T.88, C.5) —
+        // can look like one, and taking it would put the end past the start of that plane; the end then stays before it
+        // (docs/FEHLERGEDAECHTNIS.md, No. 1503)
+        if (row == maxRows)
+        {
+            var beforeTheMark = reader.Position;
+            if (reader.TryEol())
+            {
+                endMark = reader.TryEol();
+                if (!endMark && !reader.AtEnd) reader.Seek(beforeTheMark);
+            }
+        }
         endBit = reader.Position;
+        uncompressed = reader.Uncompressed;
 
-        if (expected == 0 && output.Length != row * rowBytes) Array.Resize(ref output, row * rowBytes);
+        if (reader.Deviates || (!endMark && row < needed)) truncated = true;
+        whole = firstDamaged < 0 ? row : firstDamaged;
+        var rows = Math.Max(row, keepRows);
+        if (expected == 0 && output.Length != (long)rows * rowBytes)
+        {
+            var old = output.Length;
+            Array.Resize(ref output, rows * rowBytes);
+            if (output.Length > old) output.AsSpan(old).Fill(white);
+        }
         return output;
     }
 
@@ -172,6 +255,7 @@ internal static class CcittFax
             var run = ReadRun(ref reader, color);
             if (run < 0) return false;
             a0 += run;
+            if (a0 > columns) reader.Deviates = true;
             Add(changes, ref count, a0, columns);
             color ^= 1;
         }
@@ -241,12 +325,16 @@ internal static class CcittFax
                     var run2 = run1 < 0 ? -1 : ReadRun(ref reader, color ^ 1);
                     if (run2 < 0) return false;
                     var a1 = Math.Max(a0, 0) + run1;
+                    if (a1 + run2 > columns) reader.Deviates = true;
                     Add(changes, ref count, a1, columns);
                     a0 = a1 + run2;
                     Add(changes, ref count, a0, columns);
                     break;
                 case >= VerticalLeft3 and <= VerticalRight3:
-                    a0 = Math.Max(b1 + (mode >> 4) - Vertical0, Math.Max(a0, 0));
+                    // a1 lies right of a0 (on the imaginary element before the row: at 0 or right of it) and within the row
+                    var vertical = b1 + (mode >> 4) - Vertical0;
+                    if (vertical > columns || (a0 < 0 ? vertical < 0 : vertical <= a0)) reader.Deviates = true;
+                    a0 = Math.Max(vertical, Math.Max(a0, 0));
                     Add(changes, ref count, a0, columns);
                     color ^= 1;
                     break;
@@ -264,13 +352,14 @@ internal static class CcittFax
     /// elements (white at an even count). In Group 4 (<paramref name="runsOn"/>) the last pixels of a row and the first of the next form one
     /// pattern (ITU-T T.6, 2.3.1): what does not fit goes into <paramref name="carry"/>, the row ends, and the next row goes on in the mode; in Group 3
     /// a row ends with its EOL, so pixels beyond it make the row damaged. At 11 zeros or more (an EOL, or the end of the data) the row ends
-    /// without taking them: complete where the mode filled it in Group 3, otherwise damaged (false). Reading the mode: FG 1020, decided by the
-    /// user on 23.11.2026; before, every extension made the row damaged.
+    /// without taking them: complete where the mode filled it in Group 3, otherwise damaged (false). The reading of the mode is the one
+    /// decided in docs/ENTSCHEIDUNGEN.md (docs/FEHLERGEDAECHTNIS.md, No. 1020).
     /// </summary>
     private static bool Uncompressed(ref BitReader reader, int[] changes, ref int count, ref int position, out int color, int columns,
         ref UncompressedCarry carry, bool runsOn)
     {
         color = count & 1;
+        reader.Uncompressed = true;
         while (true)
         {
             // the zeros of the code, counted without taking them: 11 or more are an EOL (or the end of the data), which stays for the
@@ -376,21 +465,31 @@ internal static class CcittFax
         else target |= mask;
     }
 
-    /// <summary>Reads the run length of one colour: make-up codes (≥ 64) up to the terminating code; −1 for an invalid code.</summary>
+    /// <summary>
+    /// Reads the run length of one colour: make-up codes (≥ 64) up to the terminating code; −1 for an invalid code or a sum beyond
+    /// <see cref="PdfLimits.MaxCcittRun"/>.
+    /// </summary>
     private static int ReadRun(ref BitReader reader, int color)
     {
         var table = color == 0 ? WhiteTable : BlackTable;
         var bits = color == 0 ? WhiteBits : BlackBits;
         var total = 0;
+        var makeup = 0;
         while (true)
         {
             var entry = table[reader.Peek(bits)];
             if (entry == 0) return -1;
             reader.Skip(entry & 0xF);
             var run = entry >> 4;
+            // a make-up code follows a make-up code only after 2 560 (ITU-T T.4, 4.1.1 and the note to Table 3b)
+            if (run >= 64)
+            {
+                if (makeup is not (0 or 2560)) reader.Deviates = true;
+                makeup = run;
+            }
             total += run;
             if (run < 64) return total;
-            if (total > 1 << 20) return -1;
+            if (total > PdfLimits.MaxCcittRun) return -1;
         }
     }
 
@@ -400,6 +499,12 @@ internal static class CcittFax
     {
         private readonly long _end = (long)end * 8;
         private long _pos = (long)start * 8;
+
+        /// <summary>Whether the uncompressed mode was entered.</summary>
+        public bool Uncompressed { get; set; }
+
+        /// <summary>Whether the data broke ITU-T T.4 or ITU-T T.6 where the rows still have one reading (see <see cref="Run"/>).</summary>
+        public bool Deviates { get; set; }
 
         public readonly bool AtEnd => _pos >= _end;
 
@@ -416,6 +521,9 @@ internal static class CcittFax
         private readonly int Byte(int i) => (uint)i < (uint)end ? data[i] : 0;
 
         public void Skip(int n) => _pos += n;
+
+        /// <summary>Goes back to a position <see cref="Position"/> gave.</summary>
+        public void Seek(long position) => _pos = position;
 
         public int ReadBit()
         {
@@ -469,7 +577,7 @@ internal static class CcittFax
         private readonly int Bit(long p) => (data[(int)(p >> 3)] >> (7 - (int)(p & 7))) & 1;
     }
 
-    // ------------------------------------------------------------ Code tables (ITU-T T.4, Tables 1–4)
+    // ------------------------------------------------------------ Code tables (ITU-T T.4, Tables 2, 3a, 3b and 4)
 
     private const int Pass = 1, Horizontal = 2, VerticalLeft3 = 3, Vertical0 = 6, VerticalRight3 = 9;
 

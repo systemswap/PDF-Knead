@@ -189,13 +189,24 @@ public sealed class JpegDecoderTests
             JpegDecoder.Decode(Jpeg(Dqt, Sof(0xC0, 16, 8), Dht, odd, [0x00])).Samples);
     }
 
-    /// <summary>S-A A97: a quantisation table of 16-bit values in an 8-bit process (T.81, B.2.4.1) — read with its values.</summary>
+    /// <summary>
+    /// S-A A97: a quantisation table of 16-bit values in an 8-bit process (ITU-T T.81, B.2.4.1) — read with its values. One block whose DC
+    /// difference is +10 (category 4): with a DC step of 20 the samples are 128 + 10 × 20 / 8 = 153 in the 16-bit form as in the 8-bit form of the
+    /// same table (reading the 16-bit entries as bytes would take the step 0, then 1, and give 129); a step of 256, which only the 16-bit form
+    /// holds, gives white.
+    /// </summary>
     [Fact]
     public void Tolerance_SixteenBitQuantisationTable()
     {
-        byte[] values = [0x10, .. Enumerable.Range(0, 64).SelectMany(_ => new byte[] { 0, 1 })];
-        var image = JpegDecoder.Decode(Jpeg(Segment(0xDB, values), Sof(0xC0, 16, 8), Dht, Sos, [0x00]));
-        Assert.All(image.Samples, v => Assert.Equal(128, v));
+        // DC: one code of length 1 for category 4; AC: one code of length 1 for end of block. Bits: 0, 1010 (+10), 0, padding 1s
+        var dht = Segment(0xC4, [.. Table(0x00, 1, 4), .. Table(0x10, 1, 0)]);
+        byte[] Image(byte[] table) => JpegDecoder.Decode(Jpeg(Segment(0xDB, table), Sof(0xC0, 8, 8), dht, Sos, [0b0101_0011])).Samples;
+        byte[] Sixteen(int dc) => [0x10, (byte)(dc >> 8), (byte)dc, .. Enumerable.Range(1, 63).SelectMany(_ => new byte[] { 0, 3 })];
+
+        var eight = Image([0x00, 20, .. Enumerable.Repeat((byte)3, 63)]);
+        Assert.All(eight, v => Assert.Equal(153, v));
+        Assert.Equal(eight, Image(Sixteen(20)));
+        Assert.All(Image(Sixteen(256)), v => Assert.Equal(255, v));
     }
 
     /// <summary>S-A A98: a Huffman code of only one bits (T.81, C: reserved as a prefix) — used as written.</summary>
@@ -345,7 +356,10 @@ public sealed class JpegDecoderTests
         Assert.Equal((16, 8), (image.Width, image.Height));
     }
 
-    /// <summary>S-A A100: a restart marker with another number than the next (T.81, B.2.1) — taken, the interval goes on, reported as damaged.</summary>
+    /// <summary>
+    /// S-A A100: a restart marker with another number than the next (T.81, B.2.1) right after the data of its interval — taken, the interval
+    /// goes on, reported as damaged.
+    /// </summary>
     [Fact]
     public void Tolerance_RestartMarkerOutOfOrder()
     {

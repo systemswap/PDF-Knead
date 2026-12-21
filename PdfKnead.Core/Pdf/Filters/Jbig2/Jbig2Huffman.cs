@@ -49,8 +49,12 @@ internal sealed class Jbig2Huffman
     {
         _lines = [.. lines];
         var maxLength = 0;
-        foreach (var l in _lines) maxLength = Math.Max(maxLength, l.PrefixLength);
-        if (maxLength > 32) throw new Jbig2Exception("JBIG2: Huffman-Tabelle");
+        foreach (var l in _lines)
+        {
+            maxLength = Math.Max(maxLength, l.PrefixLength);
+            HasOob |= l.Kind == Kind.Oob && l.PrefixLength > 0;
+        }
+        if (maxLength > PdfLimits.MaxJbig2PrefixLength) throw new Jbig2Exception("JBIG2: Huffman-Tabelle");
         var counts = new int[maxLength + 1];
         foreach (var l in _lines) counts[l.PrefixLength]++;
         counts[0] = 0;
@@ -90,7 +94,14 @@ internal sealed class Jbig2Huffman
         }
     }
 
-    /// <summary>Decodes the next value; null = OOB.</summary>
+    /// <summary>Whether the table has an out-of-band value (ITU-T T.88, B.2, HTOOB) that has a code.</summary>
+    public bool HasOob { get; private set; }
+
+    /// <summary>
+    /// Decodes the next value; null = OOB. Every value of a table lies between −2^31 and 2^31 − 1 (ITU-T T.88, B.2, sentence 5); one beyond
+    /// (only the range lines of 32 bits reach there) is damage. The value is exact — held to ±(2^30 − 1), it would change without a word,
+    /// which no rule of the norm allows (docs/FEHLERGEDAECHTNIS.md, No. 1450); the callers reckon in 64 bits where a sum could leave 32.
+    /// </summary>
     public int? Decode(Jbig2BitReader reader)
     {
         var node = 0;
@@ -107,7 +118,7 @@ internal sealed class Jbig2Huffman
             if (line.Kind == Kind.Oob) return null;
             var offset = reader.ReadBits(line.RangeLength);
             var value = line.Kind == Kind.Lower ? line.Low - offset : line.Low + offset;
-            return (int)Math.Clamp(value, int.MinValue / 2, int.MaxValue / 2);
+            return value is >= int.MinValue and <= int.MaxValue ? (int)value : throw new Jbig2Exception("JBIG2: Wert außerhalb der Tabelle");
         }
     }
 
@@ -124,27 +135,38 @@ internal sealed class Jbig2Huffman
         return new Jbig2Huffman(lines);
     }
 
-    /// <summary>Builds a custom table from a table segment (ITU-T T.88, 7.4.13, B.2).</summary>
-    public static Jbig2Huffman FromSegment(byte[] data, int start, int end)
+    /// <summary>
+    /// Builds a custom table from a table segment (ITU-T T.88, 7.4.13, B.2). The lines are read as B.2 steps 5 to 5d say: one line, then the
+    /// test whether its range reaches HTHIGH — checked before the first line, a segment with HTLOW not below HTHIGH read no line, and every
+    /// field after lay one line off. A range length over 32 leaves the values of B.2 sentence 5 and is damage: C# shifts a 64-bit value by
+    /// the low six bits of the count only, so 64 added 1 and 63 a negative number (docs/FEHLERGEDAECHTNIS.md, No. 1450). The lines are paid
+    /// for (<see cref="Jbig2Budget.TableLines"/>); the reserved bit 7 of the flags is passed over (S-A A319).
+    /// </summary>
+    public static Jbig2Huffman FromSegment(byte[] data, int start, int end, Jbig2Budget budget)
     {
         var flags = Jbig2Read.U8(data, start, end);
+        if ((flags & 0x80) != 0) budget.Deviate("reserved", damage: false);
         var hasOob = (flags & 1) != 0;
         var prefixBits = ((flags >> 1) & 7) + 1;
         var rangeBits = ((flags >> 4) & 7) + 1;
         long low = Jbig2Read.I32(data, start + 1, end), high = Jbig2Read.I32(data, start + 5, end);
         var reader = new Jbig2BitReader(data, start + 9, end);
         var lines = new List<Line>();
-        for (var current = low; current < high;)
+        var current = low;
+        do
         {
             var prefix = (int)reader.ReadBits(prefixBits);
             var range = (int)reader.ReadBits(rangeBits);
+            if (range > 32) throw new Jbig2Exception("JBIG2: Huffman-Tabelle");
             lines.Add(new Line(prefix, range, current, Kind.Normal));
             current += 1L << range;
-            if (lines.Count > 1 << 16) throw new Jbig2Exception("JBIG2: Huffman-Tabelle");
+            if (lines.Count > PdfLimits.MaxJbig2TableLines) throw new Jbig2Exception("JBIG2: zu viele Tabellenzeilen");
         }
+        while (current < high);
         lines.Add(new Line((int)reader.ReadBits(prefixBits), 32, low - 1, Kind.Lower));
         lines.Add(new Line((int)reader.ReadBits(prefixBits), 32, high, Kind.Upper));
         if (hasOob) lines.Add(new Line((int)reader.ReadBits(prefixBits), 0, 0, Kind.Oob));
+        budget.TableLines(lines.Count);
         return new Jbig2Huffman(lines);
     }
 

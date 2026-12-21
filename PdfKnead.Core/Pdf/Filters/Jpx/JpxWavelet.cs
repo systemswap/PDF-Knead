@@ -14,14 +14,20 @@ internal static class JpxWavelet
     /// <summary>Columns are processed in strips of this width: whole rows of the strip at once (cache, vectors).</summary>
     private const int Strip = 32;
 
+    /// <summary>At most one worker per core, each with its own buffer: the buffers a level needs are known before it runs.</summary>
+    private static readonly ParallelOptions Workers = new() { MaxDegreeOfParallelism = Environment.ProcessorCount };
+
     /// <summary>
     /// Applies the inverse wavelet transform to a tile-component up to resolution <see cref="JpxTileComponent.Keep"/>, in place: in single
     /// precision, or in double precision where the tile-component has the exact store (<see cref="JpxTileComponent.Exact"/>).
     /// </summary>
-    public static void Inverse(JpxTileComponent tc)
+    /// <param name="tc">The tile-component.</param>
+    /// <param name="state">The budget the buffers of the rows and columns count against; null in tests of the transform alone.</param>
+    /// <exception cref="JpxException">The buffers do not fit into the memory budget of <paramref name="state"/>.</exception>
+    public static void Inverse(JpxTileComponent tc, JpxDecodeState? state = null)
     {
-        if (tc.Exact is { } exact) Inverse<double, ExactLifting>(tc, exact);
-        else Inverse<float, SingleLifting>(tc, tc.Data);
+        if (tc.Exact is { } exact) Inverse<double, ExactLifting>(tc, exact, state);
+        else Inverse<float, SingleLifting>(tc, tc.Data, state);
     }
 
     /// <summary>The lifting of one row and of one strip of columns, for the sample type of a store.</summary>
@@ -53,8 +59,10 @@ internal static class JpxWavelet
         }
     }
 
-    private static void Inverse<T, TLifting>(JpxTileComponent tc, T[] data) where T : struct where TLifting : struct, ILifting<T>
+    private static void Inverse<T, TLifting>(JpxTileComponent tc, T[] data, JpxDecodeState? state)
+        where T : struct where TLifting : struct, ILifting<T>
     {
+        var size = typeof(T) == typeof(double) ? 8 : 4;
         if (tc.Keep == 0) return;
         var top = tc.Resolutions[tc.Keep];
         var stride = top.Width;
@@ -72,6 +80,10 @@ internal static class JpxWavelet
             // Rows: low-pass on the left (lower.Width), high-pass on the right
             var oddX = (int)(res.X0 & 1);
             var lowWidth = lower.Width;
+            // the buffers of each worker count against the memory budget like the tile-component: those of the columns, (h + 8) · 32 values,
+            // reach at the top level about its size (docs/FEHLERGEDAECHTNIS.md, No. 1553)
+            var rowBytes = (long)Count(h, 16, parallel) * (w + 2 * Pad) * size;
+            state?.Reserve(rowBytes);
             Chunks(h, 16, parallel, () => new T[w + 2 * Pad], (from, to, line) =>
             {
                 for (var y = from; y < to; y++)
@@ -86,10 +98,13 @@ internal static class JpxWavelet
                     Array.Copy(line, Pad, data, row, w);
                 }
             });
+            state?.Release(rowBytes);
 
             // Columns in strips: low-pass at the top (lower.Height), high-pass at the bottom
             var oddY = (int)(res.Y0 & 1);
             var lowHeight = lower.Height;
+            var stripBytes = (long)Count((w + Strip - 1) / Strip, 1, parallel) * (h + 2 * Pad) * Strip * size;
+            state?.Reserve(stripBytes);
             Chunks((w + Strip - 1) / Strip, 1, parallel, () => new T[(h + 2 * Pad) * Strip], (from, to, buffer) =>
             {
                 for (var strip = from; strip < to; strip++)
@@ -105,8 +120,15 @@ internal static class JpxWavelet
                     for (var j = 0; j < h; j++) Array.Copy(buffer, (Pad + j) * Strip, data, j * stride + x0, s);
                 }
             });
+            state?.Release(stripBytes);
         }
     }
+
+    /// <summary>
+    /// How many buffers <see cref="Chunks"/> holds at once for <paramref name="count"/> items in pieces of <paramref name="chunk"/>.
+    /// </summary>
+    private static int Count(int count, int chunk, bool parallel) =>
+        parallel ? Math.Min(Workers.MaxDegreeOfParallelism, (count + chunk - 1) / chunk) : 1;
 
     /// <summary>Runs over [0, count) in pieces of <paramref name="chunk"/>, distributed over the cores; one buffer per thread.</summary>
     private static void Chunks<T>(int count, int chunk, bool parallel, Func<T[]> buffer, Action<int, int, T[]> body)
@@ -117,7 +139,7 @@ internal static class JpxWavelet
             return;
         }
         var pieces = (count + chunk - 1) / chunk;
-        Parallel.For(0, pieces, buffer, (i, _, b) =>
+        Parallel.For(0, pieces, Workers, buffer, (i, _, b) =>
         {
             body(i * chunk, Math.Min(count, (i + 1) * chunk), b);
             return b;
@@ -132,6 +154,7 @@ internal static class JpxWavelet
     {
         if (n == 1)
         {
+            // a single value (ITU-T T.800, F.3.6, sentence 3), as in Lift (S-A A334)
             if (odd == 1)
                 for (var c = 0; c < s; c++) b[Pad * Strip + c] = reversible ? MathF.Truncate(b[Pad * Strip + c] / 2) : b[Pad * Strip + c] / 2;
             return;
@@ -209,7 +232,8 @@ internal static class JpxWavelet
     {
         if (n == 1)
         {
-            // A single high-pass value (ITU-T T.800, F.3.7)
+            // A single value (ITU-T T.800, F.3.6, sentence 3): kept at an even position, halved at an odd one — with the reversible filter towards
+            // zero, read and not reported (S-A A334)
             if (odd == 1) x[Pad] = reversible ? MathF.Truncate(x[Pad] / 2) : x[Pad] / 2;
             return;
         }
@@ -256,7 +280,7 @@ internal static class JpxWavelet
     {
         if (n == 1)
         {
-            // A single high-pass value (ITU-T T.800, F.3.7)
+            // A single value (ITU-T T.800, F.3.6, sentence 3), halved towards zero at an odd position (S-A A334)
             if (odd == 1) x[Pad] = Math.Truncate(x[Pad] / 2);
             return;
         }
@@ -280,6 +304,7 @@ internal static class JpxWavelet
     {
         if (n == 1)
         {
+            // a single value (ITU-T T.800, F.3.6, sentence 3), as in Lift (S-A A334)
             if (odd == 1)
                 for (var c = 0; c < s; c++) b[Pad * Strip + c] = Math.Truncate(b[Pad * Strip + c] / 2);
             return;

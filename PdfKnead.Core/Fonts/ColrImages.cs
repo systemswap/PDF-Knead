@@ -30,6 +30,9 @@ internal sealed class ColrImages : IGlyphImages
     /// <inheritdoc/>
     public int PixelsPerEm => Ppem;
 
+    /// <inheritdoc/>
+    public bool UnknownCriticalChunk => false;   // layers of outlines, no images
+
     /// <summary>Reads the colour glyphs of the font.</summary>
     /// <param name="font">The font.</param>
     /// <returns>The source, or null if the font has no usable COLR version 0 records with CPAL.</returns>

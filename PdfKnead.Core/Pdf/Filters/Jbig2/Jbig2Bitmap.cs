@@ -67,15 +67,27 @@ internal sealed class Jbig2Bitmap
     /// XNOR, REPLACE); parts outside are clipped. Works byte by byte: eight source bits at once
     /// per destination byte.
     /// </summary>
-    public void Compose(Jbig2Bitmap source, long x, long y, int op)
+    public void Compose(Jbig2Bitmap source, long x, long y, int op) => Walk(source, x, y, op, -1);
+
+    /// <summary>
+    /// Whether composing <paramref name="source"/> at (x, y) with <paramref name="op"/> gives other pixels than with <paramref name="other"/>;
+    /// the bitmap stays as it is.
+    /// </summary>
+    public bool Differs(Jbig2Bitmap source, long x, long y, int op, int other) => !Walk(source, x, y, op, other);
+
+    /// <summary>
+    /// Composes with <paramref name="op"/> where <paramref name="other"/> is negative, otherwise compares the results of both operators
+    /// without writing; false as soon as they differ.
+    /// </summary>
+    private bool Walk(Jbig2Bitmap source, long x, long y, int op, int other)
     {
         // Compare first, then narrow to int: otherwise a position above int.MaxValue (crafted file) would become negative (found by fuzzing)
-        if (x >= Width || y >= Height || x + source.Width <= 0 || y + source.Height <= 0) return;
+        if (x >= Width || y >= Height || x + source.Width <= 0 || y + source.Height <= 0) return true;
         var x0 = (int)Math.Max(0, x);
         var x1 = (int)Math.Min(Width, x + source.Width);
         var y0 = (int)Math.Max(0, y);
         var y1 = (int)Math.Min(Height, y + source.Height);
-        if (x0 >= x1 || y0 >= y1) return;
+        if (x0 >= x1 || y0 >= y1) return true;
         int firstByte = x0 >> 3, lastByte = (x1 - 1) >> 3;
         var firstMask = (byte)(0xFF >> (x0 & 7));
         var lastMask = (byte)(0xFF << (7 - ((x1 - 1) & 7)));
@@ -90,17 +102,23 @@ internal sealed class Jbig2Bitmap
                 var mask = (byte)((b == firstByte ? firstMask : 0xFF) & (b == lastByte ? lastMask : 0xFF));
                 var s = Gather(src, srcRow, srcStride, (int)(b * 8L - x));
                 ref var d = ref Data[dstRow + b];
-                d = op switch
-                {
-                    Or => (byte)(d | (s & mask)),
-                    And => (byte)(d & (s | ~mask)),
-                    Xor => (byte)(d ^ (s & mask)),
-                    Xnor => (byte)(d ^ (~s & mask)),
-                    _ => (byte)((d & ~mask) | (s & mask)),
-                };
+                var result = Combine(d, s, mask, op);
+                if (other < 0) d = result;
+                else if (result != Combine(d, s, mask, other)) return false;
             }
         }
+        return true;
     }
+
+    /// <summary>The destination byte <paramref name="d"/> combined with the source bits <paramref name="s"/> under <paramref name="mask"/>.</summary>
+    private static byte Combine(byte d, int s, byte mask, int op) => op switch
+    {
+        Or => (byte)(d | (s & mask)),
+        And => (byte)(d & (s | ~mask)),
+        Xor => (byte)(d ^ (s & mask)),
+        Xnor => (byte)(d ^ (~s & mask)),
+        _ => (byte)((d & ~mask) | (s & mask)),
+    };
 
     /// <summary>Eight source pixels from column <paramref name="sx"/> (which may lie to the left of the image) as one byte.</summary>
     private static int Gather(byte[] data, int rowOffset, int stride, int sx)
@@ -131,11 +149,9 @@ internal static class Jbig2Read
     /// <summary>Returns a count as int; beyond the limit it is nonsense and an error.</summary>
     public static int Count(uint value, int limit) => value <= limit ? (int)value : throw new Jbig2Exception("JBIG2: Anzahl zu groß");
 
-    /// <summary>⌈log2 n⌉ (0 for n ≤ 1).</summary>
-    public static int CeilLog2(long n)
-    {
-        var bits = 0;
-        while ((1L << bits) < n) bits++;
-        return bits;
-    }
+    /// <summary>
+    /// ⌈log2 n⌉ (0 for n ≤ 1; ITU-T T.88, 4.3). Counted from the leading zeros: shifting 1 left until it reached n never ended for n above
+    /// 2^62, as C# shifts by the low six bits of the count only (docs/FEHLERGEDAECHTNIS.md, No. 1498).
+    /// </summary>
+    public static int CeilLog2(long n) => n <= 1 ? 0 : 64 - (int)long.LeadingZeroCount(n - 1);
 }

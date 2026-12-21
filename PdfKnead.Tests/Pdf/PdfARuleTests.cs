@@ -124,9 +124,9 @@ public sealed partial class PdfARuleTests
     }
 
     /// <summary>
-    /// ISO 32000-2, F.3.3 (ISO 32000-1, F.2.2): the linearization dictionary lies wholly within the first 1 024 bytes — the file of the case
+    /// ISO 32000-2, F.3.3 (ISO 32000-1, F.3.3): the linearization dictionary lies wholly within the first 1 024 bytes — the file of the case
     /// „FileIdLinearized“ with a comment of 1 100 bytes before it is not linearized, so the /ID of the first page's trailer is not compared with
-    /// the last one. Before a dictionary further on still counted (M3, Annex F, 23.11.2026). Without the comment the rule is found.
+    /// the last one (docs/FEHLERGEDAECHTNIS.md, No. 1026). Without the comment the rule is found.
     /// </summary>
     [Fact]
     public void LinearizationDictionaryBeyond1024Bytes_NotReadAsLinearized()

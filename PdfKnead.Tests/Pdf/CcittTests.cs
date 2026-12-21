@@ -102,9 +102,8 @@ public sealed class CcittTests
     }
 
     /// <summary>
-    /// ITU-T T.4, 4.2.3: fill bits — zeros of any number — may stand before every EOL; the rows are the same as without them, one-dimensional
-    /// (/K 0) and mixed (/K > 0, the tag bit after the EOL). Before no test had more than the eleven zeros of the EOL (Bericht M2, Zeile 222
-    /// aufgeteilt, 20.11.2026).
+    /// ITU-T T.4, 4.1.3 and 4.2.3: fill bits — zeros of any number, also more than the eleven of the EOL — may stand before every EOL; the
+    /// rows are the same as without them, one-dimensional (/K 0, 4.1.3) and mixed (/K > 0, 4.2.3, the tag bit after the EOL).
     /// </summary>
     [Theory]
     [InlineData(0)]
@@ -133,8 +132,8 @@ public sealed class CcittTests
     }
 
     /// <summary>
-    /// ITU-T T.4, 4.2.1.3.3 and T.6, 2.2.4: the end of a row may be coded as a1 or as a2 — here in horizontal mode as a2: white 2, black 6
-    /// (black run 6 is „0010“) ends the row of 8 columns; read as 1100 0000; Group 4 and the two-dimensional row of Group 3 (/K 2, after a
+    /// ITU-T T.4, 4.2.1.3.4, sentence 9, and T.6, 2.2.4: the end of a row may be coded as a1 or as a2 — here in horizontal mode as a2: white 2, black
+    /// 6 (black run 6 is „0010“) ends the row of 8 columns; read as 1100 0000; Group 4 and the two-dimensional row of Group 3 (/K 2, after a
     /// one-dimensional row with the same runs). The end as a1 in vertical mode: Group4_UsesTheLineAbove_AndEndsAtEofb.
     /// </summary>
     [Fact]
@@ -195,8 +194,8 @@ public sealed class CcittTests
 
     /// <summary>
     /// ISO 32000-2, 7.4.6, Table 11 (DamagedRowsBeforeError): a tolerated damaged row is found up to the next EOL and replaced by the previous
-    /// row if that one was not damaged, else by a white row — and the next two-dimensional row refers to what replaced it. Before, the part of
-    /// the damaged row decoded up to the fault was painted and served as the reference row (docs/FEHLERGEDAECHTNIS.md, No. 776).
+    /// row if that one was not damaged, else by a white row — and the next two-dimensional row refers to what replaced it; the part of the
+    /// damaged row decoded up to the fault is neither painted nor the reference row (docs/FEHLERGEDAECHTNIS.md, No. 776).
     /// </summary>
     [Fact]
     public void Group3_DamagedRows_PreviousRowOrWhite()
@@ -235,8 +234,8 @@ public sealed class CcittTests
         Assert.Equal(0xFF, result.Data[2]);
     }
 
-    // Tables 1/T.4 (terminating codes, run lengths 0–63) and 2/T.4 (make-up codes, 64–1728, and the extended ones from 1792 to 2560 that both
-    // colours share), as T.4, 4.1.2 and TIFF 6.0, section 10 give them: data of the tables, one code word per run length
+    // Tables 2 (terminating codes, run lengths 0–63), 3a (make-up codes, 64–1728) and 3b (the extended make-up codes from 1792 to 2560 that
+    // both colours share) of T.4, 4.1.1 — Tables 1/T.4 and 2/T.4 of the edition TIFF 6.0, section 10 names: one code word per run length
     private static readonly string[] WhiteTerminatingOfT4 =
     [
         "00110101", "000111", "0111", "1000", "1011", "1100", "1110", "1111", "10011", "10100", "00111", "01000", "001000", "000011", "110100",
@@ -280,12 +279,12 @@ public sealed class CcittTests
     ];
 
     /// <summary>
-    /// T.4, 4.1.2 and TIFF 6.0, section 10: every code word of the run-length tables — white and black terminating codes 0–63, make-up codes
-    /// 64–1728 per colour, the extended make-up codes 1792–2560 — is the one the reader and the Group 4 writer use (each entry of the tables a
-    /// check of its own).
+    /// T.4, 4.1.1 (Tables 2, 3a and 3b; Tables 1/T.4 and 2/T.4 in TIFF 6.0, section 10): every code word of the run-length tables — white and black
+    /// terminating codes 0–63, make-up codes 64–1728 per colour, the extended make-up codes 1792–2560 — is the one the reader and the Group 4 writer
+    /// use (each entry of the tables a check of its own).
     /// </summary>
     [Fact]
-    public void CodeTables_AsTables1And2OfT4()
+    public void CodeTables_AsTables2And3OfT4()
     {
         Assert.Equal(WhiteTerminatingOfT4, CcittFax.WhiteTerminating);
         Assert.Equal(BlackTerminatingOfT4, CcittFax.BlackTerminating);
@@ -338,12 +337,11 @@ public sealed class CcittTests
     }
 
     /// <summary>
-    /// T.4, 4.2.1.3.3, Table 5 (decided by the user on 23.11.2026): the uncompressed mode. One-dimensional, 16 pixels: entrance 000000001111,
-    /// then 1 (black), 01 (white, black), 000001 (five white), 00001 (four white, black), exit 00000001 with one white pixel and tag 0 (white
-    /// next), then the runs white 1 and black 1 — the row black, white, black, nine white, black, two white, black. Two-dimensional (Group 4),
-    /// 8 pixels: entrance 0000001111, then patterns and an exit as below. Before, the row was
-    /// damaged. (Two-dimensional since the probe of 23.11.2026: 01, 1, 0001, exit 00000001 with one white pixel and tag 0 — white, black,
-    /// black, three white, black, white; the exit fills the row.)
+    /// T.4, 4.2.1.3.3, Table 5: the uncompressed mode, read and not taken as damage (docs/FEHLERGEDAECHTNIS.md, No. 1020). One-dimensional, 16
+    /// pixels: entrance 000000001111, then 1 (black), 01 (white, black), 000001 (five white), 00001 (four white, black), exit 00000001 with one white
+    /// pixel and tag 0 (white next), then the runs white 1 and black 1 — the row black, white, black, nine white, black, two white, black.
+    /// Two-dimensional (Group 4), 8 pixels: entrance 0000001111, then 01, 1, 0001 and the exit 00000001 with one white pixel and tag 0 — white,
+    /// black, black, three white, black, white; the exit fills the row.
     /// </summary>
     [Fact]
     public void UncompressedMode_AsTable5_OneAndTwoDimensional()
@@ -411,9 +409,9 @@ public sealed class CcittTests
     }
 
     /// <summary>
-    /// T.4, Probe 23.11.2026, B1: an EOL inside the uncompressed mode ends the row without being taken, so Group 3 resynchronises at it. 4
+    /// T.4, 4.2.1.3.3 (Table 5): an EOL inside the uncompressed mode ends the row without being taken, so Group 3 resynchronises at it. 4
     /// pixels, /K 0: row 1 enters the mode, one black pixel, EOL — damaged, a white row; row 2 white 0, black 4; row 3 in the mode 01, 01 and
-    /// the EOL right after — the mode filled the row, so it is complete. Before, the EOL of row 1 was taken and row 2 was lost.
+    /// the EOL right after — the mode filled the row, so it is complete. The EOL of row 1 is not taken, so row 2 is not lost.
     /// </summary>
     [Fact]
     public void UncompressedMode_EolInsideTheMode_ResynchronisesAtIt()
@@ -498,9 +496,9 @@ public sealed class CcittTests
     }
 
     /// <summary>
-    /// Probe T.6, B1 (an own decision, 23.11.2026): with /EncodedByteAlign a pattern of the uncompressed mode running over the row end is not
-    /// aligned in between. 4 pixels: 1, 01, 0001 (white, white, black go on), then 1 fills row 2 — black, white, black, white and white, white,
-    /// black, black. Aligning after the 17 bits of row 1 would skip the codes of row 2 and leave it damaged.
+    /// T.6, 2.3.1 (an own reading, docs/FEHLERGEDAECHTNIS.md, No. 1020): with /EncodedByteAlign a pattern of the uncompressed mode running over the
+    /// row end is not aligned in between. 4 pixels: 1, 01, 0001 (white, white, black go on), then 1 fills row 2 — black, white, black, white and
+    /// white, white, black, black. Aligning after the 17 bits of row 1 would skip the codes of row 2 and leave it damaged.
     /// </summary>
     [Fact]
     public void UncompressedMode_RunsOnWithoutAlignment_EncodedByteAlign()
@@ -514,12 +512,11 @@ public sealed class CcittTests
     }
 
     /// <summary>
-    /// Probe T.6, B11 (an own decision, 23.11.2026): the tag bit gives the colour of the run that starts where the exit leaves the mode. 4 pixels,
-    /// Group 4. A row the mode filled (1, 001), the next row exits at once with two white pixels and tag 1 (000000001 1), then V(0): rows black,
-    /// white, white, black and white, white, black, black. An exit whose white pixels run over the row end (1, 01, 0000000001 1: one white fits,
-    /// two go on), then V(0) twice (b1 lies where row 1 turns white): rows black, white, black, white and white, white, black, white. Where an
-    /// exit ends exactly at the row end, its
-    /// tag has no run in that row and the next row starts as T.6, 2.2.5.1.
+    /// T.6, 2.3.1 (an own reading, docs/FEHLERGEDAECHTNIS.md, No. 1020): the tag bit gives the colour of the run that starts where the exit leaves
+    /// the mode. 4 pixels, Group 4. A row the mode filled (1, 001), the next row exits at once with two white pixels and tag 1 (000000001 1), then
+    /// V(0): rows black, white, white, black and white, white, black, black. An exit whose white pixels run over the row end (1, 01, 0000000001 1:
+    /// one white fits, two go on), then V(0) twice (b1 lies where row 1 turns white): rows black, white, black, white and white, white, black, white.
+    /// Where an exit ends exactly at the row end, its tag has no run in that row and the next row starts as T.6, 2.2.5.1.
     /// </summary>
     [Fact]
     public void UncompressedMode_ExitOverTheRowEnd_TagInTheNextRow()
@@ -531,9 +528,9 @@ public sealed class CcittTests
     }
 
     /// <summary>
-    /// Probe T.6, B11: data that end on a byte boundary right after a pattern running over the row end — the carried pixels still come into the
+    /// T.6, 2.3.1: data that end on a byte boundary right after a pattern running over the row end — the carried pixels still come into the
     /// next row, which they fill, so both rows are complete. 3 pixels, Group 4: 1, 1, 0001 (one white fits; white, white, black go on) in 16
-    /// bits. Before, the carried pixels were lost (a white row).
+    /// bits; the carried pixels are not lost (as a white row).
     /// </summary>
     [Fact]
     public void UncompressedMode_DataEndingAfterTheRowEnd_CarriedPixelsKept()
@@ -548,8 +545,8 @@ public sealed class CcittTests
     }
 
     /// <summary>
-    /// Probe T.6, B11: EOFB right after a row the uncompressed mode filled ends the data there (no extra white row, no damage); with the number of
-    /// rows known, an exit code without pixels after the last row still belongs to the data (the end lies behind it).
+    /// T.6, 2.3.1 and 2.4.1.1: EOFB right after a row the uncompressed mode filled ends the data there (no extra white row, no damage); with the
+    /// number of rows known, an exit code without pixels after the last row still belongs to the data (the end lies behind it).
     /// </summary>
     [Fact]
     public void UncompressedMode_FilledLastRow_EofbOrExitBelongToIt()

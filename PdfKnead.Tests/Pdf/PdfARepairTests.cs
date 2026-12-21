@@ -575,8 +575,8 @@ public sealed partial class PdfARepairTests
         profile1[7] = 2;   // Rsiz: Part 1 profile 1 — feature 4
         Assert.Equal(new byte[] { 0, 4, 0x40 }, PdfAJpeg2000.Wrap(profile1)![48..51]);
         var part2 = JpxRobustTests.Codestream(0, 64, 64, 4, 1, 0, 1, 0);
-        part2[6] = 0x80;   // Rsiz: capabilities of ISO/IEC 15444-2 — feature 6
-        Assert.Equal(new byte[] { 0, 6, 0x40 }, PdfAJpeg2000.Wrap(part2)![48..51]);
+        part2[6] = 0x80;   // Rsiz: capabilities of ISO/IEC 15444-2, none used beyond the JPX baseline — feature 72 (T.801 Cor.4, Table M.14)
+        Assert.Equal(new byte[] { 0, 72, 0x40 }, PdfAJpeg2000.Wrap(part2)![48..51]);
         var profile0 = JpxRobustTests.Codestream(0, 64, 64, 4, 1, 0, 1, 0);
         profile0[7] = 1;   // Rsiz: Part 1 profile 0 — nothing beyond JP2 and profile 0 but CMYK
         Assert.Equal(new byte[] { 1, 0x80, 0x80, 0, 1, 0, 55, 0x80, 0, 0 }, PdfAJpeg2000.Wrap(profile0)![40..50]);
@@ -621,9 +621,13 @@ public sealed partial class PdfARepairTests
         var cmyk = JpxRobustTests.Codestream(0, 64, 64, 4, 1, 0, 1, 0);
         Assert.Equal("DeviceCMYK", PdfAJpeg2000.DeviceSpace(cmyk));
         Assert.Equal("DeviceCMYK", PdfAJpeg2000.DeviceSpace(PdfAJpeg2000.Wrap(cmyk)!));
-        var rgb = PdfAJpeg2000.Wrap(JpxRobustTests.Codestream(0, 64, 64, 3, 1, 0, 1, 0))!;
-        Assert.Equal("DeviceRGB", PdfAJpeg2000.DeviceSpace(rgb));
-        rgb[70] = 2;   // the colour specification as an ICC profile (method 2): device-independent
+        var bareRgb = JpxRobustTests.Codestream(0, 64, 64, 3, 1, 0, 1, 0);
+        Assert.Equal("DeviceRGB", PdfAJpeg2000.DeviceSpace(bareRgb));
+        // the wrapper names sRGB, whose colorimetry IEC 61966-2-1 fixes: device-independent, as an ICC profile (method 2) is
+        // (docs/FEHLERGEDAECHTNIS.md, No. 1558)
+        var rgb = PdfAJpeg2000.Wrap(bareRgb)!;
+        Assert.Null(PdfAJpeg2000.DeviceSpace(rgb));
+        rgb[70] = 2;
         Assert.Null(PdfAJpeg2000.DeviceSpace(rgb));
 
         foreach (var data in new[] { cmyk, PdfAJpeg2000.Wrap(cmyk)! })

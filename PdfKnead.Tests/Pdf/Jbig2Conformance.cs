@@ -5,26 +5,24 @@ using PdfKnead.Core.Pdf.Filters.Jbig2;
 namespace PdfKnead.Tests.Pdf;
 
 /// <summary>
-/// JBIG2 probe run (not part of the normal test run; PDFKNEAD_PRUEFUNG=jbig2): the conformance data of ITU-T T.88 (08/2018), Annex K
-/// (TT1–TT10), against their reconstructed images. Data: the software archive of T.88 as the ITU publishes it, unpacked into the norm folder
+/// The conformance data of ITU-T T.88 (08/2018), Annex K (TT1–TT10), against their reconstructed images, skipped where the data are missing
+/// (Jbig2ConformanceFactAttribute). Data: the software archive of T.88 as the ITU publishes it, unpacked into the norm folder
 /// (Normen-ISO/grundlagen/bildformate/t88-2018-software/pruefdaten, not in Git; docs/normabgleich/M2-filter.md, paragraph M2d). Each page is
 /// decoded on its own, as PDF embeds it (the page's segments and those of page 0), and compared pixel by pixel; TT8 uses the colour
-/// extension of Amd. 3, which ISO 32000-2, 7.4.7 does not allow, and must be refused. Report written to %TEMP%\pdf-knead-jbig2.txt.
+/// extension (ITU-T T.88, 6.2.7), which ISO 32000-2, 7.4.7 does not allow, and must be refused. Report written to %TEMP%\pdf-knead-jbig2.txt.
 /// Page 1 of TT1, TT2 to TT7 and TT6 were written by the sample software of T.88 against the standard (docs/normabgleich/sonderregeln.md,
 /// S-C C09): its encoder writes the export runs of every arithmetic symbol dictionary as 0, 0 (6.5.10 asks for runs over all symbols), its
 /// text regions in TT2 to TT7 refer to no symbol dictionary (7.4.3.1), and it builds the symbol ID codes of a Huffman text region its own
 /// way (7.4.3.1.7); its own decoder makes up for it. On those pages the generic region is checked against the reference image wherever no
-/// other region is drawn over it — the extended template of Amd. 2 (TT7) included; the symbol and text features are covered by the test
+/// other region is drawn over it — the extended template (6.2.5.3, Figure 3(b); TT7) included; the symbol and text features are covered by the test
 /// files with expected images (Jbig2ExpectedImages).
 /// </summary>
 public sealed class Jbig2Conformance
 {
-    [Fact]
+    [Jbig2ConformanceFact]
     public void Conformance_AgainstReconstructedImages()
     {
-        if (Environment.GetEnvironmentVariable("PDFKNEAD_PRUEFUNG") != "jbig2") return;
         var folder = Folder();
-        Assert.True(Directory.Exists(folder), $"Prüfdaten fehlen: {folder}");
         var report = new StringBuilder();
         var failures = new List<string>();
         var genericImages = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
@@ -48,7 +46,7 @@ public sealed class Jbig2Conformance
                 var image = Jbig2Decoder.Decode(pages[k], null, width, height, ref truncated);
                 if (name.EndsWith("_TT8", StringComparison.Ordinal))
                 {
-                    // colour extension (Amd. 3): refused, not drawn
+                    // colour extension (ITU-T T.88, 6.2.7): refused, not drawn
                     report.AppendLine($"{label,-32} {(truncated ? "abgelehnt (Farberweiterung, in PDF nicht erlaubt)" : "GELESEN — erwartet: abgelehnt")}");
                     if (!truncated) failures.Add($"{label}: Farberweiterung nicht abgelehnt");
                     continue;
@@ -82,7 +80,7 @@ public sealed class Jbig2Conformance
             }
         }
         // the generic regions of TT2 to TT7 encode the same bitmap with template 0 (TT2, TT3, TT5), template 1 (TT4) and the extended template
-        // of Amd. 2 (TT7): decoded alike, they show each template read right — the extended one included (docs/FEHLERGEDAECHTNIS.md, No. 966)
+        // (TT7): decoded alike, they show each template read right — the extended one included (docs/FEHLERGEDAECHTNIS.md, No. 966)
         foreach (var n in new[] { "codeStreamTest1_TT2", "codeStreamTest1_TT3", "codeStreamTest1_TT4", "codeStreamTest1_TT5", "codeStreamTest1_TT7" })
             if (!genericImages.ContainsKey(n)) failures.Add($"{n}: generische Region nicht gelesen");
         if (genericImages.TryGetValue("codeStreamTest1_TT2", out var first))
@@ -96,7 +94,7 @@ public sealed class Jbig2Conformance
         Assert.True(failures.Count == 0, string.Join("; ", failures));
     }
 
-    private static string Folder([System.Runtime.CompilerServices.CallerFilePath] string source = "")
+    internal static string Folder([System.Runtime.CompilerServices.CallerFilePath] string source = "")
     {
         // from this source file (the build output lies outside the project, under %LOCALAPPDATA%)
         for (var dir = new DirectoryInfo(Path.GetDirectoryName(source) ?? AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
@@ -109,14 +107,14 @@ public sealed class Jbig2Conformance
 
     /// <summary>
     /// Splits a stand-alone JBIG2 file in sequential organisation (T.88, D.1) into the embedded organisation of PDF, one stream per page: the
-    /// segments of page 0 and of that page in their order, without the file header and without end-of-page and end-of-file segments
-    /// (ISO 32000-2, 7.4.7).
+    /// segments of page 0 and of that page in their order, without the file header and without end-of-page and end-of-file segments,
+    /// each associated with page 1, as in an image stream without globals (ISO 32000-2, 7.4.7, sentences 24, 28, 29).
     /// </summary>
     private static List<byte[]> Pages(byte[] d)
     {
         Assert.True(d.Length > 9 && d[0] == 0x97 && (d[8] & 1) == 1, "nur die sequenzielle Organisation");
         var p = 9 + ((d[8] & 2) == 0 ? 4 : 0);
-        var segments = new List<(uint Page, int Type, byte[] Bytes)>();
+        var segments = new List<(uint Page, int Type, byte[] Bytes, int PageAt, bool Wide)>();
         while (p < d.Length)
         {
             var start = p;
@@ -132,6 +130,7 @@ public sealed class Jbig2Conformance
             else p++;
             p += count * (number <= 256 ? 1 : number <= 65536 ? 2 : 4);
             uint page;
+            var pageAt = p - start;
             if ((flags & 0x40) != 0)
             {
                 page = BinaryPrimitives.ReadUInt32BigEndian(d.AsSpan(p));
@@ -141,10 +140,19 @@ public sealed class Jbig2Conformance
             var length = BinaryPrimitives.ReadUInt32BigEndian(d.AsSpan(p));
             Assert.NotEqual(0xFFFFFFFFu, length);
             p += 4 + (int)length;
-            segments.Add((page, flags & 0x3F, d[start..p]));
+            segments.Add((page, flags & 0x3F, d[start..p], pageAt, (flags & 0x40) != 0));
         }
         var pageNumbers = segments.Where(s => s.Type == 48).Select(s => s.Page).ToList();
-        return pageNumbers.Select(n => segments.Where(s => (s.Page == 0 || s.Page == n) && s.Type is not (49 or 51)).SelectMany(s => s.Bytes).ToArray()).ToList();
+        return pageNumbers.Select(n => segments.Where(s => (s.Page == 0 || s.Page == n) && s.Type is not (49 or 51))
+            .SelectMany(s => AsPageOne(s.Bytes, s.PageAt, s.Wide)).ToArray()).ToList();
+
+        static byte[] AsPageOne(byte[] segment, int at, bool wide)
+        {
+            var copy = (byte[])segment.Clone();
+            if (wide) BinaryPrimitives.WriteUInt32BigEndian(copy.AsSpan(at), 1);
+            else copy[at] = 1;
+            return copy;
+        }
     }
 
     /// <summary>
@@ -240,5 +248,22 @@ public sealed class Jbig2Conformance
             }
         }
         return (width, height, black);
+    }
+}
+
+/// <summary>
+/// A <see cref="FactAttribute"/> that is skipped when the conformance data of ITU-T T.88 (Normen-ISO/grundlagen/bildformate/t88-2018-software/
+/// pruefdaten, kept locally only, not in Git) cannot be found: without them the test checks nothing, and a test that returns early would pass
+/// as a proof it is not.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class Jbig2ConformanceFactAttribute : FactAttribute
+{
+    /// <summary>Marks the test as skipped if the folder is missing.</summary>
+    /// <param name="source">Path of the test's source file (filled in by the compiler).</param>
+    public Jbig2ConformanceFactAttribute([System.Runtime.CompilerServices.CallerFilePath] string source = "")
+    {
+        if (!Directory.Exists(Jbig2Conformance.Folder(source)))
+            Skip = "Normen-ISO/grundlagen/bildformate/t88-2018-software/pruefdaten is missing: the conformance data are kept locally only.";
     }
 }

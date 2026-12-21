@@ -797,7 +797,7 @@ public static class SignatureVerifier
             var details = report.Details.ToList();
             var violated = report.Changes == LaterChanges.Other;
             // What the certification and this signature's field lock forbid (ISO 32000-2:2020, 12.8.2.2 and 12.8.2.4); validation data and
-            // document time stamps are allowed at every level, also „no changes“ (12.8.2.2.1, Table 257; 12.8.5.3). The /P of the signed
+            // document time stamps are allowed at every level, also „no changes“ (12.8.2.2.1 and 12.8.2.2.2, Table 257; 12.8.5.3). The /P of the signed
             // field's /Lock acts like a certification of this signature (Table 236, erratum EC3 #131); the stricter of both counts
             var lockLevel = result.FieldLockOfField?.Level;
             var level = certification is { } c && lockLevel is { } l ? (CertificationLevel)Math.Min((int)c, (int)l) : certification ?? lockLevel;

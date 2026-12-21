@@ -922,20 +922,20 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (SelectedDocument is not { HasSelectedImages: true } doc || PickImageFile is null) return;
         if (await PickImageFile() is not { } path) return;
-        var image = await Task.Run(() =>
+        var (image, refusal) = await Task.Run(() =>
         {
             try
             {
-                return Services.ImageLoader.Load(path, Services.ImageLoader.MaxPictureSide);
+                return (Services.ImageLoader.Load(path, Services.ImageLoader.MaxPictureSide, out var why), why);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                return null;
+                return (null, null);
             }
         });
         if (image is null)
         {
-            Message = Tr.T("Das Bild lässt sich nicht lesen.");
+            Message = refusal ?? Tr.T("Das Bild lässt sich nicht lesen.");
             return;
         }
         Busy = Tr.T("Ersetze das Bild …");

@@ -143,7 +143,8 @@ public static class SignedSaving
                 foreach (var link in pending.Select(p => For(p.Element)!).Distinct().SelectMany(s => s.Chain)) extra.Add(link);
                 return (c.End, extra);
             }).ToList();
-            var found = RevocationInfo.Collect(chains, revocation, when, cancel);
+            // the signatures just made: the own certificate and the chosen time-stamp service
+            var found = RevocationInfo.Collect(chains, revocation, when, chosen: true, cancel);
             // what the new CMS blocks carry is not repeated in /DSS — only what a checker cannot find there; the root stays (also an own
             // certificate, which is its own root), as do the responders' certificates (ETSI EN 319 142-1, 6.3; No. 534); older and foreign
             // signatures keep theirs (AddArchiveTimestamp)
@@ -179,7 +180,7 @@ public static class SignedSaving
         using var stamped = PdfDocument.OpenWritten(SaveBuffer.Source(file), security);
         var token = DigitalSignatures.Find(stamped).OrderBy(e => e.ByteRange[2] + e.ByteRange[3]).Last();
         if (token.Signature?.GetString(PdfName.Contents)?.Bytes is not { } block || CmsSignature.Der(block) is not { } der) return [];
-        var found = RevocationInfo.Collect(LongTermValidation.ChainsOf(der), revocation, when, cancel);
+        var found = RevocationInfo.Collect(LongTermValidation.ChainsOf(der), revocation, when, chosen: true, cancel);   // the chosen service
         file.Write(LongTermValidation.Update(stamped, found));
         return found.Missing;
     }
@@ -239,7 +240,8 @@ public static class SignedSaving
                     // an unreadable signature block: it has no chain to fetch for
                 }
             }
-            var found = RevocationInfo.Collect(chains, revocation, when, cancel);
+            // the signatures the file brought along: whoever made them chose the addresses
+            var found = RevocationInfo.Collect(chains, revocation, when, chosen: false, cancel);
             using (var doc = PdfDocument.OpenWritten(SaveBuffer.Source(file), main.Security))
                 file.Write(LongTermValidation.Update(doc, found));
             missing.AddRange(found.Missing);

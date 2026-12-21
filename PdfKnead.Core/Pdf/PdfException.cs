@@ -126,8 +126,34 @@ public static class PdfLimits
         return report();
     }
 
+    /// <summary>
+    /// How many different problems noticed while reading a document are kept for the user; further ones are counted as „more“, not
+    /// listed (ISO 32000-2, I.2, sentence 12). Far above what a damaged real file produces, and small enough for a list a person reads.
+    /// </summary>
+    public const int MaxProblems = 50;
+
+    /// <summary>How many names taken from a file one notice lists (kinds of requirement, …).</summary>
+    public const int MaxNamesInNotice = 8;
+
+    /// <summary>How many entries of the catalogue's /Requirements are looked at when a file is opened.</summary>
+    public const int MaxRequirementsRead = 1024;
+
     /// <summary>Maximum length of a chain of /Prev references (incremental updates).</summary>
     public const int MaxXRefSections = 4096;
+
+    /// <summary>
+    /// How far the objects of a file may be read, all together, beyond the place where the next object begins: this many times the length
+    /// of the file, plus a megabyte (<see cref="ReadPastNextObject"/>). An object is read up to the next object head first; where it does
+    /// not end there, a text like a head stands inside it — in a stream or a string — and it is read again over the whole file. A literal
+    /// string that is never closed reads to the end of the file each time; once the allowance is spent, such an object keeps what stands up
+    /// to the next head (docs/FEHLERGEDAECHTNIS.md, No. 1401 and 1403). A file whose objects hold such texts reads each of them about once.
+    /// </summary>
+    public const int ReadPastNextObjectFactor = 8;
+
+    /// <summary>The allowance of <see cref="ReadPastNextObjectFactor"/> for a file of <paramref name="length"/> bytes.</summary>
+    /// <param name="length">The length of the file in bytes.</param>
+    /// <returns>The number of bytes the objects of the file may read beyond the next object head.</returns>
+    public static long ReadPastNextObject(long length) => ReadPastNextObjectFactor * Math.Max(0, length) + (1L << 20);
 
     /// <summary>Highest object number an appended update may use (ISO 32000-2:2020, Annex C: at most 8,388,607 indirect objects).</summary>
     public const int MaxObjectNumber = 8_388_607;
@@ -203,6 +229,19 @@ public static class PdfLimits
     public const int MaxAssociatedFiles = 10_000;
 
     /// <summary>
+    /// The widest row of a CCITT fax image that is read (/Columns of ISO 32000-2, 7.4.6, Table 11, an integer without an upper bound):
+    /// 1 048 576 pixels; a larger value is read as this. Fax rows are 1 728 to 4 864 pixels wide at the metric resolutions
+    /// (ITU-T T.4, 2.1) and 864 to 14 592 at the inch-based ones (ITU-T T.4, 2.2, Table 1).
+    /// </summary>
+    public const int MaxCcittColumns = 1 << 20;
+
+    /// <summary>
+    /// The longest run of one colour the CCITT reader adds up from make-up codes (ITU-T T.4, 4.1.1: the code of 2 560 may repeat):
+    /// 1 048 576 pixels, the widest row that is read; a longer run is damage.
+    /// </summary>
+    public const int MaxCcittRun = MaxCcittColumns;
+
+    /// <summary>
     /// The most operands a content stream parser keeps for the next operator; of more only the last are kept, so values
     /// without an operator do not accumulate. No operator of ISO 32000-2 takes more (the widest take the components of
     /// a colour, <see cref="MaxComponents"/>, and a pattern name).
@@ -221,6 +260,12 @@ public static class PdfLimits
     /// <summary>The most entries of /Fields or of the /Kids of one field that are looked at.</summary>
     public const int MaxFieldKids = 10_000;
 
+    /// <summary>
+    /// The highest resolution a page is drawn at into a file, in pixels per inch: the page images of the export and the raster of the
+    /// command „raster“. A page of A4 at this resolution has about 140 million pixels.
+    /// </summary>
+    public const int MaxPageImageDpi = 1200;
+
     /// <summary>The most entries of a list of values or options of a field (/V, /DV, /Opt) that are read.</summary>
     public const int MaxFieldOptions = 10_000;
 
@@ -238,6 +283,55 @@ public static class PdfLimits
 
     /// <summary>The deepest nesting of boxes of a JPEG 2000 file that is entered.</summary>
     public const int MaxJpxBoxNesting = 8;
+
+    /// <summary>
+    /// Symbols a JBIG2 symbol dictionary or text region takes from the dictionaries it refers to, together (ITU-T T.88, 7.4.2.2, 7.4.3.2): a
+    /// segment may refer to up to 65 536 segments, the same one again and again, and each time its symbols count once more — a dictionary
+    /// of 10 000 symbols referred to 65 536 times made a list of 655 million entries from 128 KB of headers (docs/FEHLERGEDAECHTNIS.md,
+    /// No. 1449). Text pages use some thousands.
+    /// </summary>
+    public const int MaxJbig2Symbols = 1 << 20;
+
+    /// <summary>
+    /// The widest and highest JBIG2 page or region, the most rows of a region of unknown height and the most symbol instances of a text region
+    /// that are read (ITU-T T.88, 7.4.1.1, 7.4.3.1.4, 7.4.8.1: 32-bit fields): 16 777 216, far beyond a page at 1 200 dpi; more is damage.
+    /// </summary>
+    public const int MaxJbig2Size = 1 << 24;
+
+    /// <summary>
+    /// The widest and highest JBIG2 symbol and height class, the most new symbols of a dictionary, the most instances of an aggregate symbol
+    /// and the widest and highest grid of a halftone region that are read (ITU-T T.88, 6.5.5, 6.5.8.2, 7.4.2.1.5, 7.4.5.1.2): 1 048 576.
+    /// </summary>
+    public const int MaxJbig2SymbolSize = 1 << 20;
+
+    /// <summary>
+    /// The most patterns of a JBIG2 pattern dictionary (GRAYMAX + 1; ITU-T T.88, 7.4.4.1.4) that are read: 65 536, so GRAYMAX up to 65 535
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1507).
+    /// </summary>
+    public const int MaxJbig2Patterns = 1 << 16;
+
+    /// <summary>
+    /// The longest JBIG2 symbol code (SBSYMCODELEN; ITU-T T.88, 6.4.10, A.3) whose IAID contexts are made: 24 bits, contexts of 32 MB
+    /// (2^(n + 1) bytes). <see cref="MaxJbig2Symbols"/> keeps real codes at 21 bits at most; the bound holds the memory before any symbol is
+    /// counted (docs/FEHLERGEDAECHTNIS.md, No. 1450, No. 1507).
+    /// </summary>
+    public const int MaxJbig2SymbolCodeLength = 24;
+
+    /// <summary>The most segments one JBIG2 segment may refer to that are read (ITU-T T.88, 7.2.4: a count of 29 bits): 65 536.</summary>
+    public const int MaxJbig2ReferredSegments = 1 << 16;
+
+    /// <summary>
+    /// The most lines of all JBIG2 code table segments of one image together (ITU-T T.88, 7.4.13, B.2): the tables stay until the image is
+    /// decoded, and a line costs two bits of input but some 40 bytes of memory — tables of zero bits behind a Flate filter would take
+    /// gigabytes (docs/FEHLERGEDAECHTNIS.md, No. 1450). The standard tables have at most 22 lines.
+    /// </summary>
+    public const int MaxJbig2TableLines = 1 << 16;
+
+    /// <summary>
+    /// The longest Huffman code of a JBIG2 code table that is read (ITU-T T.88, B.3 sets no bound; PREFLEN may be up to 255): 32 bits. The
+    /// tables of the norm stay below 10; a longer code needs a table more skewed than any encoder writes and is taken as damage.
+    /// </summary>
+    public const int MaxJbig2PrefixLength = 32;
 
     /// <summary>The most entries of /Configs (the alternate configurations of the layers) that are looked at.</summary>
     public const int MaxLayerConfigs = 1000;

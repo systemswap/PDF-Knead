@@ -378,7 +378,7 @@ public static class ImageInspector
         if (codec is ImageCodec.Jpeg or ImageCodec.Jpeg2000)
         {
             var head = Head(doc, source, chain.Count);
-            var embedded = head is null ? null : codec == ImageCodec.Jpeg ? ImageMetadata.FromJpeg(head) : ImageMetadata.FromJpx(head);
+            var embedded = head is null ? null : codec == ImageCodec.Jpeg ? ImageMetadata.FromJpeg(head) : ImageMetadata.FromJpx(head, PdfImageDecoder.SMaskInData(dict));
             if (embedded is not null) info = info with { Embedded = embedded, IccProfile = info.IccProfile ?? embedded.IccProfile };
         }
         return info;

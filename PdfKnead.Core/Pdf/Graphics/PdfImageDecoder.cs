@@ -378,6 +378,8 @@ public static class PdfImageDecoder
             // S-A A86, S-A A110: an inline image with /JBIG2Decode or /JPXDecode, which inline images may not use, is read like the same
             // image as an XObject — display, text and blacking out take it from this one decoder
             var decoded = stream is not null ? doc.DecodeStream(stream, hint) : StreamFilters.Decode(inlineData ?? [], InlineFilters(dict), hint);
+            // a damaged inline image is said as a damaged stream is (docs/FEHLERGEDAECHTNIS.md, No. 1446)
+            if (stream is null && decoded.Truncated) doc.AddProblem(Tr.T("Mindestens ein Datenstrom ist beschädigt und nur teilweise lesbar."));
             if (decoded.ImageFilter is { Value: "JBIG2Decode" }) decoded = Jbig2(decoded, doc, width, height);
 
             if (decoded.ImageFilter is { Value: "JPXDecode" })
@@ -392,7 +394,14 @@ public static class PdfImageDecoder
                 var jpx = stencil ? decodedJpx : decodedJpx.Fitted(declared?.Components);
                 // S-A A76: the size of the JPEG 2000 data counts where /Width and /Height say another — the image fills its rectangle either way
                 (width, height) = (jpx.Width, jpx.Height);
-                if (stencil) return JpxStencil(jpx, inverted, stencilColor);
+                if (stencil)
+                {
+                    // with /ImageMask the data are one channel of one bit (ISO 32000-2, 7.4.9): other data are drawn from the first channel
+                    // as before, and the document says so (S-A A321; docs/FEHLERGEDAECHTNIS.md, No. 1461)
+                    if (jpx.Channels != 1 || jpx.Depth != 1)
+                        doc.AddProblem(Tr.T("Eine Bildmaske aus JPEG-2000-Daten hat nicht genau einen Kanal mit einem Bit; sie wird aus dem ersten Kanal gezeichnet."));
+                    return JpxStencil(jpx, inverted, stencilColor);
+                }
                 var jpxSpace = JpxSpace(declared, jpx, doc, renderingIntent, blackPoint);
                 // /Decode counts with a /ColorSpace of the image (on the samples stretched to 8 bits, the same mapping), without one it is
                 // ignored (ISO 32000-2, 7.4.9; S-A A191); for /Indexed the decoder has mapped the raw indices with their own bits already
@@ -424,12 +433,13 @@ public static class PdfImageDecoder
             }
             else if (decoded.ImageFilter is { Value: "DCTDecode" })
             {
-                // JPEG through the own decoder (Stufe A, decided on 12.11.2026: one decoder for display, redaction and cutting, so
-                // that a blacked-out copy looks exactly like the original outside the bar): the samples in the image's own components, large
-                // ones already reduced, then on as every other image — colour space, /Decode, colour key. CMYK counts as amounts of colour,
-                // inverted only through /Decode (ISO 32000-2, 8.9.5.2; S-A A26). Before, the codec of the display converted CMYK JPEGs itself
-                // with a table baked from the colour space, and the copy blacked out in CMYK came out a few steps different everywhere.
+                // JPEG through the own decoder — one decoder for display, redaction and cutting, so that a blacked-out copy looks exactly
+                // like the original outside the bar, also in CMYK: the samples in the image's own components, large ones already reduced, then
+                // on as every other image — colour space, /Decode, colour key. CMYK counts as amounts of colour, inverted only through /Decode
+                // (ISO 32000-2, 8.9.5.2; S-A A26).
                 if (Jpeg(decoded, Get(dict, "Height", "H").AsNumber(), limits.Full) is not { } j) return null;
+                // a JPEG read past damage (the rest grey) is said as a damaged stream is (docs/FEHLERGEDAECHTNIS.md, No. 1446)
+                if (j.Damaged) doc.AddProblem(Tr.T("Mindestens ein Datenstrom ist beschädigt und nur teilweise lesbar."));
                 (width, height) = (j.Width, j.Height);
                 var own = j.Channels == space.Components;
                 // grey and RGB in the plain device spaces without /Decode: the samples are the colours (grey stays one byte per pixel)
@@ -507,6 +517,9 @@ public static class PdfImageDecoder
                             rgba[i * 4 + 1] = Unblend(rgba[i * 4 + 1], m.G, a);
                             rgba[i * 4 + 2] = Unblend(rgba[i * 4 + 2], m.B, a);
                         }
+                        // premultiplied, a pixel of opacity 0 holds only the matte colour; unpremultiplied it is black (ISO/IEC 15948, 12.4),
+                        // as the image export writes it — a copied image must not hand the matte on (docs/FEHLERGEDAECHTNIS.md, No. 1423)
+                        else if (matte is not null && a == 0) rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 0;
                         rgba[i * 4 + 3] = (byte)(rgba[i * 4 + 3] * a / 255);
                     }
             }
@@ -545,7 +558,11 @@ public static class PdfImageDecoder
         var globals = decoded.ImageParms?.Get(PdfName.Get("JBIG2Globals")) is PdfStream g ? doc.DecodeStream(g).Data : null;
         var truncated = decoded.Truncated;
         var data = Filters.Jbig2.Jbig2Decoder.Decode(decoded.Data, globals, width, height, ref truncated);
-        if (truncated && !decoded.Truncated) doc.AddProblem(Tr.T("Mindestens ein Datenstrom ist beschädigt und nur teilweise lesbar."));
+        if (truncated && !decoded.Truncated)
+        {
+            doc.AddProblem(Tr.T("Mindestens ein Datenstrom ist beschädigt und nur teilweise lesbar."));
+            Filters.DamageTrace.Note();
+        }
         return new StreamFilters.DecodeResult(data, Truncated: truncated);
     }
 
@@ -638,7 +655,8 @@ public static class PdfImageDecoder
     {
         try
         {
-            return JpegDecoder.Decode(decoded.Data, new JpegOptions((int?)decoded.ImageParms?.GetInteger(PdfName.Get("ColorTransform")),
+            var transform = JpegOptions.Transform(decoded.ImageParms?.GetInteger(PdfName.Get("ColorTransform")));
+            return JpegDecoder.Decode(decoded.Data, new JpegOptions(transform,
                 (long)Math.Clamp(pdfHeight ?? 0, 0, int.MaxValue), maxPixels, PdfLimits.Budget(4L << 30)));
         }
         catch (JpegException)

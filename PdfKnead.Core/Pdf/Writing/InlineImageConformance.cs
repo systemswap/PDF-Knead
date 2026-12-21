@@ -1,6 +1,7 @@
 using PdfKnead.Core.Pdf.Content;
 using PdfKnead.Core.Pdf.Filters;
 using PdfKnead.Core.Pdf.Objects;
+using PdfKnead.Core.Pdf.Parsing;
 
 namespace PdfKnead.Core.Pdf.Writing;
 
@@ -62,11 +63,9 @@ internal static class InlineImageConformance
         var data = image.Data.AsSpan();
         if (filters is ["ASCII85Decode", ..] && !data.TrimEnd(" \t\r\n\f\0"u8).EndsWith("~>"u8)) return true;
         for (var i = 1; i + 2 < data.Length; i++)
-            if (data[i] == 'E' && data[i + 1] == 'I' && White(data[i - 1]) && White(data[i + 2])) return true;
+            if (data[i] == 'E' && data[i + 1] == 'I' && PdfLexer.IsWhitespace(data[i - 1]) && PdfLexer.IsWhitespace(data[i + 2])) return true;
         return false;
     }
-
-    private static bool White(byte b) => b is 0 or 9 or 10 or 12 or 13 or 32;
 
     private static List<string> Filters(PdfDictionary dict) => dict.Get(FilterKey) switch
     {
@@ -90,6 +89,7 @@ internal static class InlineImageConformance
         {
             var truncated = false;
             data = first == "ASCII85Decode" ? Ascii85.Decode(data, ref truncated) : AsciiHex.Decode(data, ref truncated);
+            if (truncated) DamageTrace.Note();
             RemoveFirst(dict, FilterKey);
             RemoveFirst(dict, ParmsKey);
         }

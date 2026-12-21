@@ -15,6 +15,8 @@ using SkiaSharp;
 //   pdf-knead seiten <file> [--passwort <p>]
 //   pdf-knead objekt <file> <number> [--daten] [--passwort <p>]
 //   pdf-knead bild <file> <page> [--dpi <n>] [--ausgabe <file.png>] [--passwort <p>]
+//   pdf-knead raster <file> <page> [--dpi <n>] [--ausgabe <file.png>] [--passwort <p>]   — the page as the renderer draws it, a plain PNG
+//                                                        at any resolution: a measuring aid for the tools that count pixels
 //   pdf-knead text <file> [<page>] [--passwort <p>]   — text of the pages (as used for search and copying)
 //   pdf-knead lesbarkeit <file|folder> [--seiten <n>]   — pages with text that cannot be read or reads suspiciously, as „Suchen und schwärzen“ names them
 //   pdf-knead uebersprungen <folder>                    — the files the checks pass over, each with its reason (unreadable, encrypted, repaired, no pages; S-C C01)
@@ -84,6 +86,7 @@ if (args.Length < 2)
     Console.WriteLine("  pdf-knead seiten <datei> [--passwort <p>]");
     Console.WriteLine("  pdf-knead objekt <datei> <nummer> [--daten] [--passwort <p>]");
     Console.WriteLine("  pdf-knead bild <datei> <seite> [--dpi <n>] [--ausgabe <datei.png>] [--passwort <p>]");
+    Console.WriteLine("  pdf-knead raster <datei> <seite> [--dpi <n>] [--ausgabe <datei.png>] [--passwort <p>]");
     Console.WriteLine("  pdf-knead text <datei> [<seite>] [--passwort <p>]");
     Console.WriteLine("  pdf-knead bilder <datei> [<seite>] [--ablegen <ordner>] [--speichern <ordner>] [--passwort <p>]");
     Console.WriteLine("  pdf-knead code <datei> <seite> <x> <y> [--anteil] [--bild <png>]");
@@ -368,7 +371,7 @@ try
     switch (command)
     {
         case "info":
-            Info(doc);
+            DocumentInfo.Print(doc);
             return 0;
         case "seiten" or "pages":
             foreach (var page in doc.Pages)
@@ -460,7 +463,7 @@ try
                     if (PageBarcodes.Render(doc, doc.Pages[i], PageInterpreter.Build(doc, doc.Pages[i]), [], new ImageCache(),
                             new PdfKnead.Core.Pdf.Graphics.RectD(box.Left, box.Bottom, box.Right, box.Top), Math.Min(4, Math.Sqrt(16_000_000.0 / Math.Max(1.0, (double)pw * ph)))) is var (gray, _))
                         using (var png = File.Create(pageImage))
-                            PdfKnead.Core.Imaging.PngEncoder.Encode(gray.Width, gray.Height, 8, PdfKnead.Core.Imaging.PngColorType.Gray, (row, line) => gray.Pixels.AsSpan(row * gray.Width, gray.Width).CopyTo(line), png);
+                            PageBarcodes.WritePng(gray, png);
                 }
                 var codesOnPage = PageBarcodes.FindAll(doc, doc.Pages[i], PageInterpreter.Build(doc, doc.Pages[i]), [], new ImageCache());
                 foreach (var code in codesOnPage)
@@ -497,7 +500,7 @@ try
                 && PageBarcodes.Render(doc, doc.Pages[codePage - 1], codeList, [], new ImageCache(), new PdfKnead.Core.Pdf.Graphics.RectD(codeX - 110, codeY - 110, codeX + 110, codeY + 110), 4) is var (gray, toGray))
             {
                 using (var png = File.Create(codeImage))
-                    PdfKnead.Core.Imaging.PngEncoder.Encode(gray.Width, gray.Height, 8, PdfKnead.Core.Imaging.PngColorType.Gray, (row, line) => gray.Pixels.AsSpan(row * gray.Width, gray.Width).CopyTo(line), png);
+                    PageBarcodes.WritePng(gray, png);
                 var (gx, gy) = toGray.Transform(codeX, codeY);
                 Console.WriteLine(FormattableString.Invariant($"bild	{gray.Width}x{gray.Height}	klick {gx:0},{gy:0}"));
             }
@@ -616,16 +619,31 @@ try
         case "bloecke" or "blocks":
             return BlockCheck.Run(doc, args.Length >= 3 && int.TryParse(args[2], out var bp) ? bp : 0, args.Contains("--ohne-text"));
         case "bild" or "image" when args.Length >= 3 && int.TryParse(args[2], out var pageNumber) && pageNumber >= 1 && pageNumber <= doc.PageCount:
-            var selected = doc.Pages[pageNumber - 1];
-            var list = PageInterpreter.Build(doc, selected);
-            using (var bitmap = SkiaRenderer.RenderPage(list, doc, selected, dpi / 72, new ImageCache()))
-            {
-                var target = Option("--ausgabe") ?? Path.ChangeExtension(file, null) + $"-{pageNumber}.png";
-                using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
-                File.WriteAllBytes(target, data.ToArray());
-                Console.WriteLine(Tr.T("Gespeichert: {0} ({1} × {2} Pixel)", target, bitmap.Width, bitmap.Height));
-            }
+        {
+            // the PNG „Export als Bild“ writes (docs/FEHLERGEDAECHTNIS.md, No. 1474)
+            var target = Option("--ausgabe") ?? Path.ChangeExtension(file, null) + $"-{pageNumber}.png";
+            (int Width, int Height) written;
+            using (var png = File.Create(target))
+                written = RasterExport.WriteImage(PageItem.From(doc), pageNumber - 1,
+                    new PdfKnead.Core.Imaging.PageImageSettings(PdfKnead.Core.Imaging.PageImageFormat.Png, Dpi: (int)Math.Round(dpi)), png);
+            Console.WriteLine(Tr.T("Gespeichert: {0} ({1} × {2} Pixel)", target, written.Width, written.Height));
             return 0;
+        }
+        case "raster" when args.Length >= 3 && int.TryParse(args[2], out var rasterPage) && rasterPage >= 1 && rasterPage <= doc.PageCount:
+        {
+            // the pixels of the renderer for the tools that count them; the file for users is the one of „bild“ (docs/FEHLERGEDAECHTNIS.md, No. 1491)
+            if (dpi > PdfLimits.MaxPageImageDpi || dpi < 1)
+            {
+                Console.Error.WriteLine(Tr.T("Ungültige Auflösung: {0}", dpi.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                return 1;
+            }
+            var target = Option("--ausgabe") ?? Path.ChangeExtension(file, null) + $"-{rasterPage}-raster.png";
+            (int Width, int Height) written;
+            using (var png = File.Create(target))
+                written = PageRaster.WritePng(doc, rasterPage - 1, dpi, png);
+            Console.WriteLine(Tr.T("Gespeichert: {0} ({1} × {2} Pixel)", target, written.Width, written.Height));
+            return 0;
+        }
         case "speichern" or "save" when args.Length >= 3:
             var items = PageItem.From(doc);
             if (Option("--seiten") is { } range)
@@ -735,8 +753,8 @@ static int Merge(string target, List<string> inputs, bool asNewFile, string? ver
         }
         using var blank = asNewFile ? BlankPage.CreateDocument(595.28, 841.89, 1) : null;
         using var output = File.Create(target);
-        // without --version: 1.7, or 2.0 where one of the files is 2.0 — the newest of their versions (ISO 32000-2, I.2, sentence 17; No. 1000)
-        version ??= PdfWriter.MergeVersion(docs.Select(d => d.Version)).Text;
+        // without --version: the newest of the versions of the files, as the window saves them (ISO 32000-2, I.2, sentence 17; No. 1384)
+        version ??= PdfWriter.SaveVersion(docs.Select(d => d.Version)).Text;
         var saved = PdfWriter.Write(blank ?? docs[0], items, output, new PdfSaveOptions { Version = version });
         Console.WriteLine(Tr.T("Gespeichert: {0} (PDF {1}, {2} Seiten, {3} Bytes)", target, saved.Version, items.Count, saved.Length));
         return 0;
@@ -750,50 +768,6 @@ static int Merge(string target, List<string> inputs, bool asNewFile, string? ver
     {
         foreach (var doc in docs) doc.Dispose();
     }
-}
-
-static void Info(PdfDocument doc)
-{
-    var info = doc.Info;
-    void Row(string label, object? value)
-    {
-        if (value is null || value is string { Length: 0 }) return;
-        Console.WriteLine($"{label + ":",-22}{value}");
-    }
-
-    Row(Tr.T("PDF-Version"), doc.Version);
-    Row(Tr.T("Seiten"), doc.PageCount);
-    Row(Tr.T("Objekte"), doc.ObjectCount);
-    Row(Tr.T("Dateigröße"), doc.FileSize.ToString("N0", Tr.Culture) + " B");
-    Row(Tr.T("Titel"), info.Title);
-    Row(Tr.T("Autor"), info.Author);
-    Row(Tr.T("Erstellt mit"), info.Creator);
-    Row(Tr.T("PDF erzeugt von"), info.Producer);
-    Row(Tr.T("Erstellt am"), info.Created);
-    Row(Tr.T("Geändert am"), info.Modified);
-    if (PdfKnead.Core.Pdf.Writing.ConformanceClaims.Read(doc) is { } claims)
-    {
-        Row(Tr.T("Kennzeichnungen"), Tr.T("{0} — Angaben der Datei, nicht geprüft", claims.Summary));
-        foreach (var uri in claims.Declarations) Row(Tr.T("Erklärung"), uri);
-    }
-    if (doc.Security is { } s)
-    {
-        Row(Tr.T("Schutz"), $"R{s.Revision}, {s.StreamCipher}, {s.KeyBits} Bit, {(s.IsOwner ? Tr.T("Besitzer") : Tr.T("Benutzer"))}, {s.Permissions}");
-        // what the file lets the one who opened it do, by the rule the program itself follows (the bits above are the value of /P)
-        var rights = PdfKnead.Core.Pdf.Security.DocumentRights.Of(doc);
-        (bool Granted, string Name)[] granted =
-        [
-            (rights.Print, Tr.T("Drucken")), (rights.Print && !rights.PrintLowResolutionOnly, Tr.T("Drucken in hoher Auflösung")),
-            (rights.Copy, Tr.T("Kopieren")), (rights.ModifyContent, Tr.T("Ändern")), (rights.Annotate, Tr.T("Kommentieren")),
-            (rights.FillForms, Tr.T("Formulare ausfüllen")), (rights.EditPages, Tr.T("Seiten zusammenstellen")),
-        ];
-        Row(Tr.T("Rechte"), rights.All ? Tr.T("Die Datei erlaubt alles.") : granted.Any(g => g.Granted)
-            ? string.Join(", ", granted.Where(g => g.Granted).Select(g => g.Name)) : Tr.T("nichts"));
-    }
-    if (doc.Security is not null && doc.Integrity is { State: not PdfKnead.Core.Pdf.Security.MacState.None } mac)
-        Row("MAC", $"{mac.State}{(mac.Detail is null ? "" : " — " + mac.Detail)}{(mac.EmptyUserPassword ? " (leeres Benutzerpasswort)" : "")}");
-    if (doc.Pages.Count > 0) Row(Tr.T("Seitengröße"), PageFormat.Describe(doc.Pages[0].Width, doc.Pages[0].Height));
-    foreach (var problem in doc.Problems) Row(Tr.T("Hinweis"), problem);
 }
 
 // Times per page: build the display list, render the whole page; plus, as in the program, the coarse overview and all tiles of

@@ -92,8 +92,12 @@ public static class SignatureFonts
         "Nur TrueType- oder OpenType-Schriften (.ttf, .otf) lassen sich importieren.", "Die Schriftdatei ist zu groß (mehr als 64 MB).",
         "Die Datei ließ sich nicht lesen.", "Die Datei ist keine brauchbare Schrift.",
         "Die Schrift ließ sich nicht in den Ordner kopieren.", "Eingebaute Schriften lassen sich nicht entfernen.",
-        "Die Schrift ließ sich nicht entfernen.",
+        "Die Schrift ließ sich nicht entfernen.", UnknownChunkText,
     ];
+
+    // a colour font whose glyph images hold a chunk the PNG decoder does not know: told at import, not taken in with outlines in place of the
+    // images (ISO/IEC 15948, 5.4 and 13.5; docs/FEHLERGEDAECHTNIS.md, No. 1432)
+    private const string UnknownChunkText = "Die Zeichenbilder dieser Farbschrift enthalten unbekannte Daten und lassen sich nicht sicher anzeigen.";
 
     /// <summary>
     /// Deletes a font from its folder (the „Handschriften“ window). Signatures in open documents that already use it keep it until the program
@@ -174,7 +178,9 @@ public static class SignatureFonts
         {
             return SignatureFontImport.Failed("Die Datei ließ sich nicht lesen.");
         }
-        if (TryParse(data) is not { } font) return SignatureFontImport.Failed("Die Datei ist keine brauchbare Schrift.");
+        if (TryParse(data, out var unknownChunk) is not { } font)
+            return SignatureFontImport.Failed(unknownChunk ? UnknownChunkText : "Die Datei ist keine brauchbare Schrift.");
+        if (UnknownCriticalChunk(font)) return SignatureFontImport.Failed(UnknownChunkText);
 
         // Is the same file already there (embedded, next to the program or imported before)?
         var hash = SHA256.HashData(data);
@@ -217,6 +223,18 @@ public static class SignatureFonts
             return new SignatureFontImport(target, Display(font), null, false) { Fallback = i > 0 };
         }
         return SignatureFontImport.Failed("Die Schrift ließ sich nicht in den Ordner kopieren.");
+    }
+
+    /// <summary>
+    /// Whether the glyph image of a character a name may use — every character of Latin-1 the font maps, not only the four that
+    /// <see cref="TryParse(byte[], out bool)"/> tries — carries a critical chunk the PNG decoder does not know.
+    /// </summary>
+    private static bool UnknownCriticalChunk(OpenTypeFont font)
+    {
+        if (ColorGlyphs.For(font) is not { } color) return false;
+        for (var c = 0x20; c <= 0xFF && !color.UnknownCriticalChunk; c++)
+            if (c is < 0x7F or > 0x9F && font.GlyphForUnicode(c) is var glyph and > 0) color.Glyph(glyph);
+        return color.UnknownCriticalChunk;
     }
 
     /// <summary>Returns the family name for display (without the prefix "Handwrite-" of self-digitised fonts).</summary>
@@ -309,8 +327,14 @@ public static class SignatureFonts
     /// too long): all tables lie completely inside the file, the required ones exist, and at least one letter can be drawn. Otherwise a
     /// colour font truncated to 3 000 bytes parses as a usable font.
     /// </summary>
-    private static OpenTypeFont? TryParse(byte[] data)
+    private static OpenTypeFont? TryParse(byte[] data) => TryParse(data, out _);
+
+    /// <inheritdoc cref="TryParse(byte[])"/>
+    /// <param name="data">The font file.</param>
+    /// <param name="unknownChunk">Whether a glyph image tried carried a critical chunk the PNG decoder does not know.</param>
+    private static OpenTypeFont? TryParse(byte[] data, out bool unknownChunk)
     {
+        unknownChunk = false;
         if (!OpenTypeFont.LooksLikeSfnt(data) || !TablesInside(data)) return null;
         try
         {
@@ -323,7 +347,11 @@ public static class SignatureFonts
             foreach (var c in "AaMm")
                 if (font.GlyphForUnicode(c) is var glyph and > 0 && font.AdvanceWidth(glyph) > 0
                     && (color?.Glyph(glyph) is not null || !font.Outline(glyph).IsEmpty))
+                {
+                    unknownChunk = color?.UnknownCriticalChunk == true;
                     return font;
+                }
+            unknownChunk = color?.UnknownCriticalChunk == true;
             return null;
         }
         catch (Exception e) when (e is FontFormatException or IndexOutOfRangeException or ArgumentException or InvalidOperationException

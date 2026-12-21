@@ -28,8 +28,11 @@ public static class PageImageWriter
         Write(count, i => new ScanRaster(page(i)), folder, baseName, settings, progress, cancel);
 
     /// <summary>Saves pages given as rasters (scans or rendered pages); each raster is disposed once written.</summary>
+    /// <param name="number">The number in its document (0 for the first) of the page written <c>i</c>-th, or null when they are the
+    /// pages of the document in order. Used for PageNumber in a TIFF file of its own (FG 1410).</param>
+    /// <param name="documentPages">The pages of the document, or 0 when they are the pages written.</param>
     internal static List<string> Write(int count, Func<int, Raster> page, string folder, string baseName, PageImageSettings settings,
-        IProgress<int>? progress, CancellationToken cancel)
+        IProgress<int>? progress, CancellationToken cancel, Func<int, int>? number = null, int documentPages = 0)
     {
         settings = settings.Normalized();
         baseName = PageImageFiles.CleanBaseName(baseName);
@@ -39,6 +42,8 @@ public static class PageImageWriter
 
         if (settings is { Format: PageImageFormat.Tiff, OneFile: true })
         {
+            // the pages in one file are its document: PageNumber counts them within the file, also for a choice of pages
+            // (TIFF 6.0, section 12)
             var path = PageImageFiles.Free(folder, baseName, extension);
             Raster? current = null;
             try
@@ -66,8 +71,8 @@ public static class PageImageWriter
             cancel.ThrowIfCancellationRequested();
             using var raster = page(i);
             var path = PageImageFiles.Free(folder, PageImageFiles.Name(baseName, i + 1, count), extension);
-            var number = i;
-            PdfFileSaver.SaveFile(path, output => Encode(raster, settings, output, number, count));   // temporary file, then moved: never half an image
+            var (at, of) = (number?.Invoke(i) ?? i, documentPages > 0 ? documentPages : count);
+            PdfFileSaver.SaveFile(path, output => Encode(raster, settings, output, at, of));   // temporary file, then moved: never half an image
             written.Add(path);
             progress?.Report(i + 1);
         }
@@ -85,14 +90,17 @@ public static class PageImageWriter
                 TiffEncoder.EncodePages(1, _ => Tiff(raster), output, firstPage: page, documentPages: pages);
                 break;
             case PageImageFormat.Jpeg:
+            {
+                using var image = raster.Image();
+                var jpeg = SkiaImageCodec.Jpeg(image, settings.Quality) ?? throw new IOException("Das Bild ließ sich nicht packen.");
+                output.Write(PageImageFiles.WithJpegDensity(jpeg, raster.Dpi));
+                break;
+            }
             case PageImageFormat.WebP:
             {
                 using var image = raster.Image();
-                using var data = image.Encode(settings.Format == PageImageFormat.Jpeg ? SKEncodedImageFormat.Jpeg : SKEncodedImageFormat.Webp, settings.Quality)
-                    ?? throw new IOException("Das Bild ließ sich nicht packen.");
-                var bytes = data.ToArray();
-                if (settings.Format == PageImageFormat.Jpeg) bytes = PageImageFiles.WithJpegDensity(bytes, raster.Dpi);
-                output.Write(bytes);
+                using var data = image.Encode(SKEncodedImageFormat.Webp, settings.Quality) ?? throw new IOException("Das Bild ließ sich nicht packen.");
+                output.Write(data.AsSpan());
                 break;
             }
             default:
@@ -106,21 +114,21 @@ public static class PageImageWriter
         var (w, h) = (raster.Width, raster.Height);
         switch (raster.Kind)
         {
-            // the pages are rendered in sRGB: grey and colour say so with the profile (RFC 2083, 9.2, 9.3; decided by the user on
-            // 22.11.2026); black and white needs none, as in the TIFF pages
+            // the pages are rendered in sRGB: grey and colour say so with the profile (ISO/IEC 15948, 12.2, 12.3; docs/FEHLERGEDAECHTNIS.md,
+            // No. 1016); black and white needs none, as in the TIFF pages
             case TiffPageKind.BlackWhite:
                 // one bit, 1 = white (PNG greyscale)
                 PngEncoder.Encode(w, h, 1, PngColorType.Gray, (y, row) => Pack(raster.Line(y), row, inkIsOne: false), output,
-                    dpi: raster.Dpi, level: CompressionLevel.Optimal);
+                    dpi: (raster.Dpi, raster.Dpi), level: CompressionLevel.Optimal);
                 break;
             case TiffPageKind.Gray:
                 PngEncoder.Encode(w, h, 8, PngColorType.Gray, (y, row) => raster.Line(y).CopyTo(row), output, iccProfile: PageImageFiles.RenderedProfile(false),
-                    dpi: raster.Dpi, level: CompressionLevel.Optimal);
+                    dpi: (raster.Dpi, raster.Dpi), level: CompressionLevel.Optimal);
                 break;
             default:
-                // at most 256 colours (a chart, a form): a palette image (RFC 2083, 9.6)
+                // at most 256 colours (a chart, a form): a palette image (ISO/IEC 15948, 12.8)
                 PngEncoder.EncodeColour(w, h, false, () => (y, row) => raster.Line(y).CopyTo(row), output, iccProfile: PageImageFiles.RenderedProfile(true),
-                    dpi: raster.Dpi, level: CompressionLevel.Optimal);
+                    dpi: (raster.Dpi, raster.Dpi), level: CompressionLevel.Optimal);
                 break;
         }
     }

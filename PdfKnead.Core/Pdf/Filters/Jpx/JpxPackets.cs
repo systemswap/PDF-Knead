@@ -55,10 +55,14 @@ internal sealed class JpxBits(byte[] data, int position, int end)
         _count = 0;
     }
 
-    /// <summary>Skips the marker (e.g. EPH 0xFF92) if it follows.</summary>
-    public void SkipMarker(int marker)
+    /// <summary>Passes over the two-byte marker at the read position, if it stands there.</summary>
+    /// <param name="marker">The marker code.</param>
+    /// <returns>Whether it stood there.</returns>
+    public bool SkipMarker(int marker)
     {
-        if (Position + 1 < end && data[Position] == 0xFF && data[Position + 1] == (marker & 0xFF)) Position += 2;
+        if (Position + 1 >= end || data[Position] != 0xFF || data[Position + 1] != (marker & 0xFF)) return false;
+        Position += 2;
+        return true;
     }
 }
 

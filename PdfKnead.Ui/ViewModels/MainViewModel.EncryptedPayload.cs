@@ -33,8 +33,10 @@ public partial class MainViewModel
         string? password = null;
         List<System.Security.Cryptography.X509Certificates.X509Certificate2>? certificates = null;
         // the name of the attachment from the file: as the document's name (tab, window title, the name proposed when saving) without its
-        // directional formatting characters, in the questions with them shown (Unicode 9, UTR #36; docs/FEHLERGEDAECHTNIS.md, No. 1217)
-        var name = DisplayNames.FileName(payload.Name) is { Length: > 0 } clean ? clean : "payload.pdf";
+        // directional formatting characters and with the extension of a PDF file, whatever the attachment is called — what is opened is a
+        // PDF; in the questions the name stands as the file has it, the characters shown (Unicode 9, UTR #36;
+        // docs/FEHLERGEDAECHTNIS.md, No. 1217 and No. 1392)
+        var name = DisplayNames.PdfFileName(payload.Name) is { Length: > 0 } clean ? clean : "payload.pdf";
         var shown = DisplayNames.Safe(payload.Name);
         while (true)
         {

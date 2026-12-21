@@ -6,7 +6,7 @@ using PdfKnead.Core.Pdf.Writing;
 namespace PdfKnead.Tests.Pdf;
 
 /// <summary>
-/// Structure destinations (/SD of a GoTo action, PDF 2.0; ISO 32000-2, 12.3.2.3, Table 202; ISO 14289-2, 8.8) in bookmarks and links when
+/// Structure destinations (/SD of a GoTo action, PDF 2.0; ISO 32000-2, 12.3.2.3 and 12.6.4.2, Table 202; ISO 14289-2, 8.8) in bookmarks and links when
 /// pages are left out or files merged (docs/ABLAUFPLAN.md, 6.5 e; docs/FEHLERGEDAECHTNIS.md, No. 643). Before: every GoTo bookmark became a
 /// plain /Dest (its structure destination lost), a link kept an /SD naming null after pruning, the branch of a merged file had only a page.
 /// </summary>

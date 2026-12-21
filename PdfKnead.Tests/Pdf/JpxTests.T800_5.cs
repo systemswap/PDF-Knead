@@ -1139,7 +1139,7 @@ public sealed partial class JpxTests
     // ==================================================================== C.3 contexts of the block decoder
 
     /// <summary>
-    /// T.800 C.3 (sentences 88, 89): at certain points the states of the contexts go back to Table D.7 — at the start of every code-block,
+    /// T.800 C.3.6 (sentences 1, 2): at certain points the states of the contexts go back to Table D.7 — at the start of every code-block,
     /// and with RESET after every pass. A code-block one row high encoded with RESET decodes right only with RESET; and decoded with a
     /// decoder that has just decoded another code-block, it is the same as with a fresh one.
     /// </summary>
@@ -1165,7 +1165,7 @@ public sealed partial class JpxTests
     }
 
     /// <summary>
-    /// T.800 C.3 (sentences 90–93): the decoder keeps the states of the contexts apart from the arithmetic decoder — with every pass terminated
+    /// T.800 C.3.7 (sentence 1): the decoder keeps the states of the contexts apart from the arithmetic decoder — with every pass terminated
     /// (TERMALL, no RESET) each codeword segment starts a new MQ decoder with INITDEC, but the contexts go on with the states the passes before
     /// left: the code-block one row high, encoded so, decodes to its coefficients, the same as encoded in one segment.
     /// </summary>

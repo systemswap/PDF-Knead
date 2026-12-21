@@ -16,7 +16,7 @@ public static partial class AccessibilityCheck
         /// <summary>The most kids (/K entries) of one structure element that are looked at; kids beyond it are not looked at.</summary>
         private const int MaxStructureKidsHere = 1000;
 
-        /// <summary>The markup annotations (ISO 32000-2, 12.5.6.2, Table 171 as ISO 14289-2, 8.9.2.3 lists them).</summary>
+        /// <summary>The markup annotations (ISO 32000-2, 12.5.6.2 and 12.5.6.1, Table 171, as ISO 14289-2, 8.9.2.3 lists them).</summary>
         private static readonly HashSet<string> Markup = new(["Text", "FreeText", "Line", "Square", "Circle", "Polygon", "PolyLine", "Highlight", "Underline",
             "Squiggly", "StrikeOut", "Caret", "Stamp", "Ink", "FileAttachment", "Redact"], StringComparer.Ordinal);
 

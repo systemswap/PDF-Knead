@@ -315,6 +315,88 @@ public sealed class SourceCitationTests
         Assert.True(faults.Count == 0, $"{faults.Count} Kommentarblöcke mit mehr als einer Zusammenfassung:\n" + string.Join("\n", faults));
     }
 
+    /// <summary>A citation of a table behind the clause that holds it: „12.5.4, Table 168“.</summary>
+    private static readonly Regex TableCite = new(@"(?<![\w.-])(?<clause>(?:\d+|[A-Q])(?:\.\d+)+),? Table (?<table>\d+)(?![.\w])", RegexOptions.Compiled);
+
+    /// <summary>
+    /// A comment that cites a table of ISO 32000-1 or ISO 32000-2 behind a clause names the clause that holds the table, or one above it
+    /// („7.6.2, Table 20“, „7.6, Table 20“): a reader looks for the table there. Two places stand apart („7.6.4.2 and 7.6.2, Table 20“).
+    /// The clause of every table comes from the inventory of the norm (docs/normabgleich/auszaehlung/inventar-iso32000-&lt;n&gt;.tsv); the
+    /// norm is the last one the comment block names before the citation. The rule on the norm alone let a wrong table number stand
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1479). Over all sources, the tests included.
+    /// </summary>
+    [Fact]
+    public void Comments_CiteATableBehindTheClauseThatHoldsIt()
+    {
+        var root = Root();
+        var held = new Dictionary<string, Dictionary<int, string>>();
+        foreach (var part in new[] { "1", "2" })
+        {
+            var tables = held["ISO 32000-" + part] = [];
+            foreach (var c in File.ReadLines(Path.Combine(root, "docs", "normabgleich", "auszaehlung", $"inventar-iso32000-{part}.tsv")).Select(l => l.Split('\t')))
+                if (c.Length >= 9 && c[0] == "tabelle" && int.TryParse(c[1], out var number)) tables[number] = c[8];
+            Assert.True(tables.Count > 300, $"nur {tables.Count} Tabellen im Inventar von ISO 32000-{part}");
+        }
+        var (faults, cited) = (new List<string>(), 0);
+        foreach (var folder in Directory.EnumerateDirectories(root).Where(f => Directory.EnumerateFiles(f, "*.csproj").Any()).Order(StringComparer.Ordinal))
+            foreach (var file in Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+            {
+                var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
+                if (relative.Contains("/obj/") || relative.Contains("/bin/")) continue;
+                foreach (var (line, citation, table, clause) in TableFaults(File.ReadAllLines(file), held, ref cited))
+                    faults.Add($"{relative}:{line}: „{citation}“ — Tabelle {table} steht in {clause}");
+            }
+        Assert.True(cited > 150, $"nur {cited} Tabellenzitate gelesen");
+        Assert.True(faults.Count == 0, $"{faults.Count} Tabellenzitate hinter einem Abschnitt, der die Tabelle nicht hält:\n" + string.Join("\n", faults));
+    }
+
+    /// <summary>The rule of <see cref="Comments_CiteATableBehindTheClauseThatHoldsIt"/> on a few comments.</summary>
+    [Fact]
+    public void TableCitations_RuleOnExamples()
+    {
+        var held = new Dictionary<string, Dictionary<int, string>> { ["ISO 32000-2"] = new() { [20] = "7.6.2", [168] = "12.5.4" }, ["ISO 32000-1"] = new() { [20] = "7.6.1" } };
+        var cited = 0;
+        List<int> Lines(params string[] comment) => [.. TableFaults(comment, held, ref cited).Select(f => f.Line)];
+        Assert.Empty(Lines("// (ISO 32000-2, 7.6.2, Table 20)", "// (ISO 32000-2, 7.6, Table 20; 12.5.4, Table 168)"));
+        Assert.Empty(Lines("// (ISO 32000-2, 7.6.4.2 and 7.6.2, Table 20)"));
+        Assert.Equal([1], Lines("// (ISO 32000-2, 7.6.4.2, Table 20)"));
+        Assert.Equal([2], Lines("// as ISO 32000-1 says (7.6.1, Table 20),", "// and ISO 32000-2 (7.6.1, Table 20)"));
+        Assert.Empty(Lines("// (ITU-T T.4, 4.2.1.3.3, Table 4)"));          // another norm
+        Assert.Empty(Lines("// (ISO 32000-2, 7.6.2, Table 20; ITU-T T.4, 4.2, Table 4)"));
+        Assert.Equal(8, cited);
+    }
+
+    /// <summary>The citations of tables in the comments of a source whose clause does not hold the table, by the inventories given.</summary>
+    private static IEnumerable<(int Line, string Citation, int Table, string Clause)> TableFaults(IReadOnlyList<string> lines,
+        Dictionary<string, Dictionary<int, string>> held, ref int cited)
+    {
+        var faults = new List<(int, string, int, string)>();
+        foreach (var block in Blocks(lines))
+        {
+            var text = new StringBuilder();
+            var starts = new List<(int At, int Line)>();
+            foreach (var (line, comment) in block)
+            {
+                starts.Add((text.Length, line));
+                text.Append(comment).Append(' ');
+            }
+            var all = text.ToString();
+            foreach (Match match in TableCite.Matches(all))
+            {
+                // the norm: the last designation before the citation, „ISO 32000“ with its part behind it
+                if (Norm.Matches(all[..match.Index]).LastOrDefault() is not { } norm) continue;
+                var name = Regex.Match(all[norm.Index..], @"^ISO 32000-[12](?!\d)") is { Success: true } part ? part.Value : null;
+                if (name is null || !held.TryGetValue(name, out var tables)) continue;
+                cited++;
+                var (clause, table) = (match.Groups["clause"].Value, int.Parse(match.Groups["table"].Value, System.Globalization.CultureInfo.InvariantCulture));
+                var holds = tables.GetValueOrDefault(table) ?? "keinem Abschnitt";
+                if (holds != clause && !holds.StartsWith(clause + ".", StringComparison.Ordinal))
+                    faults.Add((starts.Where(s => s.At <= match.Index).Max(s => s.Line), match.Value, table, holds));
+            }
+        }
+        return faults;
+    }
+
     private static string Root([System.Runtime.CompilerServices.CallerFilePath] string source = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, ".."));
 }

@@ -73,12 +73,14 @@ public sealed class ImageFormatTests
         Assert.InRange(image.Rgba[(7 * 16 + 15) * 4 + 2], 200, 255);   // blue at its right
     }
 
-    /// <summary>A DNL segment that does not agree with the PDF, or a header that already holds a number: the JPEG stays as it is (No. 457).</summary>
+    /// <summary>
+    /// A header that already holds the number of lines the decoder takes, with or without a DNL segment that repeats it: the JPEG stays as it is
+    /// (No. 457; a DNL segment that redefines the number is taken into the header, No. 1523).
+    /// </summary>
     [Theory]
-    [InlineData(0xFFFF, 6)]
     [InlineData(8, 8)]
     [InlineData(8, null)]
-    public void JpegWhoseLinesThePdfDoesNotConfirm_StaysAsItIs(int lines, int? dnl)
+    public void JpegWhoseHeaderHoldsTheLinesTheDecoderTakes_StaysAsItIs(int lines, int? dnl)
     {
         var jpeg = JpegWithLines(lines, dnl);
         Assert.Same(jpeg, Core.Pdf.Graphics.JpegHeader.Prepare(jpeg, null, 8));

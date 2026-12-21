@@ -207,15 +207,22 @@ public sealed partial class M1NormTests
     [Fact]
     public void Append_AClassicTableBeginningBeyondTenDigits_IsRefused_ThoughEveryEntryHasTen()
     {
-        using var doc = PdfDocument.Open(DocumentStructureNormTests.FileOf("<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>"));
+        // with the comment line of binary bytes behind the header (7.5.2): an update to a file without it encodes its streams as text,
+        // and the unread blocks would shrink to a line of „z“ (docs/FEHLERGEDAECHTNIS.md, No. 1378)
+        using var doc = PdfDocument.Open(TestFiles.Build(new Dictionary<int, object>
+        {
+            [1] = "<</Type/Catalog/Pages 2 0 R>>",
+            [2] = "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+            [3] = "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>",
+        }));
         Assert.False(doc.NewestXRefIsStream);
         var update = new IncrementalUpdate(doc);
         var data = EdUnread(1_100_000_000);
         for (var i = 0; i < 10; i++) update.Add(new PdfStream(new PdfDictionary(), data));
         var sink = new EdSink();
         var refused = Record.Exception(() => update.WriteTo(sink));
-        Assert.All(update.Offsets.Values, offset => Assert.True(offset <= PdfLimits.MaxTableOffset, $"{offset}"));
+        // every new stream begins within ten digits; only the cross-reference stream written in place of the table lies beyond
+        Assert.All(update.Offsets.Where(o => o.Key <= 13).Select(o => o.Value), offset => Assert.True(offset <= PdfLimits.MaxTableOffset, $"{offset}"));
         EdNoClassicTableBeyondTheLimit(refused, sink);
     }
 

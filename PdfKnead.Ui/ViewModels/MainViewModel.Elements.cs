@@ -361,7 +361,7 @@ public sealed partial class MainViewModel
         Busy = Tr.T("Hole Sperrstatus und Archiv-Zeitstempel …");
         try
         {
-            var result = await doc.AddArchiveTimestampAsync(timestamps, Revocation() ?? ArchiveRevocation());
+            var result = await doc.AddArchiveTimestampAsync(timestamps, WithConsent(Revocation() ?? ArchiveRevocation()));
             Message = result.LongTermMissing.Count > 0
                 ? Tr.T("Archiv-Zeitstempel hinzugefügt, aber ohne vollständige Langzeitprüfung: für {0} war kein Sperrstatus zu bekommen.", string.Join(", ", result.LongTermMissing))
                 : "";
@@ -685,6 +685,33 @@ public sealed partial class MainViewModel
     /// </summary>
     internal Func<IRevocationSource> ArchiveRevocation { get; set; } = () => new HttpRevocationSource();
 
+    /// <summary>
+    /// A source of the revocation status that asks before it goes to a server the user did not choose with the action
+    /// (<see cref="AskingRevocationSource"/>) — every way that fetches takes its source through here; null stays null.
+    /// </summary>
+    private IRevocationSource? WithConsent(IRevocationSource? source) =>
+        source is null ? null : new AskingRevocationSource(source, AskRevocationServers, _revocationPermissions);
+
+    // the servers the user allowed for the revocation status while the program runs, asked about once (No. 1434)
+    private readonly RevocationPermissions _revocationPermissions = new();
+
+    /// <summary>
+    /// Asks whether the servers named by certificates of the file may be contacted. Called from the thread that fetches, shown by the
+    /// view; without a view nothing is allowed.
+    /// </summary>
+    private bool AskRevocationServers(IReadOnlyList<RevocationServer> servers)
+    {
+        if (AskChoice is not { } ask || Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) return false;
+        var lines = servers.Select(s => s.Certificates.Count == 0
+            ? "• " + s.Host
+            : "• " + Tr.T("{0} — genannt im Zertifikat von {1}", s.Host, string.Join(", ", s.Certificates.Select(Core.Security.DisplayNames.Safe))));
+        var text = Tr.T("Zertifikate in dieser Datei nennen Server, bei denen ihr Sperrstatus abgefragt wird. Diese Server erfahren dabei, dass und wann die Datei geprüft wird:")
+                   + "\n\n" + string.Join("\n", lines) + "\n\n"
+                   + Tr.T("Ohne Abruf bleibt der Sperrstatus dieser Zertifikate unbekannt; alles andere geht weiter.");
+        return Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => ask(Tr.T("Sperrstatus bei diesen Servern abrufen?"), text, Tr.T("Abrufen"), Tr.T("Nicht abrufen")))
+            .GetAwaiter().GetResult() == 1;
+    }
+
     /// <summary>File of the own certificate; null = the default (tests supply their own).</summary>
     internal string? OwnCertificateFile { get; set; }
 
@@ -803,20 +830,21 @@ public sealed partial class MainViewModel
         }
         if (await PickImageFile() is not { } path) return;
         // Large photos take a few tenths of a second: not on the UI thread
-        var image = await Task.Run(() =>
+        var (image, refusal) = await Task.Run(() =>
         {
             try
             {
-                return Services.ImageLoader.Load(path, Services.ImageLoader.MaxPictureSide);   // nearly full size: saving uses 300 dpi
+                // nearly full size: saving uses 300 dpi
+                return (Services.ImageLoader.Load(path, Services.ImageLoader.MaxPictureSide, out var why), why);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                return null;
+                return (null, null);
             }
         });
         if (image is null)
         {
-            Message = Tr.T("Das Bild lässt sich nicht lesen.");
+            Message = refusal ?? Tr.T("Das Bild lässt sich nicht lesen.");
             return;
         }
         ElementDefaults.Image = new ImageElement { Rect = default, Image = image };

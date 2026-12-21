@@ -41,8 +41,9 @@ public class ImageExportTests
     /// <summary>
     /// The Adobe marker is written only where the image leaves PDF (Adobe TN 5116, section 18: applications should not imitate it; ITU-T
     /// T.872, 6.5.3 standardises it; docs/FEHLERGEDAECHTNIS.md, No. 738; docs/normabgleich/M2-filter.md, row 166): a JPEG with three
-    /// components and /ColorTransform 0 in /DecodeParms is exported with the marker right after SOI and transform 0, its JFIF marker (which
-    /// other programs take for YCbCr) made another application marker; with /ColorTransform 1 the marker says 1 and JFIF stays. The scan data
+    /// components and /ColorTransform 0 in /DecodeParms is exported with the marker behind its JFIF marker and transform 0, the JFIF marker
+    /// (which other programs take for YCbCr) made another application marker; with /ColorTransform 1 the marker says 1 and JFIF stays right
+    /// after SOI (Adobe TN 5116, 20, sentence 6; docs/FEHLERGEDAECHTNIS.md, No. 1466). The scan data
     /// is unchanged, and without the entry the JPEG goes out byte for byte (<see cref="Jpeg_ByteForByte_MaskBeside"/>).
     /// </summary>
     [Fact]
@@ -57,12 +58,41 @@ public class ImageExportTests
             var result = Export(ImageInfoTests.OnePage("q 40 0 0 20 100 100 cm /Im Do Q", ("Im", image)));
 
             Assert.Equal(ImageExportFormat.Jpeg, result.Format);
+            // the marker behind the JFIF marker, which stays right after SOI (Adobe TN 5116, 20, sentence 6); with transform 0 it becomes
+            // APP15, because common decoders take JFIF for YCbCr
             byte[] marker = [0xFF, 0xEE, 0x00, 0x0E, .. "Adobe"u8, 0x00, 0x64, 0x00, 0x00, 0x00, 0x00, (byte)transform];
-            Assert.Equal([0xFF, 0xD8, .. marker], result.Data[..(2 + marker.Length)]);
+            var behindJfif = 4 + (jpeg[4] << 8 | jpeg[5]);
             Assert.Equal(jpeg.Length + marker.Length, result.Data.Length);
-            Assert.Equal(transform == 0 ? 0xEF : 0xE0, result.Data[2 + marker.Length + 1]);
-            Assert.Equal(jpeg[4..], result.Data[(2 + marker.Length + 2)..]);
+            Assert.Equal([0xFF, 0xD8, 0xFF, (byte)(transform == 0 ? 0xEF : 0xE0)], result.Data[..4]);
+            Assert.Equal(jpeg[4..behindJfif], result.Data[4..behindJfif]);
+            Assert.Equal(marker, result.Data[behindJfif..(behindJfif + marker.Length)]);
+            Assert.Equal(jpeg[behindJfif..], result.Data[(behindJfif + marker.Length)..]);
         }
+    }
+
+    /// <summary>
+    /// Adobe TN 5116, 18 with S-A A121: an APP14 segment beginning „Adobe“ with fewer than twelve bytes is no Adobe marker to the decoder, so
+    /// /ColorTransform 0 decides; the export takes it the same way and adds its own marker with transform 0, which a reader outside PDF
+    /// finds first (docs/FEHLERGEDAECHTNIS.md, No. 1466).
+    /// </summary>
+    [Fact]
+    public void Jpeg_ShortAdobeSegment_NotTakenAsTheMarker_OneAddedOnExport()
+    {
+        var plain = ImageInfoTests.Jpeg(40, 20, 80);
+        var behindJfif = 4 + (plain[4] << 8 | plain[5]);
+        byte[] shortSegment = [0xFF, 0xEE, 0x00, 0x0C, .. "Adobe"u8, 0x00, 0x64, 0x00, 0x00, 0x01];
+        byte[] jpeg = [.. plain[..behindJfif], .. shortSegment, .. plain[behindJfif..]];
+        var image = ImageInfoTests.JpegImage(jpeg, 40, 20);
+        image.Dictionary.Set(N("DecodeParms"), Dict(("ColorTransform", PdfInteger.Of(0))));
+        var result = Export(ImageInfoTests.OnePage("q 40 0 0 20 100 100 cm /Im Do Q", ("Im", image)));
+
+        Assert.Equal(ImageExportFormat.Jpeg, result.Format);
+        byte[] marker = [0xFF, 0xEE, 0x00, 0x0E, .. "Adobe"u8, 0x00, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00];
+        Assert.Equal([0xFF, 0xD8, 0xFF, 0xEF], result.Data[..4]);
+        Assert.Equal(marker, result.Data[behindJfif..(behindJfif + marker.Length)]);
+        Assert.Equal(shortSegment, result.Data[(behindJfif + marker.Length)..(behindJfif + marker.Length + shortSegment.Length)]);
+        Assert.Equal(PdfKnead.Core.Pdf.Filters.Jpeg.JpegDecoder.Decode(jpeg, new(ColorTransform: 0)).Samples,
+            PdfKnead.Core.Pdf.Filters.Jpeg.JpegDecoder.Decode(result.Data).Samples);
     }
 
     [Fact]
@@ -136,7 +166,7 @@ public class ImageExportTests
     }
 
     /// <summary>
-    /// RFC 2083, 2.4 and 9.4 Sätze 11, 13 with ISO 32000-2, 11.6.5.3: a soft mask with /Matte means the colours are premultiplied with the matte
+    /// ISO/IEC 15948, 6.2 and 12.4 with ISO 32000-2, 11.6.5.3: a soft mask with /Matte means the colours are premultiplied with the matte
     /// (c′ = m + α (c − m)); PNG keeps colours unpremultiplied, so the export unblends them: c = m + (c′ − m) / α; opaque pixels stay, at
     /// opacity 0 the colour is undefined and written black. Matte (0.2, 0.4, 0.6) = (51, 102, 153); the colour (200, 10, 255) premultiplied with
     /// α = 128 is (126, 56, 204) — the export gives back (200, 10, 255). The same as an indexed image (base DeviceRGB, the palette premultiplied).
@@ -232,7 +262,7 @@ public class ImageExportTests
     /// <summary>
     /// A 16-bit RGB image with a 16-bit soft mask of the same size: the PNG keeps the opacity at 16 bits, every bit of the mask — before it went
     /// through 8 bits and lost its lower byte (docs/FEHLERGEDAECHTNIS.md, No. 983). With an 8-bit mask the opacity is spread by repeating its
-    /// bits (a · 257, RFC 2083, 12.5; Bericht M2, Zeile 186).
+    /// bits (a · 257, ISO/IEC 15948, 12.5).
     /// </summary>
     [Fact]
     public void Rgb16_WithMask_OpacityAtSixteenBits()
@@ -251,7 +281,7 @@ public class ImageExportTests
             image.Dictionary.Set(N("SMask"), Ref(mask));
             var png = Png.Read(Export(ImageInfoTests.OnePage("q 8 0 0 2 100 100 cm /Im Do Q", [("Im", image)], pdf)).Data);
             Assert.Equal((8, 2, 16, 6), (png.Width, png.Height, png.Depth, png.Type));
-            // RFC 2083, 4.2.6 Satz 6: an 8-bit mask scaled up to 16 bits is noted, a 16-bit one needs nothing
+            // ISO/IEC 15948, 11.3.3.4, 12.5: an 8-bit mask scaled up to 16 bits is noted, a 16-bit one needs nothing
             if (maskBits == 8) Assert.Equal(new byte[] { 16, 16, 16, 8 }, png.Chunks["sBIT"]);
             else Assert.False(png.Chunks.ContainsKey("sBIT"));
             for (var i = 0; i < 16; i++)
@@ -264,7 +294,7 @@ public class ImageExportTests
     }
 
     /// <summary>
-    /// RFC 2083, 2.3 and 12.5: PNG holds RGB and grey with alpha only at 8 or 16 bits — an RGB image of 2 bits becomes 8 bits, each value spread by
+    /// ISO/IEC 15948, 7.2 and 12.5: PNG holds RGB and grey with alpha only at 8 or 16 bits — an RGB image of 2 bits becomes 8 bits, each value spread by
     /// repeating its bits (v · 85), not padded with zeros; a grey image of 4 bits with a 2-bit soft mask becomes grey with alpha at 8 bits,
     /// v · 17 and the mask 0, 85, 170, 255 (Bericht M2, Zeilen 186, 356; the report said before that nothing is scaled up).
     /// </summary>
@@ -281,7 +311,7 @@ public class ImageExportTests
         var png = Png.ReadColour(Export(ImageInfoTests.OnePage("q 4 0 0 1 100 100 cm /Im Do Q", [("Im", image)], pdf)).Data);
         Assert.Equal((8, 6), (png.Depth, png.Type));
         for (var i = 0; i < 12; i++) Assert.Equal((rgb2[i / 4] >> (6 - 2 * (i % 4)) & 3) * 85, png.Raw[i / 3 * 4 + i % 3]);
-        // RFC 2083, 4.2.6 Satz 6: scaled up from 2 bits; four colours make a palette image (9.6), whose sBIT names the three colour channels
+        // ISO/IEC 15948, 11.3.3.4, 12.5: scaled up from 2 bits; four colours make a palette image (12.8), whose sBIT names the three colour channels
         Assert.Equal(3, png.StoredType);
         Assert.Equal(new byte[] { 2, 2, 2 }, png.Chunks["sBIT"]);
 
@@ -530,9 +560,8 @@ public class ImageExportTests
     }
 
     /// <summary>
-    /// RFC 2083, 9.6 Satz 3 (decided by the user on 22.11.2026): a colour image of at most 256 colours is written as a palette image with the
-    /// smallest index depth, the transparent entries first in tRNS; one of 257 colours stays RGB. Both read back exactly. Before, every RGB
-    /// image was written as true colour.
+    /// ISO/IEC 15948, 12.8 (docs/FEHLERGEDAECHTNIS.md, No. 1016): a colour image of at most 256 colours is written as a palette image with
+    /// the smallest index depth, the transparent entries first in tRNS; one of 257 colours stays RGB. Both read back exactly.
     /// </summary>
     [Fact]
     public void FewColours_PaletteImage_ManyColours_TrueColour()
@@ -571,6 +600,90 @@ public class ImageExportTests
         var result = ImageExport.Export(new RgbaImage(w, h, pixels));
         Assert.Equal(pixels, Png.Read(result.Data).Raw);
         Assert.Equal(pixels, PngDecoder.Decode(result.Data)!.Pixels);
+    }
+
+    /// <summary>
+    /// ISO/IEC 15948, 12.5 (samples scaled up exactly, the original depth in sBIT): a 16-bit soft mask keeps all its bits in the exported file
+    /// whatever the depth of the image — grey and RGB of 8 bits and a palette become PNG at 16 bits with the mask as it is, each colour
+    /// v · 257 and sBIT naming 8 bits for the colours, CMYK of 8 bits a TIFF of 16 bits; a 16-bit mask beside its image (of another size) a
+    /// grey PNG of 16 bits. Before only a 16-bit image kept the mask, and the others lost its lower byte (docs/FEHLERGEDAECHTNIS.md, No. 1412).
+    /// </summary>
+    [Theory]
+    [InlineData("DeviceGray", 1)]
+    [InlineData("DeviceRGB", 3)]
+    [InlineData("DeviceCMYK", 4)]
+    [InlineData("Indexed", 3)]
+    public void SixteenBitMask_KeptWhateverTheDepthOfTheImage(string space, int colours)
+    {
+        var pdf = new TestPdf();
+        var alpha = new byte[8 * 2 * 2];
+        for (var i = 0; i < 16; i++) BinaryPrimitives.WriteUInt16BigEndian(alpha.AsSpan(i * 2), (ushort)(i * 4111 + 1));
+        var mask = pdf.Add(FlateStream(alpha, Image(8, 2, 16, N("DeviceGray"))));
+        var indexed = space == "Indexed";
+        byte[] palette = [10, 20, 30, 200, 150, 100];
+        var samples = indexed ? Enumerable.Range(0, 16).Select(i => (byte)(i % 2)).ToArray() : Ramp(16 * colours, 13);
+        PdfObject cs = indexed ? new PdfArray([N("Indexed"), N("DeviceRGB"), PdfInteger.Of(1), new PdfString(palette)]) : N(space);
+        var image = FlateStream(samples, Image(8, 2, 8, cs));
+        image.Dictionary.Set(N("SMask"), Ref(mask));
+        var file = Export(ImageInfoTests.OnePage("q 8 0 0 2 100 100 cm /Im Do Q", [("Im", image)], pdf)).Data;
+        int Colour(int pixel, int c) => (indexed ? palette[samples[pixel] * 3 + c] : samples[pixel * colours + c]) * 257;
+        if (space == "DeviceCMYK")
+        {
+            var tiff = Tiff.Read(file);
+            Assert.Equal((5, 16), (tiff.Samples, tiff.Bits));
+            for (var i = 0; i < 16; i++)
+            {
+                for (var c = 0; c < 4; c++) Assert.Equal(Colour(i, c), BinaryPrimitives.ReadUInt16BigEndian(tiff.Raw.AsSpan(i * 10 + c * 2)));
+                Assert.Equal(BinaryPrimitives.ReadUInt16BigEndian(alpha.AsSpan(i * 2)), BinaryPrimitives.ReadUInt16BigEndian(tiff.Raw.AsSpan(i * 10 + 8)));
+            }
+            return;
+        }
+        var png = Png.Read(file);
+        var channels = colours + 1;
+        Assert.Equal((16, colours == 1 ? 4 : 6), (png.Depth, png.Type));
+        Assert.Equal([.. Enumerable.Repeat((byte)8, colours), (byte)16], png.Chunks["sBIT"]);
+        for (var i = 0; i < 16; i++)
+        {
+            for (var c = 0; c < colours; c++) Assert.Equal(Colour(i, c), BinaryPrimitives.ReadUInt16BigEndian(png.Raw.AsSpan((i * channels + c) * 2)));
+            Assert.Equal(BinaryPrimitives.ReadUInt16BigEndian(alpha.AsSpan(i * 2)), BinaryPrimitives.ReadUInt16BigEndian(png.Raw.AsSpan((i * channels + colours) * 2)));
+        }
+    }
+
+    /// <summary>Colours the file cannot hold (Lab), converted as drawn, with a 16-bit soft mask: RGBA at 16 bits, the mask as it is, each converted
+    /// colour scaled up from 8 bits (v · 257) and so noted in sBIT (FG 1412).</summary>
+    [Fact]
+    public void SixteenBitMask_ConvertedColours_RgbaAtSixteenBits()
+    {
+        var pdf = new TestPdf();
+        var alpha = new byte[8 * 2 * 2];
+        for (var i = 0; i < 16; i++) BinaryPrimitives.WriteUInt16BigEndian(alpha.AsSpan(i * 2), (ushort)(i * 4111 + 1));
+        var mask = pdf.Add(FlateStream(alpha, Image(8, 2, 16, N("DeviceGray"))));
+        var lab = new PdfArray([N("Lab"), Dict(("WhitePoint", new PdfArray([new PdfReal(0.9505), PdfInteger.Of(1), new PdfReal(1.089)])))]);
+        var image = FlateStream(Ramp(16 * 3, 11), Image(8, 2, 8, lab));
+        image.Dictionary.Set(N("SMask"), Ref(mask));
+        var png = Png.Read(Export(ImageInfoTests.OnePage("q 8 0 0 2 100 100 cm /Im Do Q", [("Im", image)], pdf)).Data);
+        Assert.Equal((16, 6), (png.Depth, png.Type));
+        Assert.Equal(new byte[] { 8, 8, 8, 16 }, png.Chunks["sBIT"]);
+        for (var i = 0; i < 16; i++)
+        {
+            for (var c = 0; c < 3; c++) Assert.Equal(0, BinaryPrimitives.ReadUInt16BigEndian(png.Raw.AsSpan((i * 4 + c) * 2)) % 257);
+            Assert.Equal(BinaryPrimitives.ReadUInt16BigEndian(alpha.AsSpan(i * 2)), BinaryPrimitives.ReadUInt16BigEndian(png.Raw.AsSpan((i * 4 + 3) * 2)));
+        }
+    }
+
+    /// <summary>A 16-bit soft mask of another size than its image goes beside it as a grey PNG of 16 bits, every bit kept (FG 1412: before 8).</summary>
+    [Fact]
+    public void SixteenBitMaskBeside_KeepsSixteenBits()
+    {
+        var pdf = new TestPdf();
+        var alpha = new byte[12 * 2 * 2];
+        for (var i = 0; i < 24; i++) BinaryPrimitives.WriteUInt16BigEndian(alpha.AsSpan(i * 2), (ushort)(i * 2731 + 5));
+        var mask = pdf.Add(FlateStream(alpha, Image(12, 2, 16, N("DeviceGray"))));
+        var image = FlateStream(Ramp(2 * 2 * 3), Image(2, 2, 8, N("DeviceRGB")));
+        image.Dictionary.Set(N("SMask"), Ref(mask));
+        var png = Png.Read(Export(ImageInfoTests.OnePage("q 12 0 0 2 100 100 cm /Im Do Q", [("Im", image)], pdf)).MaskPng!);
+        Assert.Equal((12, 2, 16, 0), (png.Width, png.Height, png.Depth, png.Type));
+        Assert.Equal(alpha, png.Raw);
     }
 
     // ------------------------------------------------------------ helpers
@@ -614,7 +727,7 @@ public class ImageExportTests
         /// <summary>
         /// Reads like <see cref="Read"/>, a palette image expanded as a reader sees it: RGBA with 8 bits if it has tRNS, otherwise RGB;
         /// <see cref="StoredType"/> keeps the colour type in the file. Colour images of at most 256 colours are written as palette images
-        /// (RFC 2083, 9.6), so the tests of their colours read them this way.
+        /// (ISO/IEC 15948, 12.8), so the tests of their colours read them this way.
         /// </summary>
         public static Png ReadColour(byte[] file)
         {
@@ -694,7 +807,7 @@ public class ImageExportTests
     }
 
     /// <summary>
-    /// TIFF 6.0, section 17 (sentence 40) and section 20: grey without a profile counts as linear, RGB as gamma 2.2 — the page images are
+    /// TIFF 6.0, section 17 (sentence 38) and section 20: grey without a profile counts as linear, RGB as gamma 2.2 — the page images are
     /// rendered or scanned values in the sRGB curve. Grey pages carry a grey profile with the sRGB tone curve (mid grey 0.5 stays 0.5 in sRGB),
     /// RGB pages the sRGB profile, in tag 34675 (decided on 20.11.2026; docs/FEHLERGEDAECHTNIS.md, No. 980). Before none.
     /// </summary>
@@ -783,15 +896,15 @@ public class ImageExportTests
 
     /// <summary>
     /// TIFF 6.0, section 11: a black and white page has T6Options 0 and no T4Options; its Group 4 data never switch to the uncompressed mode —
-    /// the encoder has no way to an extension code (it writes only pass, horizontal and vertical codes and runs), and the strips read back
-    /// whole (Zeile 391); every strip ends with EOFB and at most 7 zero bits, and
-    /// StripByteCounts is exactly that length (Zeile 392).
+    /// each strip is walked code by code as ITU-T T.6, 2.2 defines the modes, and no mode code is the extension 0000001 that leads into it,
+    /// also not on rows of single alternating pixels, where an encoder with that mode would choose it (Zeile 391) —, and the strips read back
+    /// whole; every strip ends with EOFB and at most 7 zero bits, and StripByteCounts is exactly that length (Zeile 392).
     /// </summary>
     [Fact]
     public void TiffBlackWhite_Group4Strips()
     {
         const int width = 1700, height = 120;
-        byte Pixel(int x, int y) => (byte)((x / 3 + y / 5) % 2);
+        byte Pixel(int x, int y) => (byte)(y % 10 < 5 ? (x / 3 + y / 5) % 2 : (x + y) % 2);
         using var output = new MemoryStream();
         TiffEncoder.EncodePages(1, _ => new TiffPage(width, height, TiffPageKind.BlackWhite, 200, (y, row) =>
         {
@@ -814,6 +927,7 @@ public class ImageExportTests
             var tail = bits[(end + 24)..];
             Assert.True(tail.Length < 8 && !tail.Contains('1'), $"Streifen {s}: {tail.Length} Bits hinter EOFB");
             var rows = Math.Min(rowsPerStrip, height - s * rowsPerStrip);
+            Assert.Equal(end, ModeCodesUpTo(bits, width, rows));
             var parms = Dict(("K", PdfInteger.Of(-1)), ("Columns", PdfInteger.Of(width)), ("Rows", PdfInteger.Of(rows)), ("BlackIs1", PdfBoolean.True));
             var truncated = false;
             var decoded = PdfKnead.Core.Pdf.Filters.CcittFax.Decode(strip, parms, ref truncated);
@@ -823,6 +937,76 @@ public class ImageExportTests
                 for (var x = 0; x < width; x += 13)
                     Assert.Equal(Pixel(x, s * rowsPerStrip + y), (decoded[y * rowBytes + (x >> 3)] >> (7 - (x & 7))) & 1);
         }
+    }
+
+    /// <summary>
+    /// Walks the mode codes of <paramref name="rows"/> rows of Group 4 data as ITU-T T.6, 2.2 defines them — pass, horizontal with its two
+    /// runs (ITU-T T.4, Tables 2 and 3), vertical — on its own, without the decoder, and fails at an extension code 0000001 (T.6, Table 1),
+    /// the entrance to the uncompressed mode.
+    /// </summary>
+    /// <returns>The bit position after the last row, where EOFB follows.</returns>
+    private static int ModeCodesUpTo(string bits, int width, int rows)
+    {
+        var at = 0;
+        var reference = new List<int> { width, width };
+        bool Next(string code)
+        {
+            if (string.CompareOrdinal(bits, at, code, 0, code.Length) != 0) return false;
+            at += code.Length;
+            return true;
+        }
+        int Run(int color)
+        {
+            var (terminating, makeup) = color == 0
+                ? (PdfKnead.Core.Pdf.Filters.CcittFax.WhiteTerminating, PdfKnead.Core.Pdf.Filters.CcittFax.WhiteMakeup)
+                : (PdfKnead.Core.Pdf.Filters.CcittFax.BlackTerminating, PdfKnead.Core.Pdf.Filters.CcittFax.BlackMakeup);
+            var run = 0;
+            while (true)
+            {
+                var t = Array.FindIndex(terminating, Next);
+                if (t >= 0) return run + t;
+                var m = Array.FindIndex(makeup, Next);
+                if (m >= 0) { run += (m + 1) * 64; continue; }
+                var e = Array.FindIndex(PdfKnead.Core.Pdf.Filters.CcittFax.ExtendedMakeup, Next);
+                Assert.True(e >= 0, $"kein Lauf an Bit {at}");
+                run += 1792 + e * 64;
+            }
+        }
+        string[] vertical = ["0000010", "000010", "010", "1", "011", "000011", "0000011"];   // VL3 … V0 … VR3
+        for (var row = 0; row < rows; row++)
+        {
+            var changes = new List<int>();
+            int a0 = -1, color = 0;
+            while (a0 < width)
+            {
+                // b1: the first changing element of the reference row right of a0 that changes to the colour opposite to a0's
+                var i = reference.FindIndex(e => e > a0);
+                if ((i & 1) != color) i++;
+                int b1 = i < reference.Count ? reference[i] : width, b2 = i + 1 < reference.Count ? reference[i + 1] : width;
+                Assert.False(string.CompareOrdinal(bits, at, "0000001", 0, 7) == 0, $"Erweiterung (unkomprimierter Modus) an Bit {at}");
+                if (Next("0001")) a0 = b2;
+                else if (Next("001"))
+                {
+                    var a1 = Math.Max(a0, 0) + Run(color);
+                    a0 = a1 + Run(color ^ 1);
+                    changes.Add(a1);
+                    changes.Add(a0);
+                }
+                else
+                {
+                    var d = Array.FindIndex(vertical, Next);
+                    Assert.True(d >= 0, $"kein Modus an Bit {at}");
+                    a0 = b1 + d - 3;
+                    changes.Add(a0);
+                    color ^= 1;
+                }
+                Assert.InRange(a0, 0, width);
+            }
+            changes.Add(width);
+            changes.Add(width);
+            reference = changes;
+        }
+        return at;
     }
 
     /// <summary>A small TIFF reader for what <see cref="TiffEncoder"/> writes (big-endian, Deflate, predictor 2).</summary>

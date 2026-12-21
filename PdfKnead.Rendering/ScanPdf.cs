@@ -91,8 +91,7 @@ public static class ScanPdf
     {
         using var bitmap = ToBitmap(page);
         using var image = SKImage.FromBitmap(bitmap);
-        using var data = image.Encode(SKEncodedImageFormat.Jpeg, Math.Clamp(quality, 50, 100));
-        return data.ToArray();
+        return SkiaImageCodec.Jpeg(image, Math.Clamp(quality, 50, 100)) ?? throw new IOException("Das Bild ließ sich nicht packen.");
     }
 
     /// <summary>The page as a Skia bitmap: Gray8 or opaque RGBA.</summary>

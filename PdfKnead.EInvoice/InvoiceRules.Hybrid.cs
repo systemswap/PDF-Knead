@@ -209,7 +209,9 @@ public static class InvoiceHybridRules
             Add(UblInHybrid, xmp?.Namespace, Place.Schemas);
             return found;
         }
-        if (file.MimeType is { } mime && mime.Contains('/') && mime != "text/xml") Add(MimeType, mime, Place.Subtype);
+        // compared as a media type: without regard to case and without parameters (RFC 2045, 5.1; docs/FEHLERGEDAECHTNIS.md, No. 1393)
+        if (file.MimeType is { } mime && mime.Contains('/') && Core.Pdf.MediaType.TypeAndSubtype(mime) != Core.Pdf.MediaType.Xml)
+            Add(MimeType, mime, Place.Subtype);
         if (!file.HasModDate) Add(ModDate, null, Place.Params);
 
         var legacy = xmp?.Namespace is InvoiceSources.Zugferd20Namespace or InvoiceSources.Zugferd20NamespaceWritten;

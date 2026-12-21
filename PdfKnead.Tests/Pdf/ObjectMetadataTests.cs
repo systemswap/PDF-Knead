@@ -1,8 +1,11 @@
 using System.Buffers.Binary;
+using System.IO.Compression;
 using System.Text;
 using PdfKnead.Core.Fonts;
 using PdfKnead.Core.Pdf.Document;
 using PdfKnead.Core.Pdf.Editing;
+using PdfKnead.Core.Pdf.Filters;
+using PdfKnead.Core.Pdf.Filters.Jpeg;
 using PdfKnead.Core.Pdf.Objects;
 using PdfKnead.Core.Pdf.Writing;
 using SkiaSharp;
@@ -55,8 +58,43 @@ public sealed class ObjectMetadataTests
         Assert.Equal(before.Pixels, after.Pixels);
     }
 
+    /// <summary>
+    /// ITU-T T.81, B.2.1 and B.2.4: tables and miscellaneous segments — APPn and COM among them — may come before every scan header, not only
+    /// the first. „Bereinigen: Metadaten“ stopped at the first scan, and gave up on bytes before the start marker (S-A A14) and between
+    /// segments (S-A A101): nothing was removed and nothing counted. Now the segments before each scan go, the bytes before the start and data
+    /// behind the end marker too, the bytes between segments stay, and the image is the same (docs/FEHLERGEDAECHTNIS.md, No. 1457).
+    /// </summary>
+    [Fact]
+    public void JpegMetadata_BeforeLaterScansAroundAndBehindTheImage_Removed()
+    {
+        byte[][] quant = [TestJpegWriter.Quant(2), TestJpegWriter.Quant(4)];
+        var comps = TestJpegWriter.Components(32, 32, 3, 2, 2, quant);
+        TestJpegWriter.Scan[] scans = [new([0, 1, 2], 0, 0, 0, 0), new([0], 1, 63, 0, 0), new([1], 1, 63, 0, 0), new([2], 1, 63, 0, 0)];
+        byte[] secrets = [.. Segment(0xE1, [.. "Exif\0\0"u8, .. "KAMERAGEHEIM"u8]), .. Segment(0xFE, "KOMMENTARGEHEIM"u8.ToArray())];
+        var plain = TestJpegWriter.Write(32, 32, comps, quant, scans);
+        var expected = JpegDecoder.Decode(plain).Samples;
+        void Cleaned(byte[] file, string what)
+        {
+            var cleaned = ObjectMetadata.Jpeg(file);
+            Assert.True(cleaned is not null, what);
+            foreach (var secret in new[] { "KAMERAGEHEIM", "KOMMENTARGEHEIM", "ANHANGGEHEIM", "VORSPANNGEHEIM" })
+                Assert.False(Has(cleaned, secret), $"{what}: {secret}");
+            Assert.Equal(expected, JpegDecoder.Decode(cleaned).Samples);
+        }
+        // before the third scan
+        Cleaned(TestJpegWriter.Write(32, 32, comps, quant, scans, beforeScan: i => i == 2 ? secrets : null), "vor dem dritten Scan");
+        // bytes before the start marker
+        Cleaned([.. "VORSPANNGEHEIM"u8, .. plain[..2], .. secrets, .. plain[2..]], "vor dem Anfang");
+        // a byte that is no marker between two segments, the metadata after it
+        Cleaned([.. plain[..2], .. Segment(0xFE, "x"u8.ToArray()), 0x00, .. secrets, .. plain[2..]], "zwischen Segmenten");
+        // data behind the end marker
+        Cleaned([.. plain, .. "ANHANGGEHEIM"u8], "hinter dem Ende");
+        // padding behind the end marker is no metadata
+        Assert.Null(ObjectMetadata.Jpeg([.. plain, 0x0D, 0x0A, 0x00]));
+    }
+
     /// <summary>A minimal ICC profile whose tags are of type 'text'.</summary>
-    private static byte[] Profile(params (string Tag, string Text)[] tags)
+    internal static byte[] Profile(params (string Tag, string Text)[] tags)
     {
         var data = new List<byte[]>();
         foreach (var (_, text) in tags) data.Add([.. "text"u8, 0, 0, 0, 0, .. Encoding.ASCII.GetBytes(text), 0]);
@@ -147,6 +185,75 @@ public sealed class ObjectMetadataTests
         foreach (var key in new[] { "T", "M", "CreationDate" }) Assert.False(annot.ContainsKey(PdfName.Get(key)), key);
         Assert.Equal("Notiz bleibt", annot.GetString(PdfName.Get("Contents"))!.ToText());
         Assert.False(saved.Pages[0].Dictionary.ContainsKey(PdfName.Get("LastModified")));
+    }
+
+    /// <summary>RunLength as ISO 32000-2, 7.4.5 describes it, literal runs only, with the end mark 128.</summary>
+    private static byte[] RunLengthEncode(byte[] data) =>
+        [.. data.Chunk(128).SelectMany(run => (byte[])[(byte)(run.Length - 1), .. run]), 128];
+
+    private static byte[] Zlib(byte[] data)
+    {
+        using var output = new MemoryStream();
+        using (var z = new ZLibStream(output, CompressionLevel.Optimal, true)) z.Write(data);
+        return output.ToArray();
+    }
+
+    private static byte[] BrotliEncode(byte[] data)
+    {
+        using var output = new MemoryStream();
+        using (var b = new BrotliStream(output, CompressionLevel.Optimal, true)) b.Write(data);
+        return output.ToArray();
+    }
+
+    /// <summary>
+    /// „Metadaten“ looks behind every filter the reader decodes into plain bytes (ISO 32000-2, 7.4): a colour profile with RunLength, Brotli, a
+    /// chain or an abbreviated filter name, and a JPEG behind such filters, are counted in the window and cleaned — the profile written
+    /// without its filters, the JPEG with only its image filter. Before, only no filter or exactly one of Flate, LZW, ASCIIHex, ASCII85 (and
+    /// DCT alone) was looked at: these went past the cleanup unseen (docs/FEHLERGEDAECHTNIS.md, No. 1445).
+    /// </summary>
+    [Theory]
+    [InlineData("RunLength")]
+    [InlineData("Brotli")]
+    [InlineData("Kette")]
+    [InlineData("Abkürzung")]
+    public void Metadata_BehindAnyGeneralFilter_FoundAndRemoved(string variant)
+    {
+        var jpeg = Jpeg();
+        var rawProfile = Profile(("desc", "Profil sRGB"), ("dmnd", "HERSTELLERGEHEIM"));
+        (PdfObject Filter, byte[] Data) Encoded(byte[] data, string? image) => variant switch
+        {
+            "RunLength" => (image is null ? TestPdf.N("RunLengthDecode") : new PdfArray([TestPdf.N("RunLengthDecode"), TestPdf.N(image)]), RunLengthEncode(data)),
+            "Brotli" => (image is null ? TestPdf.N("BrotliDecode") : new PdfArray([TestPdf.N("BrotliDecode"), TestPdf.N(image)]), BrotliEncode(data)),
+            "Kette" => (image is null ? new PdfArray([TestPdf.N("ASCII85Decode"), TestPdf.N("FlateDecode")])
+                : new PdfArray([TestPdf.N("ASCII85Decode"), TestPdf.N("FlateDecode"), TestPdf.N(image)]), Ascii85.Encode(Zlib(data))),
+            _ => (image is null ? TestPdf.N("A85") : new PdfArray([TestPdf.N("A85"), TestPdf.N(image == "DCTDecode" ? "DCT" : image)]), Ascii85.Encode(data)),
+        };
+        var pdf = TestPdf.Simple(1);
+        var (imageFilter, imageData) = Encoded(WithMetadata(jpeg), "DCTDecode");
+        var image = pdf.Add(new PdfStream(TestPdf.Dict(("Type", TestPdf.N("XObject")), ("Subtype", TestPdf.N("Image")), ("Width", PdfInteger.Of(16)),
+            ("Height", PdfInteger.Of(16)), ("ColorSpace", TestPdf.N("DeviceRGB")), ("BitsPerComponent", PdfInteger.Of(8)), ("Filter", imageFilter)), imageData));
+        var (profileFilter, profileData) = Encoded(rawProfile, null);
+        var profile = pdf.Add(new PdfStream(TestPdf.Dict(("N", PdfInteger.Of(3)), ("Filter", profileFilter)), profileData));
+        var page = (PdfDictionary)pdf.Get(5);
+        page.Set(PdfName.Resources, TestPdf.Dict(("Font", TestPdf.Dict(("F1", TestPdf.Ref(3)))), ("XObject", TestPdf.Dict(("Im1", TestPdf.Ref(image)))),
+            ("ColorSpace", TestPdf.Dict(("CS0", new PdfArray([TestPdf.N("ICCBased"), TestPdf.Ref(profile)]))))));
+        pdf.Replace(4, TestPdf.FlateStream("q 100 0 0 100 72 500 cm /Im1 Do Q /CS0 cs 0 0 1 sc 10 10 5 5 re f"u8.ToArray()));
+        using var doc = PdfDocument.Open(pdf.Build());
+
+        var metadata = Assert.Single(DocumentCleanup.Inspect(doc, PageItem.From(doc)), f => f.Item == CleanupItems.Metadata);
+        Assert.Contains("1 JPEG", metadata.Detail);
+        Assert.Contains("1 Farbprofilen", metadata.Detail);
+
+        using var output = new MemoryStream();
+        PdfWriter.Write(doc, output, new PdfSaveOptions { Cleanup = CleanupItems.Metadata, CompressStreams = false });
+        using var saved = PdfDocument.Open(output.ToArray());
+        var savedImage = (PdfStream)saved.Pages[0].Resources!.GetDictionary(PdfName.Get("XObject"))!.Get(PdfName.Get("Im1"))!;
+        Assert.Equal("DCTDecode", Assert.Single(StreamFilters.Chain(savedImage.Dictionary)).Name);
+        Assert.Equal(jpeg, saved.GetRawStreamData(savedImage));   // exactly the JPEG without the segments: nothing re-encoded
+        var savedProfile = saved.GetStreamData((PdfStream)((PdfArray)saved.Pages[0].Resources!.GetDictionary(PdfName.Get("ColorSpace"))!
+            .Get(PdfName.Get("CS0"))!).Get(1)!);
+        Assert.False(Has(savedProfile, "HERSTELLERGEHEIM"));
+        Assert.True(Has(savedProfile, "Profil sRGB"));
     }
 
     /// <summary>Text of a name record (platform 3 or 0: UTF-16, otherwise single-byte), or null.</summary>

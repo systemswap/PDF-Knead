@@ -37,8 +37,9 @@ public sealed partial class PdfARepairTests
 
     /// <summary>
     /// T.801 M.6.2 (sentences 5, 6), M.6.2.1 (sentences 1, 8, 20, 50, 119), M.6.2.2 (sentence 3): CMYK (feature 55) and the codestream feature
-    /// Rsiz gives — Part 1 profile 1 (Rsiz 2: 4), unrestricted Part 1 (Rsiz 0 and another Part 1 value, 3: 5), Part 2 (Rsiz bit 15, also with
-    /// further capability bits: 6) — are both needed, so each has a column of its own: 55 in bit 0x80, the codestream in 0x40, both masks 0xC0.
+    /// Rsiz gives — Part 1 profile 1 (Rsiz 2: 4), unrestricted Part 1 (Rsiz 0 and another Part 1 value, 3: 5), Part 2 within the restrictions
+    /// of the JPX baseline (Rsiz bit 15, also with the bits of the decorrelation and the non-linearity: 72, Table M.14 as Cor.4 gives it), Part 2
+    /// beyond them (bit 14 beside 15: 6) — are both needed, so each has a column of its own: 55 in bit 0x80, the codestream in 0x40, both masks 0xC0.
     /// A reader with only one of the two meets neither mask, one with both meets both; profile 0 (Rsiz 1) needs nothing beyond CMYK: 55 alone,
     /// masks 0x80.
     /// </summary>
@@ -46,8 +47,9 @@ public sealed partial class PdfARepairTests
     [InlineData(0x0000, 5)]
     [InlineData(0x0002, 4)]
     [InlineData(0x0003, 5)]
-    [InlineData(0x8000, 6)]
-    [InlineData(0x8300, 6)]
+    [InlineData(0x8000, 72)]
+    [InlineData(0x8300, 72)]
+    [InlineData(0xC000, 6)]
     public void Jpeg2000Codestream_CmykAsJpx_EachNeededFeatureItsOwnColumn(int rsiz, int codestreamFeature)
     {
         var cmyk = JpxRobustTests.Codestream(0, 64, 64, 4, 1, 0, 1, 0);

@@ -188,6 +188,16 @@ public static class PageBarcodes
         return x >= left && x <= right && y >= bottom && y <= top;
     }
 
+    /// <summary>
+    /// Writes a grey image as the search sees it (from <see cref="Render"/>) as a PNG file, for diagnosis on the command line („codes“ and
+    /// „code“ with „--bild“): greyscale with 8 bits (ISO/IEC 15948, 4.4, Table 11.1), the rows filtered as the writer chooses (4.5.4).
+    /// </summary>
+    /// <param name="image">The grey image.</param>
+    /// <param name="output">Where the file goes.</param>
+    public static void WritePng(GrayImage image, Stream output) =>
+        Core.Imaging.PngEncoder.Encode(image.Width, image.Height, 8, Core.Imaging.PngColorType.Gray,
+            (row, line) => image.Pixels.AsSpan(row * image.Width, image.Width).CopyTo(line), output);
+
     /// <summary>The area of the page as a grey image, and page space → image pixels.</summary>
     /// <param name="doc">The document.</param>
     /// <param name="page">The page.</param>

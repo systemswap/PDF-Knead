@@ -206,13 +206,18 @@ public class Tiff6Tests
 
     /// <summary>
     /// TIFF 6.0, section 11, T.6 encoding: each strip encoded on its own as an image of its own, beginning on a fresh byte, and the writer
-    /// arranges a multiple of eight lines per strip (Satz 111; FG 1018: before as many rows as fitted into 8 KB, e.g. 26 for a page 2 481
+    /// arranges a multiple of eight lines per strip (sentence 106; FG 1018: before as many rows as fitted into 8 KB, e.g. 26 for a page 2 481
     /// pixels wide). Black and white pages of 2 481 and 203 pixels: RowsPerStrip a multiple of 8, each strip decodes on its own to its rows.
+    /// Wider than 8 192 pixels eight rows exceed 8 KB raw: a page 9 000 pixels wide still gets eight rows per strip (FG 1413: seven), one
+    /// 12 000 pixels wide four, the multiple sentence 43 calls the most flexible (FG 1413: five), as eight rows of random pixels could pack to
+    /// more than the 64 KB each strip stays below (section 8).
     /// </summary>
     [Theory]
-    [InlineData(2481, 700)]
-    [InlineData(203, 1300)]
-    public void Group4_StripsOfAMultipleOfEightRows_EachItsOwnEncoding(int width, int height)
+    [InlineData(2481, 700, 8)]
+    [InlineData(203, 1300, 8)]
+    [InlineData(9000, 30, 8)]
+    [InlineData(12000, 30, 4)]
+    public void Group4_StripsOfAMultipleOfEightRows_EachItsOwnEncoding(int width, int height, int multiple)
     {
         using var output = new MemoryStream();
         var page = Page(TiffPageKind.BlackWhite, width, height, 6);
@@ -220,7 +225,8 @@ public class Tiff6Tests
         var file = output.ToArray();
         var fields = Assert.Single(Walk(file, []));
         var rowsPerStrip = (int)Assert.Single(Values(file, fields.Single(f => f.Tag == 278)));
-        Assert.Equal(0, rowsPerStrip % 8);
+        Assert.Equal(0, rowsPerStrip % multiple);
+        Assert.All(Values(file, fields.Single(f => f.Tag == 279)), length => Assert.True(length <= 64 << 10, $"strip of {length} bytes"));
         var rowBytes = (width + 7) / 8;
         var expected = new byte[rowBytes];
         var top = 0;
@@ -283,6 +289,24 @@ public class Tiff6Tests
     }
 
     /// <summary>
+    /// TIFF 6.0, section 12: PageNumber is SHORT. A page of a document of more than 65 535 pages cannot be numbered in it, and the field is
+    /// left out: cut to 16 bits, page 70 001 of 70 002 would read as (4 464, 4 466) (FG 1420); 65 535 pages are still numbered.
+    /// </summary>
+    [Theory]
+    [InlineData(70000, 70002, false)]
+    [InlineData(65533, 65535, true)]
+    public void PageNumber_LeftOutAbove65535Pages(int first, int pages, bool numbered)
+    {
+        using var output = new MemoryStream();
+        TiffEncoder.EncodePages(1, _ => Page(TiffPageKind.Gray, 20, 10, 9), output, firstPage: first, documentPages: pages);
+        var file = output.ToArray();
+        var fields = Assert.Single(Walk(file, []));
+        Assert.Equal(numbered, fields.Any(f => f.Tag == 297));
+        if (numbered) Assert.Equal([(uint)first, (uint)pages], Values(file, fields.Single(f => f.Tag == 297)));
+        Assert.Equal(2u, Assert.Single(Values(file, fields.Single(f => f.Tag == 254))));
+    }
+
+    /// <summary>
     /// TIFF 6.0, sections 7 and 8 (decided by the user on 22.11.2026): strips of about 8 KB of raw data, and a single row per strip when a row
     /// is larger than 8 KB (section 7, a should). Grey 3 000 pixels wide: two rows (6 000 bytes) per strip; RGB 3 000 wide (9 000 bytes a
     /// row): one; grey 500 wide: 16 rows (8 000 bytes). Before up to 32 KB (FG 1019).
@@ -301,7 +325,49 @@ public class Tiff6Tests
     }
 
     /// <summary>
-    /// TIFF 6.0, section 17 (Satz 40, a must) with section 20 (decided by the user on 22.11.2026): the values of greyscale and RGB pages follow the
+    /// TIFF 6.0, sections 7 and 8, with the Adobe Photoshop TIFF Technical Notes, section 1 (larger segments pack better, up to about 32 KB):
+    /// the separated images of section 16 take strips of about 8 KB of raw data like the pages, one row per strip when a row is larger — CMYK
+    /// 500 pixels wide (2 000 bytes a row): four rows; 3 000 wide (12 000 bytes): one; with 16 bits 500 wide (4 000 bytes): two.
+    /// </summary>
+    [Theory]
+    [InlineData(500, 8, 4)]
+    [InlineData(3000, 8, 1)]
+    [InlineData(500, 16, 2)]
+    public void Strips_AboutEightKilobytes_AlsoSeparated(int width, int depth, int rows)
+    {
+        var rowBytes = width * 4 * depth / 8;
+        using var output = new MemoryStream();
+        TiffEncoder.EncodeCmyk(width, 40, depth, false, (y, row) => row.Fill((byte)y), null, output);
+        var file = output.ToArray();
+        var fields = Assert.Single(Walk(file, []));
+        Assert.Equal((uint)rows, Assert.Single(Values(file, fields.Single(f => f.Tag == 278))));
+        Assert.True(rowBytes * rows <= 8 << 10 || rows == 1);
+    }
+
+    /// <summary>
+    /// TIFF 6.0, section 2 (type 2, ASCII): neither writer writes a field of type ASCII — no program, date or description —, so the rules of
+    /// that type (the closing NUL counted, several strings in one field) never meet its files: pages of every kind and separated images.
+    /// </summary>
+    [Fact]
+    public void NoAsciiFields_PagesAndSeparated()
+    {
+        foreach (var kind in Enum.GetValues<TiffPageKind>())
+        {
+            using var output = new MemoryStream();
+            TiffEncoder.EncodePages(2, i => Page(kind, 40, 10, 20 + i), output);
+            var file = output.ToArray();
+            Assert.All(Walk(file, []).SelectMany(d => d), f => Assert.NotEqual(2, f.Type));
+        }
+        foreach (var alpha in new[] { false, true })
+        {
+            using var output = new MemoryStream();
+            TiffEncoder.EncodeCmyk(6, 3, 8, alpha, (y, row) => row.Fill((byte)y), null, output);
+            Assert.All(Walk(output.ToArray(), []).SelectMany(d => d), f => Assert.NotEqual(2, f.Type));
+        }
+    }
+
+    /// <summary>
+    /// TIFF 6.0, section 17 (sentence 38, a must) with section 20 (decided by the user on 22.11.2026): the values of greyscale and RGB pages follow the
     /// sRGB curve, not linear light, so the pages carry a TransferFunction — SHORT, 2^8 values, one table for all channels: for each value its
     /// linear intensity 0 … 65535 after IEC 61966-2-1 (0 → 0, 255 → 65535, 128 → 14 146, rising); black and white pages none. Before only the
     /// ICC profile said so, which a reader of TIFF 6.0 does not know (FG 1019).
@@ -357,7 +423,7 @@ public class Tiff6Tests
     }
 
     /// <summary>
-    /// TIFF 6.0, section 8, SubfileType (sentences 267, 270): replaced by NewSubfileType, which is to be used instead. Pages of every kind in one
+    /// TIFF 6.0, section 8, SubfileType (sentences 251, 252): replaced by NewSubfileType, which is to be used instead. Pages of every kind in one
     /// file (each with its own directory), a single page and a CMYK image with alpha: no directory has SubfileType (255), every directory of
     /// the page files has NewSubfileType (254).
     /// </summary>

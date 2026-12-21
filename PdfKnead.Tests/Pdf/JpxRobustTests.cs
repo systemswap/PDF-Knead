@@ -72,6 +72,31 @@ public sealed partial class JpxRobustTests
         Bounded(() => JpxDecoder.Decode(Codestream(0, 1_000_000, 1_000_000, 8000, 255, 0, 1, 0), 16_000_000));
     }
 
+    /// <summary>
+    /// ITU-T T.801, A.3.8 (Table A.36): a component collection may name up to 32 767 input indices, and an index that names no component reads
+    /// as zeros. All such inputs share one plane: a plane of its own for each took gigabytes from an MCC of some kilobytes, on the float and the
+    /// exact (double) path alike (docs/FEHLERGEDAECHTNIS.md, No. 1455).
+    /// </summary>
+    [Fact]
+    public void Part2_InputsWithoutAComponent_ShareOnePlane()
+    {
+        const int inputs = 8000, samples = 64 * 64;
+        // Zmcc 0, Imcc 0, Ymcc 0, Qmcc 1; Xmcc 1 (decorrelation), Nmcc with 16-bit indices on components 100 and up (there is one), Mmcc 1,
+        // output 0, Tmcc 0 (no arrays: the identity)
+        var mcc = new List<byte> { 0, 0, 0, 0, 0, 0, 1, 0x01, 0x80 | inputs >> 8, inputs & 0xFF };
+        for (var j = 0; j < inputs; j++) mcc.AddRange([(byte)((100 + j) >> 8), (byte)(100 + j)]);
+        mcc.AddRange([0, 1, 0, 0, 0, 0]);
+        var header = new JpxPart2Header();
+        JpxPart2.ReadMcc(header, [.. mcc], 0, mcc.Count);
+        header.Order = [0];
+        float[][]? single = null;
+        double[][]? exact = null;
+        Bounded(() => single = JpxPart2.Transform(header, new JpxPart2Header(), [new float[samples]], 1), maxBytes: 16L << 20);
+        Bounded(() => exact = JpxPart2.TransformExact(header, new JpxPart2Header(), [new double[samples]], 1), maxBytes: 16L << 20);
+        Assert.All(single![0], v => Assert.Equal(0f, v));
+        Assert.All(exact![0], v => Assert.Equal(0d, v));
+    }
+
     private static byte[] Box(string type, byte[] body) =>
         [(byte)((body.Length + 8) >> 24), (byte)((body.Length + 8) >> 16), (byte)((body.Length + 8) >> 8), (byte)(body.Length + 8),
          .. System.Text.Encoding.ASCII.GetBytes(type), .. body];

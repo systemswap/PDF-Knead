@@ -13,7 +13,8 @@ namespace PdfKnead.Cli;
 /// <summary>
 /// "pdf-knead speichertest … --datenerhalt [--version v] [--arlington &lt;tsv folder&gt;]": the data-keeping round trip (docs/ARBEITSWEISE.md,
 /// principle 14 c; docs/normabgleich/PLAN.md §6 point 8 b). Every file is saved as it is (no change asked for) and walked side by side with its
-/// copy — the catalogue (without the page tree), every page (with what it inherits), the document information.
+/// copy — the catalogue (without the page tree), every page (with what it inherits), the document information, the entries of other
+/// programs in the trailer.
 /// <para>What PDF-Knead does not know must stand in the copy unchanged: a key that ISO 32000 does not define (taken from the tables of the
 /// Arlington file-format model; the keys of vendor extensions such as AAPL: or CIP4_ count as foreign), everything below such a key and
 /// below /Private (the private data of /PieceInfo), and every property of an XMP packet except those the writer updates (FG 613). A foreign
@@ -77,6 +78,7 @@ internal static class DataKeepCheck
         ("/Type Wert anders", "Katalog", "der Katalog heißt /Type /Catalog (Pflicht, ISO 32000-2, Tabelle 29)"),
         ("/Version fehlt", "Katalog", "/Version nur, wo der Inhalt mehr als die Kopfzeile braucht (FG 553)"),
         ("/Perms fehlt", "", "neu geschriebene Datei: Nutzungsrechte und Änderungsschutz der Signatur gelten nicht mehr (FG 539)"),
+        ("/Subtype Wert anders", "/EF/", "eingebettete Datei: Dateiart als Typ/Untertyp ohne Parameter (RFC 2045, 5.1; FG 1386)"),
         ("/Widths Typ anders", "/Font/", "einfache Schrift: /Widths war keine Breitentabelle — die Breiten der Anzeige eingesetzt (FG 886)"),
         ("/Encode Wert anders", "", "Typ-3-Funktion mit Grenze am Rand: in 1.x um 1/100 000 nach innen, Encode der Nachbarn angepasst (FG 801)"),
         ("/Bounds Wert anders", "", "Typ-3-Funktion mit Grenze am Rand: in 1.x um 1/100 000 nach innen, Encode der Nachbarn angepasst (FG 801)"),
@@ -1000,6 +1002,9 @@ internal static class DataKeepCheck
                     var walk = new Walk(source, copy, model, pages, result.Version, result);
                     walk.Compare(source.Catalog, copy.Catalog, "Katalog", false, 0);
                     walk.Compare(source.Trailer.GetRaw(PdfName.Info), copy.Trailer.GetRaw(PdfName.Info), "Info", false, 1);
+                    // the entries of other programs in the trailer, with what they name (FG 1385)
+                    foreach (var (key, value) in source.Trailer.Entries)
+                        if (IncrementalUpdate.IsForeignTrailerKey(key)) walk.Compare(value, copy.Trailer.GetRaw(key), "Trailer/" + key.Value, true, 1);
                     if (source.PageCount != copy.PageCount) walk.Foreign.Add($"Seitenzahl {source.PageCount} → {copy.PageCount}");
                     for (var i = 0; i < Math.Min(source.PageCount, copy.PageCount); i++)
                     {

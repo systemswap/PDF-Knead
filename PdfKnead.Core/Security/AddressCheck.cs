@@ -14,7 +14,9 @@ public sealed record AddressInfo(string Text, string? Target, string? Host, stri
 /// <summary>
 /// The check of web and mail addresses before anything is opened — for codes and for links alike (docs/ABLAUFPLAN.md, 7.3, step 4):
 /// Punycode, mixed scripts, an IP address instead of a name, unencrypted http, something before an @ that is not the server, unusual length.
-/// Opened are only http, https and mailto; everything else (file:, javascript:, data:, relative addresses) is only shown.
+/// Opened are only http, https and mailto; everything else (file:, javascript:, data:, relative addresses) is only shown. What is opened
+/// is never the address as given: a web address goes without what stands before the @, a mail address with only what
+/// <see cref="MailtoAddress"/> keeps.
 /// </summary>
 public static class AddressCheck
 {
@@ -29,7 +31,14 @@ public static class AddressCheck
             return new AddressInfo(text, null, null, null, warnings);
         }
         var scheme = uri.Scheme.ToLowerInvariant();
-        if (scheme == "mailto") return new AddressInfo(text, uri.AbsoluteUri, null, scheme, warnings);
+        if (scheme == "mailto")
+        {
+            // handed on is only what the question shows, written anew (MailtoAddress)
+            var mail = MailtoAddress.Read(candidate);
+            warnings.AddRange(mail.Warnings);
+            if (mail.Target is null) warnings.Add(Tr.T("Die Adresse nennt keinen Empfänger."));
+            return new AddressInfo(text, mail.Target, null, scheme, warnings);
+        }
         if (scheme is not ("http" or "https"))
         {
             warnings.Add(Tr.T("Die Adresse verwendet „{0}:“ — so etwas öffnet PDF-Knead nicht.", scheme));
@@ -55,7 +64,8 @@ public static class AddressCheck
             warnings.Add(Tr.T("Die Adresse nennt statt eines Namens nur eine IP-Adresse."));
         if (scheme == "http") warnings.Add(Tr.T("Die Verbindung wäre unverschlüsselt (http)."));
         if (text.Length > 1000) warnings.Add(Tr.T("Die Adresse ist ungewöhnlich lang."));
-        var target = new UriBuilder(uri) { Host = host }.Uri.AbsoluteUri;
+        // an identifier and a password before the @ are not handed on (RFC 3986, 3.2.1); the warning above names them
+        var target = new UriBuilder(uri) { Host = host, UserName = "", Password = "" }.Uri.AbsoluteUri;
         return new AddressInfo(text, target, unicodeHost == host ? host : $"{unicodeHost} ({host})", scheme, warnings);
     }
 

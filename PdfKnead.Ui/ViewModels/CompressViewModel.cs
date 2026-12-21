@@ -5,6 +5,7 @@ using PdfKnead.Core.Pdf.Document;
 using PdfKnead.Core.Pdf.Editing;
 using PdfKnead.Core.Pdf.Graphics;
 using PdfKnead.Core.Pdf.Writing;
+using PdfKnead.Core.Security;
 using PdfKnead.Rendering;
 using PdfKnead.Services;
 using SkiaSharp;
@@ -720,7 +721,7 @@ public sealed partial class CompressViewModel : ObservableObject, IDisposable
         if (PickSavePath is null) return;
         var settings = Settings();
         UserSettings.Update(s => s with { Compression = settings });
-        var name = Path.GetFileNameWithoutExtension(FileName) + " " + Tr.T("(komprimiert)") + ".pdf";
+        var name = DisplayNames.PdfFileName(FileName, Tr.T("(komprimiert)"));
         if (await PickSavePath(Tr.T("Komprimiert speichern"), name, _doc.IsUntitled ? null : _doc.Folder) is not { } path) return;
         if (!_doc.IsUntitled && MainViewModel.SamePath(Path.GetFullPath(path), _doc.Path))
         {

@@ -46,7 +46,8 @@ public sealed partial class PdfARepairTests
     /// <summary>
     /// ITU-T T.800 I.5.3.1 sentences 14 to 16 and 24 to 26: HEIGHT and WIDTH are the height and width of the image area, Ysiz − YOsiz and
     /// Xsiz − XOsiz, as four bytes each, the most significant first — for a codestream of Xsiz = Ysiz = 1024 with XOsiz 3 and YOsiz 2 the
-    /// wrapper writes 1022 and 1021. An offset beyond the size (no image area) is not wrapped.
+    /// wrapper writes 1022 and 1021. An offset beyond the size or equal to it (no image area; Table I.5: HEIGHT and WIDTH 1 to 2^32 − 1) is not
+    /// wrapped — before an offset equal to the size gave WIDTH or HEIGHT 0 (docs/FEHLERGEDAECHTNIS.md, No. 1552).
     /// </summary>
     [Fact]
     public void Wrap_ImageHeader_HeightAndWidthOfTheImageArea()
@@ -57,6 +58,8 @@ public sealed partial class PdfARepairTests
         Assert.Equal((1022u, 1021u), (BinaryPrimitives.ReadUInt32BigEndian(ihdr), BinaryPrimitives.ReadUInt32BigEndian(ihdr.AsSpan(4))));
         Assert.Null(PdfAJpeg2000.Wrap(WrappedBoxes.Codestream(1024, 1024, 1025, 0, 7, 7, 7)));
         Assert.Null(PdfAJpeg2000.Wrap(WrappedBoxes.Codestream(1024, 1024, 0, 1025, 7, 7, 7)));
+        Assert.Null(PdfAJpeg2000.Wrap(WrappedBoxes.Codestream(1024, 1024, 1024, 0, 7, 7, 7)));
+        Assert.Null(PdfAJpeg2000.Wrap(WrappedBoxes.Codestream(1024, 1024, 0, 1024, 7, 7, 7)));
     }
 
     /// <summary>

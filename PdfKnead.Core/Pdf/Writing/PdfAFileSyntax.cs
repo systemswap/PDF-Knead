@@ -2,6 +2,7 @@ using System.Text;
 using PdfKnead.Core.Localization;
 using PdfKnead.Core.Pdf.Document;
 using PdfKnead.Core.Pdf.Objects;
+using PdfKnead.Core.Pdf.Parsing;
 
 namespace PdfKnead.Core.Pdf.Writing;
 
@@ -44,8 +45,6 @@ internal static class PdfAFileSyntax
 
     private static bool Eol(byte b) => b is 10 or 13;
 
-    private static bool White(byte b) => b is 0 or 9 or 10 or 12 or 13 or 32;
-
     private static bool Delimiter(byte b) => Pdf.Parsing.PdfLexer.IsDelimiter(b);
 
     /// <summary>The bytes of the file from a position on (at most <paramref name="length"/>).</summary>
@@ -58,7 +57,7 @@ internal static class PdfAFileSyntax
         // a position on the white-space before the object is read past (by strict readers as well): the object starts after it
         var lead = At(doc, position, 64);
         var skip = 0;
-        while (skip < lead.Length && White(lead[skip])) skip++;
+        while (skip < lead.Length && PdfLexer.IsWhitespace(lead[skip])) skip++;
         position += skip;
         var head = At(doc, position, MaxObjectHead);
         // the object number is preceded by an end-of-line marker; number, generation and obj separated by one white-space; obj followed by one
@@ -130,18 +129,18 @@ internal static class PdfAFileSyntax
                     var other = false;
                     for (i++; i < data.Length && data[i] != '>'; i++)
                         if (Uri.IsHexDigit((char)data[i])) digits++;
-                        else if (!White(data[i])) other = true;
+                        else if (!PdfLexer.IsWhitespace(data[i])) other = true;
                     if (other) add(PdfARules.HexDigits, Tr.T("Eine hexadezimale Zeichenkette enthält andere Zeichen als Ziffern."));
                     if (digits % 2 != 0) add(PdfARules.HexEven, Tr.T("Eine hexadezimale Zeichenkette hat eine ungerade Zahl von Ziffern."));
                     break;
                 case (byte)'/':
                     // a name: its characters are no numbers
-                    while (i + 1 < data.Length && !White(data[i + 1]) && !Delimiter(data[i + 1])) i++;
+                    while (i + 1 < data.Length && !PdfLexer.IsWhitespace(data[i + 1]) && !Delimiter(data[i + 1])) i++;
                     break;
-                case (byte)'+' or (byte)'-' or (byte)'.' or >= (byte)'0' and <= (byte)'9' when i == 0 || White(data[i - 1]) || Delimiter(data[i - 1]):
+                case (byte)'+' or (byte)'-' or (byte)'.' or >= (byte)'0' and <= (byte)'9' when i == 0 || PdfLexer.IsWhitespace(data[i - 1]) || Delimiter(data[i - 1]):
                     // numbers as written (the parser rounds what lies beyond its precision, ISO 19005-2, 6.1.13)
                     var start = i;
-                    while (i + 1 < data.Length && !White(data[i + 1]) && !Delimiter(data[i + 1])) i++;
+                    while (i + 1 < data.Length && !PdfLexer.IsWhitespace(data[i + 1]) && !Delimiter(data[i + 1])) i++;
                     var faults = ContentConformance.Number(data[start..(i + 1)], limits.Real);
                     if (faults.HasFlag(ContentFaults.IntegerOutOfRange)) add(PdfARules.IntegerRange, Tr.T("Eine Zahl liegt außerhalb der Grenzen."));
                     if (faults.HasFlag(ContentFaults.RealOutOfRange)) add(PdfARules.RealRange, Tr.T("Eine Kommazahl liegt außerhalb der Grenzen."));
@@ -163,8 +162,8 @@ internal static class PdfAFileSyntax
     {
         if (!data[at..].StartsWith(Encoding.ASCII.GetBytes(word))) return false;
         // (after „/“ it is part of a name)
-        var before = at == 0 || White(data[at - 1]) || Delimiter(data[at - 1]) && data[at - 1] != '/';
-        var after = at + word.Length >= data.Length || White(data[at + word.Length]) || Delimiter(data[at + word.Length]);
+        var before = at == 0 || PdfLexer.IsWhitespace(data[at - 1]) || Delimiter(data[at - 1]) && data[at - 1] != '/';
+        var after = at + word.Length >= data.Length || PdfLexer.IsWhitespace(data[at + word.Length]) || Delimiter(data[at + word.Length]);
         return before && after;
     }
 
@@ -270,32 +269,45 @@ internal static class PdfAFileSyntax
     /// </summary>
     private static void TrailerIds(PdfDocument doc, Action<PdfARule, string> add)
     {
+        // the part of the file the linearization dictionary lies in (ISO 32000-2, F.3.3)
+        const int LinearizationWithin = 1024;
         var tailLength = Math.Min(doc.FileSize, 64 * 1024);
         var tailBytes = At(doc, doc.FileSize - tailLength, tailLength).ToArray();
         var last = Encoding.Latin1.GetString(tailBytes).LastIndexOf("trailer", StringComparison.Ordinal);
         var head = At(doc, 0, 1 << 20).ToArray();
         var text = Encoding.Latin1.GetString(head);
-        var first = System.Text.RegularExpressions.Regex.Match(text, @"(\d+)[ \t\r\n]+(\d+)[ \t\r\n]+obj");
         var source = Pdf.IO.PdfSource.FromBytes(head);
         try
         {
             // without a „trailer“ the cross-references are a stream, which PDF/A-1 does not allow (another rule)
             var lastTrailer = last < 0 ? null : Trailer(Pdf.IO.PdfSource.FromBytes(tailBytes), last + 7);
-            // linearized: the first object is the linearization dictionary, and its /L the length of the file (ISO 32000-1, F.2.2) — after an
-            // incremental update the file is no longer read as linearized
-            // and it lies wholly within the first 1 024 bytes of the file (ISO 32000-1, F.2.2; ISO 32000-2, F.3.3) — before a dictionary
-            // further on still counted, and the comparison of both /ID applied to a file that is not linearized (M3, Annex F, 23.11.2026)
-            var end = first.Success ? text.IndexOf("endobj", first.Index, StringComparison.Ordinal) : -1;
-            var linearized = first.Success && end >= 0 && end + 6 <= 1024 && new Pdf.Parsing.PdfParser(new Pdf.Parsing.PdfLexer(source)).ParseIndirectObject(first.Index)?.Value is PdfDictionary
-                linearization && linearization.ContainsKey(PdfName.Get("Linearized")) && linearization.GetInteger(PdfName.Get("L")) == doc.FileSize;
-            var firstAt = linearized ? text.IndexOf("trailer", first.Index, StringComparison.Ordinal) : -1;
+            // linearized: the first object of the file is the linearization dictionary, the dictionary lies wholly within the first
+            // 1 024 bytes of the file — measured at its own end, not at the end of the object around it — and its /L is the length of the
+            // file (ISO 32000-1, F.3.3; ISO 32000-2, F.3.3); after an incremental update the file is no longer read as linearized, and
+            // without this the /ID of both trailers would be compared in a file that is not linearized. The first object is what the
+            // lexer reads first behind the header, so a comment that looks like the head of an object is not taken for one
+            // (docs/FEHLERGEDAECHTNIS.md, No. 1026 and No. 1396).
+            var lexer = new Pdf.Parsing.PdfLexer(source);
+            lexer.SkipWhitespace();
+            var first = lexer.Position;
+            var parser = new Pdf.Parsing.PdfParser(lexer);
+            var linearized = parser.ParseIndirectObject(first)?.Value is PdfDictionary linearization && lexer.Position <= LinearizationWithin &&
+                             linearization.ContainsKey(PdfName.Get("Linearized")) && linearization.GetInteger(PdfName.Get("L")) == doc.FileSize;
+            var behind = lexer.Position;
+            var firstAt = linearized ? text.IndexOf("trailer", (int)behind, StringComparison.Ordinal) : -1;
             var firstPage = firstAt < 0 ? null : Trailer(source, firstAt + 7);
             // from PDF 1.5 the cross-references of the first page may be a stream: its dictionary is the trailer (the object after the
             // linearization dictionary)
-            if (linearized && firstPage is null && first.NextMatch() is { Success: true } second &&
-                new Pdf.Parsing.PdfParser(new Pdf.Parsing.PdfLexer(source)).ParseIndirectObject(second.Index)?.Value is PdfStream xref &&
-                xref.Dictionary.GetName(PdfName.Type)?.Value == "XRef")
-                firstPage = xref.Dictionary;
+            if (linearized && firstPage is null)
+            {
+                lexer.Position = behind;
+                if (lexer.Next().IsKeyword("endobj"))
+                {
+                    lexer.SkipWhitespace();
+                    if (parser.ParseIndirectObject(lexer.Position)?.Value is PdfStream xref && xref.Dictionary.GetName(PdfName.Type)?.Value == "XRef")
+                        firstPage = xref.Dictionary;
+                }
+            }
             if (linearized && firstPage is not null && firstPage.Get(PdfName.ID) is not PdfArray)
                 add(PdfARules.FileId, Tr.T("Der Trailer der ersten Seite hat keine Kennung (/ID)."));
             else if (!linearized && lastTrailer is not null && lastTrailer.Get(PdfName.ID) is not PdfArray)

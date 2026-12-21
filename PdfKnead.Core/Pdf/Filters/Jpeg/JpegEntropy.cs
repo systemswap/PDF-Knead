@@ -60,6 +60,12 @@ internal sealed class JpegHuffman(JpegBits bits, JpegHuffmanTable?[] dc, JpegHuf
     private int _eobRun;
     private bool _broken;   // an invalid code: zeros until the next restart marker
 
+    // The largest size categories of 8-bit samples, the only precision PDF knows (ISO 32000-2, 7.4.8): DC 0–11 (ITU-T T.81, F.1.2.1.1,
+    // Table F.1), AC 1–10 (F.1.2.2.1, Table F.2). A larger category, an RS value Table F.2 leaves undefined (SSSS 0 with RRRR 1–14) or a
+    // run of zeros past the last coefficient is no data an encoder writes: read as far as it goes, the image reported as damaged
+    // (S-A A326; docs/FEHLERGEDAECHTNIS.md, No. 1521).
+    private const int MaxDc = 11, MaxAc = 10;
+
     public bool RanShort => bits.RanShort;
     public bool Skipped => bits.Skipped;
 
@@ -72,24 +78,27 @@ internal sealed class JpegHuffman(JpegBits bits, JpegHuffmanTable?[] dc, JpegHuf
 
     public override bool Restart(int number)
     {
-        Damaged |= bits.RanShort;
+        Damaged |= bits.RanShort | bits.Overfilled;
         var ok = bits.Restart(number);
         Damaged |= bits.Skipped;
         Reset();
+        // the interval whose marker was lost: nothing to decode until the held marker (S-A A100)
+        if (bits.Held) _broken = true;
         return ok;
     }
 
     public override int End()
     {
-        Damaged |= bits.RanShort;
+        Damaged |= bits.RanShort | bits.Overfilled;
         return bits.End();
     }
 
     public override bool Dead => Stopped();
 
     /// <summary>
-    /// Whether decoding stops until the next restart marker: after an invalid code, or once bits past the end of the data were used — the
-    /// blocks after that keep zero coefficients (grey), as common decoders leave them, instead of values decoded from padding.
+    /// Whether decoding stops until the next restart marker: after an invalid code, or once bits past the end of the data were used. The block
+    /// in which the data end is read from the bits there and zero bits behind them; the blocks after it keep zero coefficients (grey) instead
+    /// of values decoded from zeros — both as common decoders draw them (S-A A333).
     /// </summary>
     private bool Stopped()
     {
@@ -117,7 +126,8 @@ internal sealed class JpegHuffman(JpegBits bits, JpegHuffmanTable?[] dc, JpegHuf
     {
         var t = Symbol(dc[slot]);
         if (t < 0) return;
-        // DC categories up to 11 for 8-bit samples (ITU-T T.81, F.1.2.1.1); larger ones only in damaged data, still read as bits
+        // a DC category over MaxDc only in damaged data: still read as bits, up to 16
+        if (t > MaxDc) Damaged = true;
         _prediction[slot] += bits.Receive(Math.Min(t, 16));
         block[0] = (short)Math.Clamp(_prediction[slot], short.MinValue, short.MaxValue);
         var table = ac[slot];
@@ -153,14 +163,22 @@ internal sealed class JpegHuffman(JpegBits bits, JpegHuffmanTable?[] dc, JpegHuf
                 Damaged = true;
                 return;
             }
-            if (rs < 0) return;
             int r = rs >> 4, s = rs & 15;
             if (s == 0)
             {
-                if (r != 15) return;   // end of block
+                if (r != 15)
+                {
+                    // end of block; RRRR 1–14 is undefined and ends the block as the decoding procedure of ITU-T T.81, Figure F.13 does
+                    if (r != 0) Damaged = true;
+                    return;
+                }
+                // ZRL: sixteen zeros, written only before a non-zero coefficient (ITU-T T.81, F.1.2.2.1). One that leaves no room for it is damage;
+                // it carries no further bits, so the data stay in step: the block ends, the next one is read
                 k += 16;
+                if (k > 63) Damaged = true;
                 continue;
             }
+            if (s > MaxAc) Damaged = true;
             k += r;
             if (k > 63)
             {
@@ -177,6 +195,7 @@ internal sealed class JpegHuffman(JpegBits bits, JpegHuffmanTable?[] dc, JpegHuf
     {
         var t = Symbol(dc[slot]);
         if (t < 0) return;
+        if (t > MaxDc) Damaged = true;
         _prediction[slot] += bits.Receive(Math.Min(t, 16));
         block[0] = Shifted(_prediction[slot], al);
     }
@@ -209,9 +228,12 @@ internal sealed class JpegHuffman(JpegBits bits, JpegHuffmanTable?[] dc, JpegHuf
                     _eobRun = (1 << r) - 1 + bits.Read(r);
                     return;
                 }
+                // ZRL past the band (ITU-T T.81, G.1.2.2): the band ends, the data stay in step as in Sequential
                 k += 16;
+                if (k > se) Damaged = true;
                 continue;
             }
+            if (s > MaxAc) Damaged = true;
             k += r;
             if (k > se)
             {
@@ -239,7 +261,9 @@ internal sealed class JpegHuffman(JpegBits bits, JpegHuffmanTable?[] dc, JpegHuf
                 int r = rs >> 4, s = rs & 15, value = 0;
                 if (s != 0)
                 {
-                    // a new coefficient is always ±1 at this bit (ITU-T T.81, G.1.2.3); other sizes only in damaged data
+                    // a new coefficient is always ±1 at this bit (ITU-T T.81, G.1.2.3): another size is read as ±1, and the image is
+                    // reported as damaged (S-A A323; docs/FEHLERGEDAECHTNIS.md, No. 1465)
+                    if (s != 1) Damaged = true;
                     value = bits.Bit() != 0 ? p1 : m1;
                 }
                 else if (r != 15)
@@ -261,6 +285,9 @@ internal sealed class JpegHuffman(JpegBits bits, JpegHuffmanTable?[] dc, JpegHuf
                         r--;
                     }
                 }
+                // a run that leaves no place for its new coefficient, or a ZRL whose zeros reach the end of the band (a ZRL stands only
+                // before a new coefficient, ITU-T T.81, G.1.2.3): no data an encoder writes, the image reported (S-A A326)
+                if (k > se || value == 0 && k == se) Damaged = true;
                 if (value != 0 && k <= se) block[ZigZag[k]] = (short)value;
             }
         }

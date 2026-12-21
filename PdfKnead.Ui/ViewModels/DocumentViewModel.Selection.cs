@@ -376,13 +376,31 @@ public sealed partial class DocumentViewModel
             if (PdfImageDecoder.Decode(source, item.Source) is not { } decoded) return null;
             var rgba = decoded.Rgba;
             int width = decoded.Width, height = decoded.Height;
-            using var png = new MemoryStream();
-            PngEncoder.Encode(width, height, 8, PngColorType.Rgba, (y, row) => rgba.AsSpan(y * width * 4, width * 4).CopyTo(row), png,
-                level: CompressionLevel.Fastest);
             var c = place.Corners;
             var unit = item.Page.UserUnit;
             var widthPoints = Math.Sqrt(Math.Pow(c[1].X - c[0].X, 2) + Math.Pow(c[1].Y - c[0].Y, 2)) * unit;
             var heightPoints = Math.Sqrt(Math.Pow(c[3].X - c[0].X, 2) + Math.Pow(c[3].Y - c[0].Y, 2)) * unit;
+            using var png = new MemoryStream();
+            // at most 256 colours as a palette image (ISO/IEC 15948, 12.8; docs/FEHLERGEDAECHTNIS.md, No. 1424); the colours are those the
+            // screen draws, sRGB, and the image says so with the profile and gAMA beside it (12.2, 12.3; No. 1431); the size it is drawn at
+            // gives the resolution in pHYs (11.3.5.3, 12.11.3; No. 1436)
+            (double X, double Y)? dpi = widthPoints > 0 && heightPoints > 0 ? (width * 72 / widthPoints, height * 72 / heightPoints) : null;
+            // an opaque image without its alpha channel, as „Bild speichern“ writes it: the channel would only say „opaque“ for every pixel
+            // (ISO/IEC 15948, 4.3.2; docs/FEHLERGEDAECHTNIS.md, No. 1471)
+            var opaque = true;
+            for (var i = 3; i < rgba.Length && opaque; i += 4) opaque = rgba[i] == 255;
+            PngEncoder.EncodeColour(width, height, withAlpha: !opaque, () => (y, row) =>
+            {
+                var source = rgba.AsSpan(y * width * 4, width * 4);
+                if (!opaque) source.CopyTo(row);
+                else
+                    for (var x = 0; x < width; x++)
+                    {
+                        row[x * 3] = source[x * 4];
+                        row[x * 3 + 1] = source[x * 4 + 1];
+                        row[x * 3 + 2] = source[x * 4 + 2];
+                    }
+            }, png, iccProfile: PageImageFiles.RenderedProfile(colour: true), dpi: dpi, level: CompressionLevel.Fastest);
             return (new ClipImage(png.ToArray(), width, height, widthPoints, heightPoints), (width, height, rgba));
         }
         catch (Exception e) when (e is not OutOfMemoryException and not OperationCanceledException)

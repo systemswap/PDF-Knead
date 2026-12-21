@@ -41,10 +41,15 @@ public sealed partial class JpxColourTests
         internal static byte[] Colr(byte method, sbyte precedence, byte approx, byte[] data) => Box("colr", [method, (byte)precedence, approx], data);
 
         /// <summary>
-        /// L*, a*, b* in the encoding of the decoded CIELab channels (a PDF /Lab space with the range −128 to 127): L* 0 to 100 as 0 to 255,
-        /// a* and b* plus 128; rounded and clamped.
+        /// L*, a*, b* in the encoding of the decoded CIELab channels (a PDF /Lab space with <paramref name="range"/>, −128 to 127 unless given):
+        /// L* 0 to 100 as 0 to 255, a* and b* over their range; rounded and clamped.
         /// </summary>
-        internal static byte Code(int k, double value) => (byte)Math.Clamp(Math.Round(k == 0 ? value * 255 / 100 : value + 128), 0, 255);
+        internal static byte Code(int k, double value, double[]? range = null)
+        {
+            if (k == 0) return (byte)Math.Clamp(Math.Round(value * 255 / 100), 0, 255);
+            double low = range?[2 * k - 2] ?? -128, high = range?[2 * k - 1] ?? 127;
+            return (byte)Math.Clamp(Math.Round((value - low) * 255 / (high - low)), 0, 255);
+        }
 
         /// <summary>The ranges RL, RA, RB without EP fields (M.11.7.4.1).</summary>
         internal static readonly double[] Ranges = [100, 170, 200];
@@ -268,7 +273,8 @@ public sealed partial class JpxColourTests
     /// <summary>
     /// T.801 M.11.7.2 (sentence 9 and Table M.24bis), M.11.7.4.1 (Equation M-18, Table M.29bis): signed fixed point (f = 6: x/64) and signed
     /// floating point channels (format 0x4003) have MAX 1.0. CIELab without EP: the offsets are 0, so L* = 100·N, a* = 170·N, b* = 200·N with
-    /// N the number; an ICC profile: d = Dmax·N, the negative values to 0. Before such channels were clamped to 0 … 1 like unsigned numbers and
+    /// N the number — a* from −171 to 170, b* from −201 to 200, the range of the colour space (No. 1553); an ICC profile: d = Dmax·N, the
+    /// negative values to 0. Before such channels were clamped to 0 … 1 like unsigned numbers and
     /// then read like signed integers shifted by half their range (docs/FEHLERGEDAECHTNIS.md, No. 1067).
     /// </summary>
     [TestPdfsTheory]
@@ -284,7 +290,9 @@ public sealed partial class JpxColourTests
         if (space == "Lab")
         {
             var image = JpxDecoder.Decode(Jpx(cs, [Enumerated(14), M117Colour.Pxfm(3, format)]), long.MaxValue);
-            Near(number.Select((n, i) => M117Colour.Code(i % 3, M117Colour.Ranges[i % 3] * (double.IsNaN(n) ? 0 : n))).ToArray(), image.Samples);
+            Assert.Equal(new double[] { -171, 170, -201, 200 }, image.LabRange);
+            Near(number.Select((n, i) => M117Colour.Code(i % 3, M117Colour.Ranges[i % 3] * (double.IsNaN(n) ? 0 : n), image.LabRange)).ToArray(),
+                image.Samples);
         }
         else
         {
@@ -335,8 +343,9 @@ public sealed partial class JpxColourTests
     /// <summary>
     /// T.801 M.11.7.4.1, Equation M-18 with given offsets: the offset counts as 2^⌈log2 MAX⌉·O/2^n — for unsigned 8-bit channels (MAX 255) O
     /// itself, for signed ones (MAX 127) O/2. EP RL 100, OL 0, RA 170, OA 64, RB 200, OB 0 on signed channels: L* = x·100/127,
-    /// a* = (x − 32)·170/127, b* = x·200/127 with x the signed integer (the samples of the codestream alone less 128). Before the offset counted
-    /// in full on signed channels (docs/FEHLERGEDAECHTNIS.md, No. 1068).
+    /// a* = (x − 32)·170/127, b* = x·200/127 with x the signed integer (the samples of the codestream alone less 128) — a* from −215 to 128,
+    /// b* from −202 to 200, the range of the colour space (No. 1553). Before the offset counted in full on signed channels
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1068).
     /// </summary>
     [TestPdfsFact]
     public void CieLab_SignedChannelsGivenOffsets_AsEquationM18()
@@ -346,7 +355,9 @@ public sealed partial class JpxColourTests
         byte[] ep = [.. U32(100), .. U32(0), .. U32(170), .. U32(64), .. U32(200), .. U32(0), .. U32(0x00443530)];
         var image = JpxDecoder.Decode(Jpx(cs, [Enumerated(14, ep: ep)]), long.MaxValue);
         double[] offsets = [0, 32, 0];
-        Near(x.Select((v, i) => M117Colour.Code(i % 3, (v - offsets[i % 3]) * M117Colour.Ranges[i % 3] / 127)).ToArray(), image.Samples);
+        Assert.Equal(new double[] { -215, 128, -202, 200 }, image.LabRange);
+        Near(x.Select((v, i) => M117Colour.Code(i % 3, (v - offsets[i % 3]) * M117Colour.Ranges[i % 3] / 127, image.LabRange)).ToArray(),
+            image.Samples);
     }
 
     /// <summary>

@@ -59,8 +59,17 @@ public static class AttachmentText
         try
         {
             if (data.AsSpan().StartsWith("PK\x03\x04"u8)) return Zip(data, has, depth);
-            if (data.AsSpan(0, Math.Min(data.Length, 1024)).IndexOf("%PDF-"u8) >= 0) return Pdf(data, has, depth);
-            if (Decode(data) is { } text) return has(text) || has(XmlText(data)) ? AttachmentSearch.Hit : AttachmentSearch.NoHit;
+            // a message with MIME header fields, before the PDF it may carry as a part: as it stands and then taken apart
+            if (MimeMessage.Read(data) is { } pieces)
+                return has(Decode(data) ?? Encoding.Latin1.GetString(data)) || has(XmlText(data)) ? AttachmentSearch.Hit : Mime(pieces, has, depth);
+            // a PDF file as the reader takes one — but not a text that only mentions the marker behind its XML declaration
+            if (PdfHeader.IsPdf(data) && !MediaType.IsXml(data)) return Pdf(data, has, depth);
+            if (Decode(data) is { } text)
+            {
+                if (has(text) || has(XmlText(data))) return AttachmentSearch.Hit;
+                // a text that names an encoding as a header field does — messages in one file, a message quoted — holds what was not read
+                return MimeMessage.NamesAnEncoding(text) ? AttachmentSearch.NotSearchable : AttachmentSearch.NoHit;
+            }
             // binary of an unknown kind: a name in plain bytes is still found, otherwise it cannot be said
             return has(Encoding.Latin1.GetString(data)) ? AttachmentSearch.Hit : AttachmentSearch.NotSearchable;
         }
@@ -179,7 +188,82 @@ public static class AttachmentText
         }
     }
 
-    /// <summary>A ZIP archive (office files, OpenDocument): its text entries, nested archives and PDFs one level deeper, within limits.</summary>
+    /// <summary>
+    /// The pieces of a MIME message (<see cref="MimeMessage"/>): header fields and textual parts as text, any other part as a file of its
+    /// own one level deeper, like the entries of an archive; pictures, sound and fonts hold no text to read (as a picture on a page),
+    /// their bytes are searched as they stand.
+    /// A piece that could not be decoded makes the message not searchable.
+    /// </summary>
+    private static AttachmentSearch Mime(List<MimePiece> pieces, Func<string?, bool> has, int depth)
+    {
+        var result = AttachmentSearch.NoHit;
+        foreach (var piece in pieces)
+        {
+            var searched = piece.Kind switch
+            {
+                MimePieceKind.Header => has(piece.Text) ? AttachmentSearch.Hit : AttachmentSearch.NoHit,
+                MimePieceKind.Text => Text(piece),
+                // a picture, sound or a font holds no text to read — but words that stand in its bytes as they are (a text block, a
+                // metadata packet) are found
+                MimePieceKind.Data when HoldsNoText(piece.Type) => has(Encoding.Latin1.GetString(piece.Data!)) || has(Encoding.UTF8.GetString(piece.Data!))
+                    ? AttachmentSearch.Hit
+                    : AttachmentSearch.NoHit,
+                MimePieceKind.Data => File(piece.Data!),
+                _ => AttachmentSearch.NotSearchable,
+            };
+            if (searched == AttachmentSearch.Hit) return AttachmentSearch.Hit;
+            if (searched == AttachmentSearch.NotSearchable) result = AttachmentSearch.NotSearchable;
+        }
+        return result;
+
+        AttachmentSearch File(byte[] data) => depth >= MaxDepth ? AttachmentSearch.NotSearchable : Search(data, has, depth + 1);
+
+        AttachmentSearch Text(MimePiece piece)
+        {
+            if (has(piece.Text) || has(XmlText(piece.Data!)) || piece.Type == "text/html" && has(HtmlText(piece.Text!))) return AttachmentSearch.Hit;
+            if (MimeMessage.NamesAnEncoding(piece.Text!)) return AttachmentSearch.NotSearchable;
+            // a part called text that is none — an archive, a PDF — is a file of its own
+            return Decode(piece.Data!) is null ? File(piece.Data!) : AttachmentSearch.NoHit;
+        }
+
+        static bool HoldsNoText(string type) =>
+            type.StartsWith("image/", StringComparison.Ordinal) || type.StartsWith("audio/", StringComparison.Ordinal)
+            || type.StartsWith("video/", StringComparison.Ordinal) || type.StartsWith("font/", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The text of a page of HTML as a reader shows it: tags taken out — those that mark text within a line without a gap, the others
+    /// with one — and character references resolved („J&amp;uuml;rgen“). HTML is seldom well-formed XML, so <see cref="XmlText"/>
+    /// does not read it.
+    /// </summary>
+    private static string HtmlText(string html)
+    {
+        var text = new StringBuilder(html.Length);
+        var open = false;   // a „<“ without a „>“ behind it: none of the later ones closes either
+        for (var i = 0; i < html.Length; i++)
+        {
+            var close = html[i] == '<' && !open ? html.IndexOf('>', i) : -1;
+            if (close < 0)
+            {
+                open |= html[i] == '<';
+                text.Append(html[i]);
+                continue;
+            }
+            var name = html.AsSpan(i + 1, close - i - 1).TrimStart('/');
+            var end = name.IndexOfAny(" \t\r\n/");
+            if (!InlineTags.Contains((end < 0 ? name : name[..end]).ToString().ToLowerInvariant())) text.Append(' ');
+            i = close;
+        }
+        return System.Net.WebUtility.HtmlDecode(text.ToString());
+    }
+
+    // tags of HTML that mark text within a word or a line
+    private static readonly HashSet<string> InlineTags = new(StringComparer.Ordinal)
+    {
+        "a", "abbr", "b", "bdi", "bdo", "cite", "code", "em", "font", "i", "ins", "del", "mark", "s", "small", "span", "strong", "sub", "sup", "u", "wbr",
+    };
+
+    /// <summary>A ZIP archive (office files, OpenDocument): its text entries, nested archives, PDFs and messages one level deeper, within limits.</summary>
     private static AttachmentSearch Zip(byte[] data, Func<string?, bool> has, int depth)
     {
         using var archive = new ZipArchive(new MemoryStream(data, writable: false), ZipArchiveMode.Read);
@@ -192,16 +276,26 @@ public static class AttachmentText
             var name = entry.FullName.ToLowerInvariant();
             var text = TextEntries.Any(name.EndsWith);
             var nested = name.EndsWith(".pdf") || name.EndsWith(".zip") || name.EndsWith(".docx") || name.EndsWith(".xlsx") || name.EndsWith(".pptx")
-                         || name.EndsWith(".odt") || name.EndsWith(".ods") || name.EndsWith(".odp") || name.EndsWith(".bin");
-            if (!text && !nested) continue;   // pictures and fonts of an office file: no text to search (as on a page)
+                         || name.EndsWith(".odt") || name.EndsWith(".ods") || name.EndsWith(".odp") || name.EndsWith(".bin")
+                         || name.EndsWith(".eml") || name.EndsWith(".mht") || name.EndsWith(".mhtml");
+            if (entry.FullName.EndsWith('/') && entry.Length == 0) continue;   // a folder
             if (entry.Length > MaxUnpacked || entry.Length > (long)MaxRatio * Math.Max(1024, entry.CompressedLength)) return AttachmentSearch.NotSearchable;
             unpacked += entry.Length;
             if (unpacked > MaxUnpacked) return AttachmentSearch.NotSearchable;
             var bytes = Read(entry);
             if (bytes is null) return AttachmentSearch.NotSearchable;
+            if (!text && !nested)
+            {
+                // a picture, a font or an entry of an unknown kind holds no text to read — but words that stand in its bytes as they are (a
+                // metadata packet in a picture) are found, as in the parts of a message (docs/FEHLERGEDAECHTNIS.md,
+                // No. 1433)
+                if (has(Encoding.Latin1.GetString(bytes)) || has(Encoding.UTF8.GetString(bytes))) return AttachmentSearch.Hit;
+                continue;
+            }
             if (text)
             {
-                if (has(Decode(bytes) ?? Encoding.UTF8.GetString(bytes)) || has(XmlText(bytes))) return AttachmentSearch.Hit;
+                var content = Decode(bytes) ?? Encoding.UTF8.GetString(bytes);
+                if (has(content) || has(XmlText(bytes)) || (name.EndsWith("htm", StringComparison.Ordinal) || name.EndsWith("html", StringComparison.Ordinal)) && has(HtmlText(content))) return AttachmentSearch.Hit;
                 continue;
             }
             if (depth >= MaxDepth)

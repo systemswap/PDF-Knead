@@ -33,8 +33,10 @@ public sealed partial class JpxMarkerTests
     }
 
     /// <summary>
-    /// T.800 A.6.1, equation A-2: Lcod is 12 with the largest precincts and 13 + NL with precincts of its own; both are read. One byte less
-    /// than 12 leaves no COD (refused: COD is required), a COD with precincts of its own but only 12 + NL bytes is refused.
+    /// T.800 A.6.1, equation A-2: Lcod is 12 with the largest precincts and 13 + NL with precincts of its own; both are read. In the main
+    /// header one byte less than 12 leaves no COD (refused: COD is required), and a COD with precincts of its own but only 12 + NL bytes is
+    /// refused; in a tile-part header such a COD is read without the sizes and the image reported
+    /// (M2NormTests.Fb_Codestream_RuleBroken_ReadAsItsCounterpartAndReported).
     /// </summary>
     [Fact]
     public void CodLength_AsEquationA2()
@@ -301,7 +303,8 @@ public sealed partial class JpxMarkerTests
 
     /// <summary>
     /// T.800 A.6.2, equation A-3: Lcoc is 9 or 10 + NL with fewer than 257 components, 10 or 11 + NL with more; all are read. A COC with
-    /// precincts of its own but without the precinct bytes is refused.
+    /// precincts of its own but without the precinct bytes is passed over, as one too short for its fixed fields, and reported (S-A A127;
+    /// docs/FEHLERGEDAECHTNIS.md, No. 1549).
     /// </summary>
     [Fact]
     public void CocLength_AsEquationA3()
@@ -320,7 +323,9 @@ public sealed partial class JpxMarkerTests
             Assert.Equal(10 + wide + 1, AnnexA67.Length(own));
             Assert.Equal([0x33, 0x44], AnnexA67.Parse(Main(own)).Main.ComponentCoding[1]!.Precincts);
 
-            Assert.Throws<JpxException>(() => AnnexA67.Parse(Main(AnnexA67.Coc(components, 1, scoc: 1, levels: 1))));
+            var without = AnnexA67.Parse(Main(AnnexA67.Coc(components, 1, scoc: 1, levels: 1)));
+            Assert.Null(without.Main.ComponentCoding[1]);
+            Assert.True(without.Truncated);
         }
     }
 
@@ -448,7 +453,7 @@ public sealed partial class JpxMarkerTests
 
     /// <summary>
     /// T.800 A.6.4, equation A-4: the number of values follows from Lqcd — 4 + 3·NL without quantisation, 5 derived, 5 + 6·NL expounded. A QCD
-    /// with style 2 but no value (Lqcd 3) leaves no QCD: refused.
+    /// of the main header with style 2 but no value (Lqcd 3) leaves no QCD: refused.
     /// </summary>
     [Fact]
     public void QcdLength_AsEquationA4()
@@ -769,8 +774,8 @@ public sealed partial class JpxMarkerTests
 
     /// <summary>
     /// T.800 A.7.4, Table A.38: PPM segments are joined in the order of Zppm, and a run of headers may go on in the next segment without a new
-    /// Nppm (two segments cut inside a run, Zppm 1 before Zppm 0 in the codestream); Nppm counts per tile-part, the tile-parts get the runs in
-    /// their order — the image is the source.
+    /// Nppm (two segments cut inside a run, behind a completed packet header, sentences 21 to 23; Zppm 1 before Zppm 0 in the codestream); Nppm
+    /// counts per tile-part, the tile-parts get the runs in their order — the image is the source.
     /// </summary>
     [Fact]
     public void Ppm_SegmentsAndTileParts_AsTableA38()
@@ -779,7 +784,7 @@ public sealed partial class JpxMarkerTests
         var packets = enc.Packets();
         var headers = AnnexA67Encoder.Headers(packets);
         byte[] ippm = [.. AnnexA67.U32(headers.Length), .. headers];
-        var cut = 4 + headers.Length / 2;
+        var cut = 4 + AnnexA67Encoder.Headers(packets.Take(packets.Count / 2)).Length;
         Assert.Equal(enc.Samples, AnnexA67.Decoded(AnnexA67.Stream(enc.Siz(), [.. enc.MainHeader(), AnnexA67.Ppm(1, ippm[cut..]), AnnexA67.Ppm(0, ippm[..cut])],
             (0, [], AnnexA67Encoder.Bodies(packets)))));
 
@@ -793,7 +798,7 @@ public sealed partial class JpxMarkerTests
 
     /// <summary>
     /// T.800 A.7.4, Table A.38: Zppm has 8 bits (0 to 255; the segment with 0 comes first although it stands behind the one with 255); an Nppm
-    /// larger than the bytes that follow is limited to them, without error.
+    /// larger than the bytes that follow is limited to them — the image the same — and reported (docs/FEHLERGEDAECHTNIS.md, No. 1549).
     /// </summary>
     [Fact]
     public void Ppm_FieldSizes_AsTableA38()
@@ -803,11 +808,12 @@ public sealed partial class JpxMarkerTests
         var headers = AnnexA67Encoder.Headers(packets);
         var bodies = AnnexA67Encoder.Bodies(packets);
         byte[] ippm = [.. AnnexA67.U32(headers.Length), .. headers];
-        var cut = 4 + headers.Length / 3;
+        var cut = 4 + AnnexA67Encoder.Headers(packets.Take(packets.Count / 3)).Length;
         Assert.Equal(enc.Samples, AnnexA67.Decoded(AnnexA67.Stream(enc.Siz(), [.. enc.MainHeader(), AnnexA67.Ppm(255, ippm[cut..]), AnnexA67.Ppm(0, ippm[..cut])],
             (0, [], bodies))));
-        Assert.Equal(enc.Samples, AnnexA67.Decoded(AnnexA67.Stream(enc.Siz(), [.. enc.MainHeader(), AnnexA67.Ppm(0, [.. AnnexA67.U32(0xFFFFFFFF), .. headers])],
-            (0, [], bodies))));
+        var beyond = AnnexA67.Read(AnnexA67.Stream(enc.Siz(), [.. enc.MainHeader(), AnnexA67.Ppm(0, [.. AnnexA67.U32(0xFFFFFFFF), .. headers])], (0, [], bodies)));
+        Assert.Equal(enc.Samples, beyond.Planes);
+        Assert.True(beyond.Truncated);
     }
 
     // ================================================================ A.7.5 PPT
@@ -823,8 +829,8 @@ public sealed partial class JpxMarkerTests
     }
 
     /// <summary>
-    /// T.800 A.7.5, Table A.39: the PPT segments of one header are joined in the order of Zppt — two in one header, Zppt 1 before Zppt 0: the
-    /// image is the source.
+    /// T.800 A.7.5, Table A.39: the PPT segments of one header are joined in the order of Zppt — two in one header, Zppt 1 before Zppt 0, each
+    /// ending with a completed packet header (sentence 19): the image is the source.
     /// </summary>
     [Fact]
     public void Ppt_TwoInOneHeader_JoinedByZppt()
@@ -832,7 +838,7 @@ public sealed partial class JpxMarkerTests
         var enc = AnnexA67Encoder.Rich();
         var packets = enc.Packets();
         var headers = AnnexA67Encoder.Headers(packets);
-        var cut = headers.Length / 2;
+        var cut = AnnexA67Encoder.Headers(packets.Take(packets.Count / 2)).Length;
         Assert.Equal(enc.Samples, AnnexA67.Decoded(AnnexA67.Stream(enc.Siz(), enc.MainHeader(),
             (0, [AnnexA67.Ppt(1, headers[cut..]), AnnexA67.Ppt(0, headers[..cut])], AnnexA67Encoder.Bodies(packets)))));
     }
@@ -853,7 +859,8 @@ public sealed partial class JpxMarkerTests
         byte[][] Header(List<AnnexA67Encoder.Packet> part)
         {
             var headers = AnnexA67Encoder.Headers(part);
-            return [AnnexA67.Ppt(0, headers[..(headers.Length / 2)]), AnnexA67.Ppt(1, headers[(headers.Length / 2)..])];
+            var half = AnnexA67Encoder.Headers(part.Take(part.Count / 2)).Length;
+            return [AnnexA67.Ppt(0, headers[..half]), AnnexA67.Ppt(1, headers[half..])];
         }
         Assert.Equal(enc.Samples, AnnexA67.Decoded(AnnexA67.Stream(enc.Siz(), enc.MainHeader(),
             (0, Header(first), AnnexA67Encoder.Bodies(first)), (0, Header(second), AnnexA67Encoder.Bodies(second)))));
@@ -861,7 +868,7 @@ public sealed partial class JpxMarkerTests
 
     /// <summary>
     /// T.800 A.7.5, Table A.39: Zppt has 8 bits (0 to 255; the segment with 0 first although it stands behind the one with 255); a PPT with Zppt
-    /// alone (Lppt 3) adds no headers and no error.
+    /// alone (Lppt 3, below the 4 of the table) adds no headers — the image the same — and is reported (docs/FEHLERGEDAECHTNIS.md, No. 1549).
     /// </summary>
     [Fact]
     public void Ppt_FieldSizes_AsTableA39()
@@ -869,11 +876,15 @@ public sealed partial class JpxMarkerTests
         var enc = AnnexA67Encoder.Rich();
         var packets = enc.Packets();
         var headers = AnnexA67Encoder.Headers(packets);
-        var cut = headers.Length / 3;
+        var cut = AnnexA67Encoder.Headers(packets.Take(packets.Count / 3)).Length;
         var empty = AnnexA67.Ppt(1);
         Assert.Equal(3, AnnexA67.Length(empty));
         Assert.Equal(enc.Samples, AnnexA67.Decoded(AnnexA67.Stream(enc.Siz(), enc.MainHeader(),
-            (0, [AnnexA67.Ppt(255, headers[cut..]), empty, AnnexA67.Ppt(0, headers[..cut])], AnnexA67Encoder.Bodies(packets)))));
+            (0, [AnnexA67.Ppt(255, headers[cut..]), AnnexA67.Ppt(0, headers[..cut])], AnnexA67Encoder.Bodies(packets)))));
+        var withEmpty = AnnexA67.Read(AnnexA67.Stream(enc.Siz(), enc.MainHeader(),
+            (0, [AnnexA67.Ppt(255, headers[cut..]), empty, AnnexA67.Ppt(0, headers[..cut])], AnnexA67Encoder.Bodies(packets))));
+        Assert.Equal(enc.Samples, withEmpty.Planes);
+        Assert.True(withEmpty.Truncated);
     }
 
     // ================================================================ helpers

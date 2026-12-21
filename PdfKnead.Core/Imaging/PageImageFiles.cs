@@ -33,7 +33,7 @@ public sealed record PageImageSettings(PageImageFormat Format = PageImageFormat.
     {
         Format = Enum.IsDefined(Format) ? Format : PageImageFormat.Png,
         Quality = Math.Clamp(Quality, 50, 100),
-        Dpi = Math.Clamp(Dpi, 72, 1200),
+        Dpi = Math.Clamp(Dpi, 72, Pdf.PdfLimits.MaxPageImageDpi),
     };
 }
 
@@ -42,7 +42,7 @@ public static class PageImageFiles
 {
     /// <summary>
     /// The profile of rendered page pixels: sRGB for colour, grey with the sRGB tone curve for grey (own profiles). Page images name it, so
-    /// that their colours are exact (RFC 2083, 9.2, 9.3; decided by the user on 22.11.2026; the TIFF pages carry the same, No. 980).
+    /// that their colours are exact (ISO/IEC 15948, 12.2, 12.3; docs/FEHLERGEDAECHTNIS.md, No. 1016; the TIFF pages carry the same, No. 980).
     /// </summary>
     /// <param name="colour">Colour (RGB) or grey.</param>
     /// <returns>A new copy of the profile.</returns>
@@ -85,7 +85,9 @@ public static class PageImageFiles
 
     /// <summary>
     /// Notes the resolution in a JPEG file: the density of its JFIF segment (JFIF 1.02, APP0: units 1 = dots per inch, X and Y density);
-    /// without a JFIF segment directly after the start, one is inserted.
+    /// without a JFIF segment directly after the start, one is inserted. A JFIF segment shorter than the 16 bytes that hold the density
+    /// (ITU-T T.871, 10.1: Lp = 16 + 3 · k) is replaced by a whole one — written in place, the density would overwrite the next segment
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1466).
     /// </summary>
     /// <param name="jpeg">The JPEG file.</param>
     /// <param name="dpi">The resolution.</param>
@@ -95,7 +97,9 @@ public static class PageImageFiles
         if (jpeg.Length < 4 || jpeg[0] != 0xFF || jpeg[1] != 0xD8) return jpeg;
         var density = (ushort)Math.Clamp(Math.Round(dpi), 1, ushort.MaxValue);
         // APP0 „JFIF\0“ right after SOI: FF E0, length, identifier, version (2), units, X density, Y density
-        if (jpeg.Length >= 18 && jpeg[2] == 0xFF && jpeg[3] == 0xE0 && jpeg.AsSpan(6, 5).SequenceEqual("JFIF\0"u8))
+        var jfif = jpeg.Length >= 11 && jpeg[2] == 0xFF && jpeg[3] == 0xE0 && jpeg.AsSpan(6, 5).SequenceEqual("JFIF\0"u8);
+        var length = jfif ? jpeg[4] << 8 | jpeg[5] : 0;
+        if (jfif && length >= 16 && jpeg.Length >= 4 + length)
         {
             jpeg[13] = 1;
             BinaryPrimitives.WriteUInt16BigEndian(jpeg.AsSpan(14), density);
@@ -112,7 +116,8 @@ public static class PageImageFiles
         segment[11] = 1;   // dots per inch
         BinaryPrimitives.WriteUInt16BigEndian(segment.AsSpan(12), density);
         BinaryPrimitives.WriteUInt16BigEndian(segment.AsSpan(14), density);
-        // no thumbnail (two zero bytes at 16 and 17)
-        return [.. jpeg.AsSpan(0, 2), .. segment, .. jpeg.AsSpan(2)];
+        // no thumbnail (two zero bytes at 16 and 17); a short JFIF segment gives way to it
+        var rest = jfif && length >= 2 && jpeg.Length >= 4 + length ? 4 + length : 2;
+        return [.. jpeg.AsSpan(0, 2), .. segment, .. jpeg.AsSpan(rest)];
     }
 }

@@ -488,9 +488,22 @@ internal static class ImageBlanker
     /// one the codestream gives (ICC profile; grey, RGB or CMYK by the number of channels) — written into the new image. With /SMaskInData its
     /// opacity becomes the soft mask. Before, JPEG 2000 went through the display: converted to RGB and reduced above 16 megapixels (S-B B19).
     /// </summary>
+    /// Where the decoder gives the colours of its own colour space at 16 bits as well (<see cref="JpxImage.Fine"/>: the wide working space, an
+    /// ITU-T H.273 space of its own primaries), the new image takes those, as the display draws them — before it took the 8-bit samples, and
+    /// the part left untouched came out in coarser steps (docs/FEHLERGEDAECHTNIS.md, No. 1461).
     private static Source? Jpx(PdfDocument doc, PdfStream stream, byte[] data, int n) =>
         DecodeJpx(stream, data, n) is not { } d ? null
-            : new Source(d.Image.Width, d.Image.Height, 8, new ImageRowsArray(d.Image.Samples, d.Image.Width * d.Image.Channels)) { OwnSpace = d.OwnSpace, Alpha = d.Alpha };
+            : FineOf(d) is { } fine
+                ? new Source(d.Image.Width, d.Image.Height, 16, new ImageRowsArray(fine, d.Image.Width * d.Image.Channels * 2)) { OwnSpace = d.OwnSpace, Alpha = d.Alpha }
+                : new Source(d.Image.Width, d.Image.Height, 8, new ImageRowsArray(d.Image.Samples, d.Image.Width * d.Image.Channels)) { OwnSpace = d.OwnSpace, Alpha = d.Alpha };
+
+    /// <summary>
+    /// The 16-bit colours of a decoded JPEG 2000 image (<see cref="JpxImage.Fine"/>) where they apply: in the colour space the decoder gives,
+    /// not one of the image dictionary; null otherwise.
+    /// </summary>
+    internal static byte[]? FineOf((JpxImage Image, (PdfObject Space, int Components)? OwnSpace, byte[]? Alpha) d) =>
+        d.Image.Fine is { } fine && d.OwnSpace is { } own && own.Components == d.Image.Channels
+            && fine.Length >= (long)d.Image.Width * d.Image.Height * d.Image.Channels * 2 ? fine : null;
 
     /// <summary>
     /// A JPEG 2000 image in its own channels, 8 bits each, at full size (up to <see cref="PdfImageDecoder.MaxPixels"/>): with the colour space
@@ -550,7 +563,8 @@ internal static class ImageBlanker
     {
         try
         {
-            var image = JpegDecoder.Decode(decoded.Data, new JpegOptions((int?)decoded.ImageParms?.GetInteger(PdfName.Get("ColorTransform")),
+            var transform = JpegOptions.Transform(decoded.ImageParms?.GetInteger(PdfName.Get("ColorTransform")));
+            var image = JpegDecoder.Decode(decoded.Data, new JpegOptions(transform,
                 stream.Dictionary.GetInteger(PdfName.Get("Height")) ?? 0, Budget: PdfLimits.Budget(4L << 30)));
             return n <= 0 && image.Channels is 1 or 3 or 4 || image.Channels == n ? image : null;
         }

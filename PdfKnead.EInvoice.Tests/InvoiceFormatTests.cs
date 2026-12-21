@@ -76,6 +76,10 @@ public sealed class InvoiceFormatTests
     [InlineData(new byte[] { (byte)'#', (byte)'!', (byte)'/', (byte)'b' }, InvoiceAttachment.Kind.Program)]
     [InlineData(new byte[] { (byte)'a', (byte)';', (byte)'b' }, InvoiceAttachment.Kind.Text)]
     [InlineData(new byte[] { 0, 1, 2, 3 }, InvoiceAttachment.Kind.Unknown)]
+    // bytes before the header of a PDF file, as the reader takes it; a program or a text naming the marker stays what it is
+    [InlineData(new byte[] { 0, 1, 2, 3, (byte)'%', (byte)'P', (byte)'D', (byte)'F', (byte)'-', (byte)'1', (byte)'.', (byte)'7' }, InvoiceAttachment.Kind.Pdf)]
+    [InlineData(new byte[] { (byte)'M', (byte)'Z', 0x90, 0, (byte)'%', (byte)'P', (byte)'D', (byte)'F', (byte)'-' }, InvoiceAttachment.Kind.Program)]
+    [InlineData(new byte[] { (byte)'a', (byte)';', (byte)'%', (byte)'P', (byte)'D', (byte)'F', (byte)'-' }, InvoiceAttachment.Kind.Text)]
     public void Attachment_KindByFirstBytes(byte[] data, InvoiceAttachment.Kind kind) => Assert.Equal(kind, InvoiceAttachment.Of(data));
 
     [Fact]
@@ -84,6 +88,11 @@ public sealed class InvoiceFormatTests
         var pdf = "%PDF-1.7"u8.ToArray();
         Assert.False(InvoiceAttachment.Contradicts(pdf, "application/pdf"));
         Assert.True(InvoiceAttachment.Contradicts([0x89, (byte)'P', (byte)'N', (byte)'G'], "application/pdf"));
+        // the stated type is a media type: case and parameters do not change what it names (RFC 2045, 5.1)
+        Assert.True(InvoiceAttachment.Contradicts([0x89, (byte)'P', (byte)'N', (byte)'G'], "Application/PDF; name=\"anlage.pdf\""));
+        Assert.False(InvoiceAttachment.Contradicts(pdf, "application/pdf; name=\"anlage.pdf\""));
+        Assert.False(InvoiceAttachment.Contradicts([0x89, (byte)'P', (byte)'N', (byte)'G'], "IMAGE/PNG"));
+        Assert.True(InvoiceAttachment.Contradicts(pdf, "IMAGE/PNG"));
         Assert.EndsWith("(8 Bytes, application/pdf)", InvoiceAttachment.Describe(pdf, "application/pdf", "lieferschein.pdf"));
         Assert.Contains("passt nicht", InvoiceAttachment.Describe([0x89, (byte)'P', (byte)'N', (byte)'G'], "application/pdf", "rechnung.pdf"));
         Assert.Contains("Programm", InvoiceAttachment.Describe("MZ\u0090\0"u8.ToArray(), "application/pdf", "rechnung.pdf"));

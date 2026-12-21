@@ -51,6 +51,9 @@ internal sealed class JpegArithmetic : JpegEntropy
     private readonly int[] _dcTable, _acTable;
     private readonly byte[] _l, _u, _kx;
     private bool _broken;
+    private bool _held;   // the restart marker found belongs to a later interval and stays for it (S-A A100)
+    // the data ended without a marker (cut off): the zeros fed after the end are not the zeros of ITU-T T.81, D.1.8
+    private bool _cutOff;
 
     /// <param name="dcTable">Per component of the scan its DC table number.</param>
     /// <param name="acTable">Per component its AC table number.</param>
@@ -95,32 +98,60 @@ internal sealed class JpegArithmetic : JpegEntropy
 
     public override bool Restart(int number)
     {
+        // data before the marker that the interval did not use (the decoder reads at most two bytes ahead; a later interval as short as that
+        // is not told apart from the end of this one)
+        var unused = false;
         if (_marker < 0)
         {
             var at = JpegBits.NextMarker(_data, _position, _end);
             if (at < 0)
             {
                 Damaged = true;
+                _held = false;
                 return false;
             }
-            if (at != _position) Damaged = true;
+            if (at != _position)
+            {
+                Damaged = true;
+                unused = JpegBits.HasData(_data, _position, at);
+            }
             _marker = at;
         }
         var code = _data[_marker + 1];
-        if (code is < 0xD0 or > 0xD7) return false;
-        // S-A A100: a restart marker with another number than the next is taken, the interval goes on, and the image counts as damaged
-        if (code != 0xD0 + number) Damaged = true;
+        if (code is < 0xD0 or > 0xD7)
+        {
+            _held = false;
+            return false;
+        }
+        _zeros = 0;
+        _cutOff = false;
+        // S-A A100: a restart marker with another number right after the data of the interval is taken, the interval goes on; one after data
+        // the interval did not use, or one already held, follows lost markers (ITU-T T.81, F.2.4.4) and stays for its own interval — the
+        // interval that begins now is empty; the image counts as damaged either way
+        if (code != 0xD0 + number)
+        {
+            Damaged = true;
+            if (unused || _held)
+            {
+                _held = true;
+                Reset();
+                _broken = true;
+                return true;
+            }
+        }
+        _held = false;
         _position = _marker + 2;
         _marker = -1;
-        _zeros = 0;
         Reset();
         return true;
     }
 
     public override int End()
     {
-        // a few zero bytes after the end are normal (the decoder reads ahead); many mean the data was cut off
-        if (_zeros > 8) Damaged = true;
+        // after a marker the zeros are data (ITU-T T.81, D.1.8 sentence 19; D.2.6): the encoder may leave out every zero byte at the end of
+        // the segment (D.1.8 sentence 14), and a uniform end of an image needs many — only data that ends without a marker counts as cut
+        // off, and then a few zero bytes are still normal (the decoder reads ahead) (docs/FEHLERGEDAECHTNIS.md, No. 1456)
+        if (_cutOff && _zeros > 8) Damaged = true;
         return _marker >= 0 ? _marker : JpegBits.NextMarker(_data, _position, _end) is var at and >= 0 ? at : _end;
     }
 
@@ -140,6 +171,8 @@ internal sealed class JpegArithmetic : JpegEntropy
             while (p < _end && _data[p] == 0xFF) p++;
             if (p < _end && _data[p] == 0x00)
             {
+                // fill bytes before a stuffed zero: read as one stuffed 0xFF, reported (S-A A327; docs/FEHLERGEDAECHTNIS.md, No. 1521)
+                if (p > _position + 1) Damaged = true;
                 _position = p + 1;
                 _c |= 0xFF00;
                 return;
@@ -147,6 +180,7 @@ internal sealed class JpegArithmetic : JpegEntropy
             if (p < _end) _marker = p - 1;
             _position = p < _end ? p - 1 : _end;
         }
+        if (_marker < 0) _cutOff = true;
         _zeros++;
     }
 
@@ -229,14 +263,16 @@ internal sealed class JpegArithmetic : JpegEntropy
     }
 
     /// <summary>
-    /// Whether decoding stops until the next restart marker: after damaged data, or when far more zero bytes than the decoder reads ahead
-    /// were fed after the end (the data was cut off) — the blocks after that keep zero coefficients instead of values decoded from zeros.
+    /// Whether decoding stops until the next restart marker: after damaged data, or when the data ended without a marker and far more zero
+    /// bytes than the decoder reads ahead were fed after it (cut off) — the blocks after that keep zero coefficients instead of values decoded
+    /// from zeros. Zeros after a marker are data (ITU-T T.81, D.1.8 sentence 19) and never stop decoding (docs/FEHLERGEDAECHTNIS.md,
+    /// No. 1456); scans that repeat a band are passed over before they are decoded (<see cref="JpegDecoder"/>).
     /// </summary>
     public override bool Dead => Stopped();
 
     private bool Stopped()
     {
-        if (!_broken && _zeros > 8) Broken();
+        if (!_broken && _cutOff && _zeros > 8) Broken();
         return _broken;
     }
 

@@ -132,78 +132,17 @@ public static class BarcodeInterpreter
     }
 
     /// <summary>
-    /// A mail address (RFC 6068). Handed to the mail program is only what is shown — recipients, copy, subject, text — written anew; a
-    /// blind copy (bcc), attachments (attach, which some mail programs accept) and anything else are dropped with a warning, as are line
-    /// breaks in recipients and subject (they could add header lines).
+    /// A mail address (RFC 6068). Handed to the mail program is only what is shown — recipients, copy, subject, text — written anew
+    /// (the reading shared with links, <see cref="Security.MailtoAddress"/>).
     /// </summary>
     private static BarcodeMeaning Mail(string text)
     {
-        var rest = text[7..];
-        var q = rest.IndexOf('?');
-        var to = new List<string>();
-        var cc = new List<string>();
-        string? subject = null, body = null;
-        var warnings = new List<string>();
-        var dropped = new List<string>();
-        void Add(List<string> list, string value)
-        {
-            foreach (var address in value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) list.Add(OneLine(address));
-        }
-        Add(to, Uri.UnescapeDataString(q < 0 ? rest : rest[..q]));
-        if (q >= 0)
-            foreach (var part in rest[(q + 1)..].Split('&'))
-            {
-                var eq = part.IndexOf('=');
-                var key = (eq < 0 ? part : part[..eq]).ToLowerInvariant();
-                var value = eq < 0 ? "" : Uri.UnescapeDataString(part[(eq + 1)..].Replace('+', ' '));
-                switch (key)
-                {
-                    case "to": Add(to, value); break;
-                    case "cc": Add(cc, value); break;
-                    case "subject": subject = OneLine(value); break;
-                    case "body": body = value; break;
-                    case "bcc":
-                        warnings.Add(Tr.T("Der Code verlangt eine versteckte Blindkopie an „{0}“ — sie wird nicht übernommen.", Safe(OneLine(value))));
-                        break;
-                    case "attach" or "attachment":
-                        warnings.Add(Tr.T("Der Code verlangt einen Dateianhang („{0}“) — er wird nicht übernommen.", Safe(OneLine(value))));
-                        break;
-                    case "":
-                        break;
-                    default:
-                        dropped.Add(Safe(OneLine(key)));
-                        break;
-                }
-            }
-        if (dropped.Count > 0) warnings.Add(Tr.T("Weitere Angaben im Code werden nicht übernommen: {0}", string.Join(", ", dropped.Distinct().Take(10))));
-        var rows = new List<(string, string)> { (Tr.T("An"), string.Join(", ", to)) };
-        if (cc.Count > 0) rows.Add((Tr.T("Kopie an"), string.Join(", ", cc)));
-        if (subject is not null) rows.Add((Tr.T("Betreff"), subject));
-        if (body is not null) rows.Add((Tr.T("Text"), body));
-        // written anew from what is shown: addresses keep @ and the comma between them readable, everything else is escaped
-        static string Escape(string value) => Uri.EscapeDataString(value).Replace("%40", "@", StringComparison.Ordinal);
-        var target = new StringBuilder("mailto:").AppendJoin(',', to.Select(Escape));
-        var separator = '?';
-        void Parameter(string name, string? value)
-        {
-            if (string.IsNullOrEmpty(value)) return;
-            target.Append(separator).Append(name).Append('=').Append(value);
-            separator = '&';
-        }
-        Parameter("cc", string.Join(',', cc.Select(Escape)));
-        Parameter("subject", subject is null ? null : Uri.EscapeDataString(subject));
-        Parameter("body", body is null ? null : Uri.EscapeDataString(body));
-        var action = to.Count > 0 || cc.Count > 0 ? new BarcodeAction(Tr.T("E-Mail schreiben …"), target.ToString()) : null;
-        return Make(Tr.T("E-Mail"), rows, action, warnings);
-    }
-
-    /// <summary>Line breaks (and other control characters) removed: recipients and subject are single header lines.</summary>
-    private static string OneLine(string value)
-    {
-        if (!value.Any(char.IsControl)) return value;
-        var b = new StringBuilder(value.Length);
-        foreach (var c in value) b.Append(char.IsControl(c) ? ' ' : c);
-        return b.ToString();
+        var mail = Security.MailtoAddress.Read(text, Safe);
+        var rows = new List<(string, string)> { (Tr.T("An"), string.Join(", ", mail.To)) };
+        if (mail.Cc.Count > 0) rows.Add((Tr.T("Kopie an"), string.Join(", ", mail.Cc)));
+        if (mail.Subject is not null) rows.Add((Tr.T("Betreff"), mail.Subject));
+        if (mail.Body is not null) rows.Add((Tr.T("Text"), mail.Body));
+        return Make(Tr.T("E-Mail"), rows, mail.Target is null ? null : new BarcodeAction(Tr.T("E-Mail schreiben …"), mail.Target), [.. mail.Warnings]);
     }
 
     /// <summary>Fields of the form KEY:value;KEY:value;; with backslash escapes (MeCard, MATMSG, WIFI).</summary>

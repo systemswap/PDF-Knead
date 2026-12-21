@@ -5,18 +5,18 @@ using PdfKnead.Core.Pdf.Objects;
 namespace PdfKnead.Tests.Pdf;
 
 /// <summary>
-/// The JBIG2 test files of SerenityOS as PDF (TestPDFs/pdfium/third_party/jbig2, BSD-2-Clause, with an expected image each): generic regions in
-/// every template, MMR, refinement regions of the page and of intermediate results, halftone with and without skipped cells, symbol
-/// dictionaries and text regions — Huffman and arithmetic, with refinement and aggregation, custom tables, retained contexts, transposed and
-/// every reference corner —, striping, unknown sizes, end markers. Every page is drawn at 72 dpi and compared with its expected image
-/// (Bericht M2, the rows of T.88 split on 20.11.2026: the features no conformance stream of T.88 Annex K covers). Without the test files the
-/// test passes; the report goes to %TEMP%\pdf-knead-jbig2-erwartet.txt. Checked by putting errors in on 20.11.2026, each found: table B.5 with one
-/// bit less (symhuffB5B3), contexts not reused (context-reuse), the text region's refinement AT unsigned (textrefine, texthuffrefine), the
-/// custom tables of FS and DS swapped (symhuffcustom-texthuffcustom).
+/// The JBIG2 test files of SerenityOS as PDF (TestPDFs/pdfium/third_party/jbig2, BSD-2-Clause, with an expected image each): generic regions in every
+/// template, MMR, refinement regions of the page and of intermediate results, halftone with and without skipped cells, symbol dictionaries and text
+/// regions — Huffman and arithmetic, with refinement and aggregation, custom tables, retained contexts, transposed and every reference corner —,
+/// striping, unknown sizes, end markers. Every page is drawn at 72 dpi and compared with its expected image (Bericht M2, the rows of T.88 split on
+/// 20.11.2026: the features no conformance stream of T.88 Annex K covers). Without the test files the test is skipped, not failed (the folder is kept
+/// locally only; docs/FEHLERGEDAECHTNIS.md, No. 1452); the report goes to %TEMP%\pdf-knead-jbig2-erwartet.txt. Checked by putting errors in on
+/// 20.11.2026, each found: table B.5 with one bit less (symhuffB5B3), contexts not reused (context-reuse), the text region's refinement AT unsigned
+/// (textrefine, texthuffrefine), the custom tables of FS and DS swapped (symhuffcustom-texthuffcustom).
 /// </summary>
 public sealed class Jbig2ExpectedImages
 {
-    [TestPdfsFact]
+    [TestPdfsCollectionFact("pdfium/third_party/jbig2")]
     public void TestFilesOfSerenityOs_AsTheirExpectedImages()
     {
         var folder = Folder();
@@ -62,7 +62,7 @@ public sealed class Jbig2ExpectedImages
     /// the default left at OR: the page is still the expected image. The refinement there clears pixels the generic region set, so drawing it
     /// with OR would leave them (checked: without the rule for refinements of the page 291 pixels differ).
     /// </summary>
-    [TestPdfsFact]
+    [TestPdfsCollectionFact("pdfium/third_party/jbig2")]
     public void RefinementOfThePage_WithoutOverrideBit_Replaces()
     {
         var folder = Folder();

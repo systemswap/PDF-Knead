@@ -98,8 +98,8 @@ public sealed class PageImageWriterTests : IDisposable
 
     /// <summary>
     /// PNG pages: black and white with one bit, grey with one channel, colour as RGB, each with its resolution; grey and colour name the sRGB
-    /// profile they are rendered in (iCCP), black and white needs none (RFC 2083, 9.2, 9.3; decided by the user on 22.11.2026); a colour page
-    /// of three colours is a palette image of 2 bits (9.6).
+    /// profile they are rendered in (iCCP), black and white needs none (ISO/IEC 15948, 12.2, 12.3; docs/FEHLERGEDAECHTNIS.md, No. 1016); a
+    /// colour page of three colours is a palette image of 2 bits (12.8).
     /// </summary>
     [Fact]
     public void Png_BlackWhiteOneBit_GreyOneChannel_ResolutionNoted()

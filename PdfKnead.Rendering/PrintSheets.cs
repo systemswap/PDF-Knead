@@ -69,7 +69,7 @@ public sealed class PrintPages : ICacheUser, IDisposable
         var flat = flatten.Count > 0 ? SheetPdf.Flatten(main, [.. flatten.Select(i => items[i])], SkiaImageCodec.Instance, cancel) : null;
         var pages = new PrintPage[items.Count];
         for (var i = 0; i < items.Count; i++) pages[i] = new PrintPage(items[i].Source, items[i].Page);
-        for (var k = 0; k < flatten.Count && flat is not null && k < flat.PageCount; k++) pages[flatten[k]] = new PrintPage(flat, flat.Pages[k]);
+        for (var k = 0; k < flatten.Count && flat is not null && k < flat.PageCount; k++) pages[flatten[k]] = new PrintPage(flat, flat.Pages[k]) { Origin = items[flatten[k]].Source };
         return new PrintPages(pages, flat, flatten.Count);
     }
 
@@ -457,8 +457,8 @@ public sealed class PrintJobSheets : ISheetSource, IDisposable
             if (index >= 0) last = sheet;
             using var bitmap = _pages.Render(sheet, dpi / 72.0, cancel);
             using var image = SKImage.FromBitmap(bitmap);
-            using var data = image.Encode(SKEncodedImageFormat.Jpeg, 90);
-            builder.AddPage(sheet.Width, sheet.Height, data.AsSpan(), "DCTDecode", bitmap.Width, bitmap.Height);
+            var jpeg = SkiaImageCodec.Jpeg(image, 90) ?? throw new IOException("Das Bild ließ sich nicht packen.");
+            builder.AddPage(sheet.Width, sheet.Height, jpeg, "DCTDecode", bitmap.Width, bitmap.Height);
         }
         builder.Finish();
     }

@@ -36,8 +36,8 @@ public sealed partial class JpxColourTests
     };
 
     /// <summary>
-    /// T.800 I.7.1 (sentence 5: type 'xml '; sentences 14–21: the UUID box with ID and data; sentences 33–41: the UUID info box with a UUID list
-    /// and a data entry URL box): cleaning the metadata removes each of these boxes at the top level of a JP2 file — before the JP2 Header box,
+    /// T.800 I.7.1 (sentence 3: type 'xml '), I.7.2 (sentences 3–12: the UUID box with ID and data), I.7.3 (sentences 6–15, with I.7.3.1 and
+    /// I.7.3.2: the UUID info box with a UUID list and a data entry URL box): cleaning the metadata removes each of these boxes at the top level of a JP2 file — before the JP2 Header box,
     /// behind it and behind the codestream — and nothing else: the result is byte for byte the file without them, and its image is the same.
     /// </summary>
     [Theory]
@@ -58,7 +58,7 @@ public sealed partial class JpxColourTests
     }
 
     /// <summary>
-    /// T.800 I.7.1 (sentences 5, 14–21, 33–41): the three vendor boxes together, an XML box before the JP2 Header box, a UUID box behind it and a
+    /// T.800 I.7.1 (sentence 3), I.7.2 (sentences 3–12), I.7.3 (sentences 6–15): the three vendor boxes together, an XML box before the JP2 Header box, a UUID box behind it and a
     /// UUID info box behind the codestream, all go; the rest of the file stays as it was. A file without any of them, and a bare codestream,
     /// give nothing to clean (null).
     /// </summary>
@@ -114,7 +114,7 @@ public sealed partial class JpxColourTests
     }
 
     /// <summary>
-    /// T.800 M.3, Table M.1 (sentences 13, 15–18): in a JP2 file the seven box types of the elementary stream — 'elsm' with its boxes, and
+    /// T.800 M.3, Table M.1 (sentences 11, 12–15): in a JP2 file the seven box types of the elementary stream — 'elsm' with its boxes, and
     /// 'frat', 'brat', 'fiel', 'tcod', 'bcol', 'dmon' each on its own at the top level — are boxes the reader does not know: passed over, the
     /// image is the same as without them.
     /// </summary>

@@ -265,6 +265,52 @@ public sealed class LimitTests
     }
 
     /// <summary>
+    /// ASCII85 turns every „z“ into four zero bytes (ISO 32000-2, 7.4.3): a stream of them grows to four times its length, and behind Flate
+    /// four times what Flate may give. The limit of decoded streams holds for the ASCII85 output too, alone and in a chain
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1443).
+    /// </summary>
+    [Fact]
+    public void Ascii85_ManyZ_IsStopped_AloneAndBehindFlate()
+    {
+        PdfLimits.MaxDecodedStreamBytes = 1 << 20;
+        try
+        {
+            // 300 000 „z“: 1.2 MB decoded from 0.3 MB of data
+            var alone = new byte[300_000 + 2];
+            Array.Fill(alone, (byte)'z');
+            alone[^2] = (byte)'~';
+            alone[^1] = (byte)'>';
+            var d = new PdfDictionary();
+            d.Set(PdfName.Filter, PdfName.Get("ASCII85Decode"));
+            Assert.Throws<PdfLimitException>(() => StreamFilters.Decode(alone, d));
+
+            // Flate gives just under the limit in „z“, ASCII85 four times that
+            using var ms = new MemoryStream();
+            using (var z = new ZLibStream(ms, CompressionLevel.Optimal, true))
+            {
+                var letters = new byte[(1 << 20) - 16];
+                Array.Fill(letters, (byte)'z');
+                z.Write(letters);
+                z.Write("~>"u8);
+            }
+            var chain = new PdfDictionary();
+            chain.Set(PdfName.Filter, new PdfArray([PdfName.Get("FlateDecode"), PdfName.Get("ASCII85Decode")]));
+            Assert.Throws<PdfLimitException>(() => StreamFilters.Decode(ms.ToArray(), chain));
+
+            // below the limit nothing changes
+            var small = new PdfDictionary();
+            small.Set(PdfName.Filter, PdfName.Get("ASCII85Decode"));
+            var result = StreamFilters.Decode("zz87cURD_*#4DfTZ)~>"u8.ToArray(), small);
+            Assert.False(result.Truncated);
+            Assert.Equal(new byte[8].Concat("Hello, World"u8.ToArray()), result.Data);
+        }
+        finally
+        {
+            PdfLimits.DynamicStreamLimit();
+        }
+    }
+
+    /// <summary>
     /// A chain of cross-reference streams (/Prev), each a small decompression bomb under the limit per stream: together they decode no more
     /// than one stream may (or 64 times the file); beyond that the table is not believed and the file is rebuilt (docs/FEHLERGEDAECHTNIS.md,
     /// No. 749). Streams whose data overlap could otherwise have one bomb decoded once per section.

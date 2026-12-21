@@ -14,7 +14,11 @@ namespace PdfKnead.Core.Printing;
 /// <summary>A page to print: from its own file or from the flattened version (<see cref="SheetPdf.Flatten"/>).</summary>
 /// <param name="Document">The document containing the page.</param>
 /// <param name="Page">The page.</param>
-public readonly record struct PrintPage(PdfDocument Document, PdfPage Page);
+public readonly record struct PrintPage(PdfDocument Document, PdfPage Page)
+{
+    /// <summary>The file the page was taken from where <see cref="Document"/> is its flattened version; null where both are the same.</summary>
+    public PdfDocument? Origin { get; init; }
+}
 
 /// <summary>
 /// The sheets to print as PDF: every printed page becomes a form XObject (vectors, images and fonts unchanged), and the sheets
@@ -132,7 +136,10 @@ public static class SheetPdf
         CancellationToken cancel = default)
     {
         using var built = InMemory(pages, sheets, order, cancel);
-        return PdfFileSaver.Save(built, PageItem.From(built), path, new PdfSaveOptions { NewFileId = true }, cancel);
+        // the sheets hold the pages of the files printed: the saved file carries the newest of their versions, as any document does
+        // into which the contents of another file were inserted (ISO 32000-2, I.2, sentence 17; docs/FEHLERGEDAECHTNIS.md, No. 1384)
+        var version = PdfWriter.SaveVersion(pages.Select(p => (p.Origin ?? p.Document).Version));
+        return PdfFileSaver.Save(built, PageItem.From(built), path, new PdfSaveOptions { NewFileId = true, Version = version }, cancel);
     }
 
     private static PdfDocument InMemory(IReadOnlyList<PrintPage> pages, IReadOnlyList<PrintSheet> sheets, IReadOnlyList<int>? order, CancellationToken cancel)

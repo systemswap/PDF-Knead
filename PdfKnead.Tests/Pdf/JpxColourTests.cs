@@ -67,20 +67,44 @@ public sealed partial class JpxColourTests
         return [.. U32((uint)(8 + body.Length)), .. Encoding.ASCII.GetBytes(type), .. body];
     }
 
-    private static byte[] Enumerated(uint space, sbyte precedence = 0, byte approx = 0, byte[]? ep = null) =>
+    /// <summary>
+    /// An enumerated Colour Specification box; APPROX 1 („accurate“) unless given — a JPX file may not hold 0 (ITU-T T.801, M.11.7.2), a JP2
+    /// reader ignores the field (ITU-T T.800, I.5.3.3).
+    /// </summary>
+    private static byte[] Enumerated(uint space, sbyte precedence = 0, byte approx = 1, byte[]? ep = null) =>
         Box("colr", [1, (byte)precedence, approx], U32(space), ep ?? []);
 
-    private static byte[] Icc(byte[] profile, sbyte precedence = 0, byte approx = 0) => Box("colr", [2, (byte)precedence, approx], profile);
+    /// <summary>A Colour Specification box of the restricted ICC method; APPROX 1 unless given (<see cref="Enumerated"/>).</summary>
+    private static byte[] Icc(byte[] profile, sbyte precedence = 0, byte approx = 1) => Box("colr", [2, (byte)precedence, approx], profile);
 
-    /// <summary>A JP2/JPX file: signature, file type, JP2 Header box with <paramref name="header"/>, <paramref name="rest"/>, codestream.</summary>
+    /// <summary>
+    /// A JP2/JPX file: signature, file type, JP2 Header box with <paramref name="header"/> (behind the Image Header box of the codestream where
+    /// <paramref name="header"/> has none, <see cref="WithImageHeader"/>), <paramref name="rest"/>, codestream.
+    /// </summary>
     private static byte[] Jpx(byte[] codestream, byte[][] header, params byte[][] rest) =>
     [
         .. Box("jP  ", [0x0D, 0x0A, 0x87, 0x0A]),
         .. Box("ftyp", Encoding.ASCII.GetBytes("jpx "), U32(0), Encoding.ASCII.GetBytes("jpx jp2 jpxb")),
-        .. Box("jp2h", header),
+        .. Box("jp2h", WithImageHeader(codestream, header)),
         .. rest.SelectMany(r => r),
         .. Box("jp2c", codestream),
     ];
+
+    /// <summary>
+    /// <paramref name="header"/> with the Image Header box of <paramref name="codestream"/> in front where it has none — the first box of a JP2
+    /// Header box (ITU-T T.800, I.5.3, I.5.3.1), without which the decoder reports the file (S-A A321): height, width and components from SIZ,
+    /// the depth of the components, 255 where they differ.
+    /// </summary>
+    internal static byte[][] WithImageHeader(byte[] codestream, byte[][] header)
+    {
+        if (header.Any(b => b.Length >= 8 && b.AsSpan(4, 4).SequenceEqual("ihdr"u8))) return header;
+        uint At(int i) => codestream.Length >= i + 4 ? BinaryPrimitives.ReadUInt32BigEndian(codestream.AsSpan(i)) : 0;
+        var components = codestream.Length >= 42 ? codestream[40] << 8 | codestream[41] : 0;
+        var depths = Enumerable.Range(0, components).Select(c => 42 + 3 * c < codestream.Length ? codestream[42 + 3 * c] : 0).Distinct().ToList();
+        var ihdr = Box("ihdr", U32(At(12) - At(20)), U32(At(8) - At(16)), [(byte)(components >> 8), (byte)components],
+            [(byte)(depths.Count == 1 ? depths[0] : 255), 7, 0, 0]);
+        return [ihdr, .. header];
+    }
 
     /// <summary>The samples of the codestream alone: no colour specification, stretched to 8 bits (here: as they are).</summary>
     private static byte[] Plain(byte[] codestream) => JpxDecoder.Decode(codestream, long.MaxValue).Samples;
@@ -336,8 +360,9 @@ public sealed partial class JpxColourTests
 
     /// <summary>
     /// CIELab with signed channels (ISO/IEC 15444-2, M.11.7.4.1 sentence 59, Tables M.24bis and M.29bis): without parameters the offsets are 0
-    /// and MAX is 2^(n−1) − 1, so L* = N·100/127, a* = N·170/127, b* = N·200/127 for 8 bits. The codestream marked signed (Ssiz) holds the same
-    /// samples less 128. Before signed channels were read with the offsets and MAX of unsigned ones (docs/FEHLERGEDAECHTNIS.md, No. 974).
+    /// and MAX is 2^(n−1) − 1, so L* = N·100/127, a* = N·170/127, b* = N·200/127 for 8 bits — a* from −172 to 170, b* from −202 to 200, the
+    /// range of the colour space (docs/FEHLERGEDAECHTNIS.md, No. 1553). The codestream marked signed (Ssiz) holds the same samples less 128.
+    /// Before signed channels were read with the offsets and MAX of unsigned ones (No. 974).
     /// </summary>
     [TestPdfsFact]
     public void CieLab_SignedChannels_OffsetsZero()
@@ -349,12 +374,13 @@ public sealed partial class JpxColourTests
         for (var c = 0; c < components; c++) cs[siz + 40 + 3 * c] |= 0x80;   // Ssiz: signed, same depth
         var plain = Plain(cs);
         var image = JpxDecoder.Decode(Jpx(cs, [Enumerated(14)]), long.MaxValue);
+        Assert.Equal(new double[] { -172, 170, -202, 200 }, image.LabRange);
         var expected = new byte[plain.Length];
         for (var i = 0; i < plain.Length; i++)
         {
             var k = i % 3;
             var v = (plain[i] - 128) * (k == 0 ? 100 : k == 1 ? 170 : 200) / 127.0;
-            expected[i] = (byte)Math.Clamp(Math.Round(k == 0 ? v * 255 / 100 : v + 128), 0, 255);
+            expected[i] = M117Colour.Code(k, v, image.LabRange);
         }
         Near(expected, image.Samples);
     }
@@ -1081,7 +1107,7 @@ public sealed partial class JpxColourTests
             [
                 .. Box("jP  ", [0x0D, 0x0A, 0x87, 0x0A]),
                 .. Box("ftyp", Encoding.ASCII.GetBytes("jpx "), U32(0), Encoding.ASCII.GetBytes("jpx jpxb")),
-                .. Box("jp2h", Enumerated(16)),
+                .. Box("jp2h", WithImageHeader(cs, [Enumerated(16)])),
                 .. Box("free", new byte[5000]),   // the fragments beyond where a search for the codestream would look
             ];
             var first = head.Length + 8;                       // contents of the first media box
@@ -1419,7 +1445,8 @@ public sealed partial class JpxColourTests
     }
 
     /// <summary>
-    /// T.801 J.2, J.3: a multiple component transformation does not work on subsampled components — refused (Zeile 273); an output index no
+    /// T.801 J.2, J.3: a collection that joins components of different subsampling cannot be computed sample by sample — refused (Zeile 273;
+    /// collections of one size each are decoded, docs/FEHLERGEDAECHTNIS.md, No. 1550); an output index no
     /// collection fills is a component of zeros (Zeile 536); transform and offset index 0 mean the identity and no offset (Zeile 274); the
     /// dependency transformation (Xmcc 0) is not implemented and refused (Zeile 538).
     /// </summary>

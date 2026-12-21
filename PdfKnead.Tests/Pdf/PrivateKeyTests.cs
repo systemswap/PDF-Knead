@@ -98,31 +98,57 @@ public sealed class PrivateKeyTests
     }
 
     /// <summary>
-    /// ISO 32000-2, 7.12.1 sentence 3 and 7.12.2 sentence 7 (shall): a key of /Extensions is a registered prefix. PDFK is not registered yet
-    /// (the user has it registered, 12.11.2026): no declaration for the program's own keys — in 1.7, 2.0 and 1.4 —, and one a file carries
-    /// (from a save of No. 793) is taken out, while the declarations of others stay (docs/FEHLERGEDAECHTNIS.md, No. 800). Once the prefix is
-    /// registered, <c>PdfWriter.Session.OwnPrefixRegistered</c> turns the declaration of Annex E.2, sentence 17 on, and this test changes with it.
+    /// ISO 32000-2, Annex E.2, sentence 17 (should): a file with the program's own keys declares them under the prefix PDFK in /Extensions
+    /// — directly, base version 1.7, extension level 1 — in 1.7 and 2.0, not in 1.4 (Table 29: no /Extensions below 1.7). PDFK stands in the
+    /// public list of developer prefixes, as 7.12.1 sentence 3 and 7.12.2 sentence 7 ask of every key of /Extensions. The declaration of
+    /// another prefix in the file stays; one of PDFK in a file saved without the program's own keys goes (docs/FEHLERGEDAECHTNIS.md,
+    /// No. 793, 800, 1442).
     /// </summary>
     [Theory]
     [InlineData("1.7")]
     [InlineData("2.0")]
     [InlineData("1.4")]
-    public void OwnKeys_NotDeclaredWhileThePrefixIsUnregistered(string version)
+    public void OwnKeys_DeclaredInTheExtensions(string version)
     {
         var pdf = TestPdf.Simple(1);
         ((PdfDictionary)pdf.Get(pdf.RootNumber)).Set(PdfName.Get("Extensions"), TestPdf.Dict(
             ("PDFK", TestPdf.Dict(("BaseVersion", TestPdf.N("1.7")), ("ExtensionLevel", PdfInteger.Of(1)))),
             ("ADBE", TestPdf.Dict(("BaseVersion", TestPdf.N("1.7")), ("ExtensionLevel", PdfInteger.Of(3))))));
         ((PdfDictionary)pdf.Get(pdf.RootNumber)).Set(PdfName.Get("Version"), TestPdf.N("1.7"));
-        using var doc = PdfDocument.Open(pdf.Build());
-        var items = PageItem.From(doc).ToArray();
-        items[0] = items[0].WithElements([.. items[0].Elements, new ShapeElement { Rect = new PdfRectangle(50, 50, 150, 150) }]);
-        using var output = new MemoryStream();
-        PdfWriter.Write(doc, items, output, new PdfSaveOptions { Version = version });
-        using var saved = PdfDocument.Open(output.ToArray());
-        Assert.Contains("PDFK_Element", Keys(output.ToArray()));
-        var extensions = saved.Catalog!.GetDictionary(PdfName.Get("Extensions"));
-        Assert.True(extensions?.Get(PdfName.Get("PDFK")) is null or PdfNull, $"{version}: {extensions}");
-        if (version != "1.4") Assert.NotNull(extensions?.GetDictionary(PdfName.Get("ADBE")));   // the declaration of another stays
+        var source = pdf.Build();
+
+        using (var doc = PdfDocument.Open(source))
+        {
+            var items = PageItem.From(doc).ToArray();
+            items[0] = items[0].WithElements([.. items[0].Elements, new ShapeElement { Rect = new PdfRectangle(50, 50, 150, 150) }]);
+            using var output = new MemoryStream();
+            PdfWriter.Write(doc, items, output, new PdfSaveOptions { Version = version });
+            using var saved = PdfDocument.Open(output.ToArray());
+            Assert.Contains("PDFK_Element", Keys(output.ToArray()));
+            var extensions = saved.Catalog!.GetDictionary(PdfName.Get("Extensions"));
+            if (version == "1.4")
+            {
+                Assert.Null(extensions);
+                return;
+            }
+            Assert.NotNull(saved.Catalog.GetRaw(PdfName.Get("Extensions")) as PdfDictionary);   // direct (7.12.1)
+            var own = extensions!.GetDictionary(PdfName.Get("PDFK"));
+            Assert.NotNull(own);
+            Assert.Equal("1.7", (own!.Get(PdfName.Get("BaseVersion")) as PdfName)?.Value);
+            Assert.Equal(1L, (own.Get(PdfName.Get("ExtensionLevel")) as PdfInteger)?.Value);
+            Assert.NotNull(extensions.GetDictionary(PdfName.Get("ADBE")));   // the declaration of another stays
+        }
+
+        // saved without any key of the program's own, the declaration of PDFK goes and that of another stays
+        using (var doc = PdfDocument.Open(source))
+        {
+            using var output = new MemoryStream();
+            PdfWriter.Write(doc, PageItem.From(doc).ToArray(), output, new PdfSaveOptions { Version = version });
+            Assert.DoesNotContain("PDFK_Element", Keys(output.ToArray()));
+            using var saved = PdfDocument.Open(output.ToArray());
+            var extensions = saved.Catalog!.GetDictionary(PdfName.Get("Extensions"));
+            Assert.True(extensions?.Get(PdfName.Get("PDFK")) is null or PdfNull, $"{version}: {extensions}");
+            Assert.NotNull(extensions?.GetDictionary(PdfName.Get("ADBE")));
+        }
     }
 }

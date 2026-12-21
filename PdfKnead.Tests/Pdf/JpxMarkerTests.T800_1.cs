@@ -508,16 +508,28 @@ public sealed partial class JpxMarkerTests
         Assert.Contains("SIZ fehlt", Assert.Throws<JpxException>(() => JpxDecoder.Decode(cs, long.MaxValue)).Message);
     }
 
-    /// <summary>T.800 A.3 (Figure A.3), A.5 (sentence 2): SIZ follows SOC directly — a COD or QCD before SIZ is refused.</summary>
+    /// <summary>
+    /// T.800 A.3 (Figure A.3), A.5 (sentence 2): SIZ follows SOC directly — a COD or QCD before SIZ is read behind it, as every other segment
+    /// there, and the codestream is reported (S-A A147; docs/FEHLERGEDAECHTNIS.md, No. 1549): the image is the one of the codestream without it.
+    /// </summary>
     [Theory]
     [InlineData(0xFF52)]
     [InlineData(0xFF5C)]
-    public void FunctionalSegmentBeforeSiz_Refused(int marker)
+    public void FunctionalSegmentBeforeSiz_ReadBehindItAndReported(int marker)
     {
         var im = new AnnexA.TestImage();
+        var whole = AnnexA.Simple(im);
+        var siz = AnnexA.Siz(im);
+        // the segment moved from behind SIZ to the front: the codestream holds it once
         var segment = marker == 0xFF52 ? AnnexA.Cod() : AnnexA.Qcd();
-        byte[] cs = [0xFF, 0x4F, .. segment, .. AnnexA.Simple(im)[2..]];
-        Assert.Contains("SIZ fehlt", Assert.Throws<JpxException>(() => JpxDecoder.Decode(cs, long.MaxValue)).Message);
+        var at = whole.AsSpan(2 + siz.Length).IndexOf(segment) + 2 + siz.Length;
+        Assert.True(at >= 2 + siz.Length);
+        byte[] cs = [0xFF, 0x4F, .. segment, .. whole[2..at], .. whole[(at + segment.Length)..]];
+        var plain = JpxDecoder.Decode(whole, long.MaxValue);
+        var moved = JpxDecoder.Decode(cs, long.MaxValue);
+        Assert.False(plain.Truncated);
+        Assert.Equal(plain.Samples, moved.Samples);
+        Assert.True(moved.Truncated);
     }
 
     /// <summary>
@@ -577,7 +589,7 @@ public sealed partial class JpxMarkerTests
     }
 
     /// <summary>
-    /// T.800 A.3 (sentences 23–28, Figure A.5): COC of the tile before COD of the tile before COC of the main header before COD of the main
+    /// T.800 A.3 (sentences 11–16, Figure A.5): COC of the tile before COD of the tile before COC of the main header before COD of the main
     /// header, and the same for QCC and QCD — each pair with the data coded after the one that counts; every component compared.
     /// </summary>
     [Theory]
@@ -625,7 +637,7 @@ public sealed partial class JpxMarkerTests
     }
 
     /// <summary>
-    /// T.800 A.3 (sentence 29): a POC in the main header counts for every tile unless the tile-part header brings its own — the packets written
+    /// T.800 A.3 (sentence 17): a POC in the main header counts for every tile unless the tile-part header brings its own — the packets written
     /// in RPCL, the main header's POC says LRCP (wrong), the tile's says RPCL: the image decodes exactly; with the main header's POC alone not.
     /// </summary>
     [Fact]
@@ -639,7 +651,7 @@ public sealed partial class JpxMarkerTests
     }
 
     /// <summary>
-    /// T.800 A.3 (sentence 30) with A.1.3: apart from the delimiting segments and SIZ, the segments of a header stand in any order — QCD before
+    /// T.800 A.3 (sentence 18) with A.1.3: apart from the delimiting segments and SIZ, the segments of a header stand in any order — QCD before
     /// COD with a comment between them, in the main header and in a tile-part header; the same image.
     /// </summary>
     [Fact]
@@ -672,7 +684,7 @@ public sealed partial class JpxMarkerTests
     /// <summary>
     /// T.800 A.4.2, Table A.5 (and sentences 9, 14, 17, 21): Lsot is 10 — 9 and 11 end the tile-parts, the image counts as truncated; Psot 14 is
     /// an empty tile-part (SOT and SOD), read, while 13 cannot hold SOD; a Psot beyond the end of the data marks the image as truncated; TPsot
-    /// up to 254 is read.
+    /// up to 254 is read — in the only tile-part of its tile it is not the index 0 (sentences 21–23), so the image is the same and reported.
     /// </summary>
     [Theory]
     [InlineData("Lsot10", false)]
@@ -681,7 +693,7 @@ public sealed partial class JpxMarkerTests
     [InlineData("Psot14", false)]
     [InlineData("Psot13", true)]
     [InlineData("PsotBeyondTheEnd", true)]
-    [InlineData("TPsot254", false)]
+    [InlineData("TPsot254", true)]
     public void SotFields_AsTableA5(string field, bool truncated)
     {
         var im = new AnnexA.TestImage();
@@ -713,6 +725,7 @@ public sealed partial class JpxMarkerTests
         }
         Assert.Equal(truncated, AnnexA.Truncated(cs));
         if (!truncated) Assert.Equal(AnnexA.Expected(im), AnnexA.Clean(cs));
+        if (field == "TPsot254") Assert.Equal(AnnexA.Expected(im), AnnexA.Decoded(cs)!.Value.Planes);
     }
 
     /// <summary>
@@ -756,7 +769,8 @@ public sealed partial class JpxMarkerTests
 
     /// <summary>
     /// T.800 A.4.2, Table A.5: Isot up to 65 534 — the last of 65 535 tiles (65 535 × 1, tiles of 1 × 1) is read and lands at the right end;
-    /// Isot 65 535 is beyond the tiles and marks the image as truncated.
+    /// Isot 65 535 is beyond the tiles and marks the image as truncated. The other tiles have no tile-part (B.11 wants one for each), so both
+    /// codestreams are reported; only the first holds a tile.
     /// </summary>
     [Fact]
     public void TileIndex_LastOf65535Tiles_Read()
@@ -765,31 +779,49 @@ public sealed partial class JpxMarkerTests
         Assert.Equal(65535, im.Tiles);
         var cs = AnnexA.Stream(im, [AnnexA.Cod(), AnnexA.Qcd()], AnnexA.TilePart(65534, AnnexA.Packets(im, 65534)));
         var parsed = JpxCodestream.Parse(cs, 0, cs.Length);
-        Assert.False(parsed.Truncated);
         Assert.NotNull(parsed.Tiles[65534]);
+        Assert.Equal(65534, parsed.Tiles.Count(t => t is null));
         Assert.Equal(129, JpxDecoder.DecodePlanes(cs, long.MaxValue).Planes[0][65534]);
-        Assert.True(AnnexA.Truncated(AnnexA.Stream(im, [AnnexA.Cod(), AnnexA.Qcd()], AnnexA.TilePart(65535, AnnexA.Packets(im, 65534)))));
-    }
-
-    /// <summary>T.800 A.4.2 (sentences 21–23): TPsot is not needed to put the tile-parts together — 5 in the only tile-part gives the same image.</summary>
-    [Fact]
-    public void TilePartIndex_WrongValue_SameImage()
-    {
-        var im = new AnnexA.TestImage();
-        Assert.Equal(AnnexA.Expected(im), AnnexA.Clean(AnnexA.Stream(im, [AnnexA.Cod(), AnnexA.Qcd()], AnnexA.TilePart(0, AnnexA.Packets(im, 0), null, 5, 1))));
+        var beyond = AnnexA.Stream(im, [AnnexA.Cod(), AnnexA.Qcd()], AnnexA.TilePart(65535, AnnexA.Packets(im, 65534)));
+        var parsedBeyond = JpxCodestream.Parse(beyond, 0, beyond.Length);
+        Assert.True(parsedBeyond.Truncated);
+        Assert.All(parsedBeyond.Tiles, t => Assert.Null(t));
     }
 
     /// <summary>
-    /// T.800 A.4.2 (sentences 25–27), Table A.6: TNsot 0 (not given), 1 (right) and 255 (wrong) in the only tile-part — the same image each time.
+    /// T.800 A.4.2 (sentences 21–23): the tile-parts are put together in the order of the codestream, TPsot is not needed for that — 5 in the
+    /// only tile-part gives the same image; the only tile-part of a tile carries 0, so the image is reported.
     /// </summary>
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(255)]
-    public void NumberOfTileParts_AnyValue_SameImage(int tnsot)
+    [Fact]
+    public void TilePartIndex_WrongValue_SameImageAndReported()
     {
         var im = new AnnexA.TestImage();
-        Assert.Equal(AnnexA.Expected(im), AnnexA.Clean(AnnexA.Stream(im, [AnnexA.Cod(), AnnexA.Qcd()], AnnexA.TilePart(0, AnnexA.Packets(im, 0), null, 0, tnsot))));
+        var decoded = AnnexA.Decoded(AnnexA.Stream(im, [AnnexA.Cod(), AnnexA.Qcd()], AnnexA.TilePart(0, AnnexA.Packets(im, 0), null, 5, 1)));
+        Assert.Equal(AnnexA.Expected(im), decoded!.Value.Planes);
+        Assert.True(decoded.Value.Truncated);
+    }
+
+    /// <summary>
+    /// T.800 A.4.2 (sentences 25–27), Table A.6: TNsot 0 (not given), right, one too few and 255 (more than there are) — the same image each
+    /// time; only 255 is reported, since a tile with fewer tile-parts than stated misses data, while one too few is what a common encoder
+    /// writes for a whole image (S-A A322).
+    /// </summary>
+    [Theory]
+    [InlineData(1, 0, false)]
+    [InlineData(1, 1, false)]
+    [InlineData(2, 2, false)]
+    [InlineData(2, 1, false)]
+    [InlineData(1, 255, true)]
+    public void NumberOfTileParts_AnyValue_SameImage(int parts, int tnsot, bool reported)
+    {
+        var im = new AnnexA.TestImage();
+        var packets = AnnexA.Packets(im, 0);
+        byte[][] tileParts = parts == 1
+            ? [AnnexA.TilePart(0, packets, null, 0, tnsot)]
+            : [AnnexA.TilePart(0, [], null, 0, tnsot), AnnexA.TilePart(0, packets, null, 1, tnsot)];
+        var decoded = AnnexA.Decoded(AnnexA.Stream(im, [AnnexA.Cod(), AnnexA.Qcd()], tileParts));
+        Assert.Equal(AnnexA.Expected(im), decoded!.Value.Planes);
+        Assert.Equal(reported, decoded.Value.Truncated);
     }
 
     /// <summary>
@@ -968,8 +1000,9 @@ public sealed partial class JpxMarkerTests
     /// <summary>
     /// T.800 A.5.1, Table A.10, writer: the codestream feature in the Reader Requirements box of a wrapped CMYK codestream follows Rsiz — none
     /// beyond CMYK for profile 0 (1), 4 for profile 1 (2), 5 for unrestricted Part 1 and every other Part 1 profile (0, 3–7, broadcast 0x0101,
-    /// 0x0203, 0x0306, 0x0307, IMF 0x0401, 0x0517, 0x0612, 0x0701, 0x0801, 0x0901, 0x0FFF with PRF), 6 for Part 2 (bit 15, also with bit 14);
-    /// bit 14 alone (ISO/IEC 15444-15) is not wrapped.
+    /// 0x0203, 0x0306, 0x0307, IMF 0x0401, 0x0517, 0x0612, 0x0701, 0x0801, 0x0901, 0x0FFF with PRF), for Part 2 (bit 15) 72 where the
+    /// codestream keeps the restrictions of the JPX baseline (ITU-T T.801, M.9.2.3; Table M.14 as Cor.4 gives it) and 6 where it does not (with
+    /// bit 14); bit 14 alone (ISO/IEC 15444-15) is not wrapped.
     /// </summary>
     [Theory]
     [InlineData(0x0000, 5)]
@@ -991,7 +1024,7 @@ public sealed partial class JpxMarkerTests
     [InlineData(0x0801, 5)]
     [InlineData(0x0901, 5)]
     [InlineData(0x0FFF, 5)]
-    [InlineData(0x8000, 6)]
+    [InlineData(0x8000, 72)]
     [InlineData(0xC000, 6)]
     [InlineData(0x4000, -1)]
     public void Wrap_RsizGivesTheCodestreamFeature(int rsiz, int feature)

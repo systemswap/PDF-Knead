@@ -283,6 +283,32 @@ public sealed partial class M1NormTests
     }
 
     /// <summary>
+    /// ISO 32000-2, 7.4.1 sentences 8–9 (writing, a chain left behind a crypt filter): data encoded with several methods in turn are decoded
+    /// by the filters of the chain in their order. A foreign stream of an unencrypted file with the chain [/Crypt /ASCIIHexDecode /FlateDecode]
+    /// and the parameters [&lt;&lt;/Name /Identity&gt;&gt; null &lt;&lt;/Predictor 12 …&gt;&gt;] is saved without its crypt filter; the
+    /// two filters left keep their order and their parameters in step, and the data decode as before.
+    /// </summary>
+    [Fact]
+    public void Writer_ACryptFilterTakenAway_TheChainLeftKeepsItsOrderAndParameters()
+    {
+        byte[] decoded = [1, 2, 3, 4, 2, 3, 4, 5];
+        var packed = Convert.ToHexString(Flate.Encode([2, 1, 2, 3, 4, 2, 1, 1, 1, 1])) + ">";
+        var file = P3tOnePage("/S 6 0 R", "/Font",
+            "<< /Filter [/Crypt /ASCIIHexDecode /FlateDecode] /DecodeParms [<< /Name /Identity >> null << /Predictor 12 /Colors 1 /Columns 4 >>] " +
+            $"/Length {packed.Length} >>\nstream\n{packed}\nendstream");
+        using (var doc = PdfDocument.Open(file))
+            Assert.Equal(decoded, doc.GetStreamData(doc.Catalog!.GetStream(PdfName.Get("S"))!));
+        using var saved = PdfDocument.Open(P3tSave(file));
+        var stream = saved.Catalog!.GetStream(PdfName.Get("S"))!;
+        Assert.Equal(decoded, saved.GetStreamData(stream));
+        Assert.Equal(["ASCIIHexDecode", "FlateDecode"], StreamFilters.Chain(stream.Dictionary).Select(f => f.Name));
+        var parameters = Assert.IsType<PdfArray>(stream.Dictionary.Get(PdfName.DecodeParms));
+        Assert.Equal(2, parameters.Count);
+        Assert.IsType<PdfNull>(parameters.Get(0));
+        Assert.Equal(12, Assert.IsType<PdfDictionary>(parameters.Get(1)).GetInteger(PdfName.Get("Predictor")));
+    }
+
+    /// <summary>
     /// ISO 32000-2, 7.3.8.2, Table 5, /DL, sentence 49T (reading): the decoded length is only a hint. A CCITT image of 16 × 8 pixels (Group 4,
     /// /Rows 8, with /EndOfBlock true and false) whose /DL says 1 byte is decoded through the document without a size given by the caller: all
     /// eight rows of two bytes come out, as encoded — the hint does not cut them.

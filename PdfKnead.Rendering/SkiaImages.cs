@@ -121,9 +121,40 @@ public sealed class SkiaImageCodec : IImageCodec
         return blocks * Math.Max(1, scans) > MaxBlockScans;
     }
 
+    /// <summary>
+    /// Encodes an image as baseline JPEG with the encoder of the graphics library — the only place that calls it, so that every way of writing
+    /// a JPEG (compressing, scanning, exporting page images, writing pages as image, printing as image) gets the same frame, tables and JFIF
+    /// marker, and a change of the library shows in one place (ITU-T T.81, F.1.2; the tests of the ways read what each of them writes).
+    /// </summary>
+    /// <param name="image">The image; grey images give one component, all others three (YCbCr).</param>
+    /// <param name="quality">The quality 1 … 100 of the library; the caller clamps it to its own range.</param>
+    /// <returns>The file, its JFIF marker with the version X'0102' (<see cref="JfifVersion"/>); null if the library writes nothing.</returns>
+    /// <remarks>The quantization tables are the library's, scaled by the quality; they weight the coefficients by their visual
+    /// significance (Adobe TN 5116, 16.1, sentence 15) but are not adapted to the resolution or quality of the original, as sentence 20
+    /// advises — the callers choose only the quality (S-B B82).</remarks>
+    public static byte[]? Jpeg(SKImage image, int quality)
+    {
+        using var data = image.Encode(SKEncodedImageFormat.Jpeg, quality);
+        return data?.ToArray() is { } jpeg ? JfifVersion(jpeg) : null;
+    }
+
+    /// <summary>
+    /// Gives the JFIF marker right after SOI the version X'0102' (ITU-T T.871, 10.1, sentence 23: files encoded by the Recommendation have it).
+    /// The library writes X'0101' for a file whose fields are those of version 1.02 — APP0 of 16 bytes, no thumbnail — so only the version
+    /// changes. Every way that writes a JPEG through the library passes its file through here (docs/FEHLERGEDAECHTNIS.md, No. 1466).
+    /// </summary>
+    /// <param name="jpeg">The file the library wrote; changed in place.</param>
+    /// <returns><paramref name="jpeg"/>.</returns>
+    internal static byte[] JfifVersion(byte[] jpeg)
+    {
+        if (jpeg.Length >= 13 && jpeg[0] == 0xFF && jpeg[1] == 0xD8 && jpeg[2] == 0xFF && jpeg[3] == 0xE0 && jpeg.AsSpan(6, 5).SequenceEqual("JFIF\0"u8))
+            (jpeg[11], jpeg[12]) = (1, 2);
+        return jpeg;
+    }
+
     /// <inheritdoc/>
     /// <remarks>Accepts 1 (grey), 3 (RGB) or 4 (RGBA, alpha ignored) components; the quality is clamped to 30 … 98. Returns null for
-    /// invalid arguments.</remarks>
+    /// invalid arguments. The JFIF marker carries the version X'0102' (<see cref="JfifVersion"/>).</remarks>
     public byte[]? EncodeJpeg(int width, int height, int components, ReadOnlySpan<byte> samples, int quality)
     {
         if (components is not (1 or 3 or 4) || width <= 0 || height <= 0 || samples.Length < (long)width * height * components) return null;
@@ -147,8 +178,7 @@ public sealed class SkiaImageCodec : IImageCodec
             fixed (byte* p = samples)
             {
                 using var image = SKImage.FromPixels(info, (IntPtr)p, width * components);
-                using var data = image?.Encode(SKEncodedImageFormat.Jpeg, Math.Clamp(quality, 30, 98));
-                return data?.ToArray();
+                return image is null ? null : Jpeg(image, Math.Clamp(quality, 30, 98));
             }
         }
     }

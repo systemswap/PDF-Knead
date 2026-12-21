@@ -114,25 +114,60 @@ public static class RasterExport
     /// Writes each page as an image file to <paramref name="folder"/> (<see cref="PageImageWriter"/>: PNG, JPEG, TIFF — also all pages in
     /// one file — or WebP; „Name_001.png“ …). Existing files are never overwritten („(2)“ etc. is appended instead).
     /// </summary>
-    /// <param name="pages">The pages.</param>
+    /// <param name="pages">The pages of the document.</param>
     /// <param name="folder">Target folder.</param>
     /// <param name="baseName">Start of the file names.</param>
     /// <param name="settings">Format, quality and resolution (very large pages get less, see <see cref="Scale"/>).</param>
     /// <param name="progress">Reports the number of finished pages, or null.</param>
     /// <param name="cancel">Cancels writing.</param>
+    /// <param name="indices">The pages to write (indices into <paramref name="pages"/>, in order), or null for all. A TIFF file of its own
+    /// names the place of its page in the document (TIFF 6.0, section 12, PageNumber) — handing on only the chosen pages made page 5 of 10
+    /// the first of one (docs/FEHLERGEDAECHTNIS.md, No. 1410).</param>
     /// <returns>The paths of the written files.</returns>
     public static List<string> WriteImages(IReadOnlyList<PageItem> pages, string folder, string baseName, Core.Imaging.PageImageSettings settings,
-        IProgress<int>? progress = null, CancellationToken cancel = default)
+        IProgress<int>? progress = null, CancellationToken cancel = default, IReadOnlyList<int>? indices = null)
     {
+        var chosen = indices ?? [.. Enumerable.Range(0, pages.Count)];
         var images = new ImageCache(256L << 20);
         try
         {
-            return PageImageWriter.Write(pages.Count, i =>
+            return PageImageWriter.Write(chosen.Count, i =>
             {
-                var item = pages[i];
+                var item = pages[chosen[i]];
                 var scale = Scale(item.Page, settings.Dpi);
                 return new PageImageWriter.BitmapRaster(Render(item, scale, images, cancel, export: true), scale * 72);
-            }, folder, baseName, settings, progress, cancel);
+            }, folder, baseName, settings, progress, cancel, i => chosen[i], pages.Count);
+        }
+        finally
+        {
+            images.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Writes one page as an image file in the format of <paramref name="settings"/>, as <see cref="WriteImages"/> writes each page — for the
+    /// command line, which names the file itself („bild“). A PNG is the one „Export als Bild“ writes: colour with the profile of the
+    /// rendering beside it, at most 256 colours as a palette image (ISO/IEC 15948, 12.2, 12.3, 12.8); before, the command line handed the
+    /// bitmap to the graphics library, without profile, gamma or resolution (docs/FEHLERGEDAECHTNIS.md, No. 1474).
+    /// </summary>
+    /// <param name="pages">The pages of the document.</param>
+    /// <param name="index">The page to write (an index into <paramref name="pages"/>).</param>
+    /// <param name="settings">Format, quality and resolution (very large pages get less, see <see cref="Scale"/>).</param>
+    /// <param name="output">Where the file goes.</param>
+    /// <param name="cancel">Cancels writing.</param>
+    /// <returns>The size of the image in pixels.</returns>
+    public static (int Width, int Height) WriteImage(IReadOnlyList<PageItem> pages, int index, Core.Imaging.PageImageSettings settings, Stream output,
+        CancellationToken cancel = default)
+    {
+        settings = settings.Normalized();
+        var images = new ImageCache(256L << 20);
+        try
+        {
+            var item = pages[index];
+            var scale = Scale(item.Page, settings.Dpi);
+            using var raster = new PageImageWriter.BitmapRaster(Render(item, scale, images, cancel, export: true), scale * 72);
+            PageImageWriter.Encode(raster, settings, output, index, pages.Count);
+            return (raster.Width, raster.Height);
         }
         finally
         {
@@ -301,15 +336,13 @@ public static class RasterExport
         using var gray = new SKBitmap(info);
         bitmap.CopyTo(gray, SKColorType.Gray8);
         using var image = SKImage.FromBitmap(gray);
-        using var data = image.Encode(SKEncodedImageFormat.Jpeg, Math.Clamp(quality, 50, 100));
-        return data.ToArray();
+        return SkiaImageCodec.Jpeg(image, Math.Clamp(quality, 50, 100)) ?? throw new IOException("Das Bild ließ sich nicht packen.");
     }
 
     private static byte[] Jpeg(SKBitmap bitmap, int quality)
     {
         using var image = SKImage.FromBitmap(bitmap);
-        using var data = image.Encode(SKEncodedImageFormat.Jpeg, Math.Clamp(quality, 50, 100));
-        return data.ToArray();
+        return SkiaImageCodec.Jpeg(image, Math.Clamp(quality, 50, 100)) ?? throw new IOException("Das Bild ließ sich nicht packen.");
     }
 
     /// <summary>RGB, 8 bit, Flate-compressed (the paper is opaque white, alpha is dropped).</summary>

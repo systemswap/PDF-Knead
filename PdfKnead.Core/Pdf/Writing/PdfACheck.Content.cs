@@ -424,7 +424,7 @@ public static partial class PdfACheck
                                 if (xobject.Dictionary.Get(PdfName.Get("ColorSpace")) is null or PdfNull && StreamFilters.Chain(xobject.Dictionary).Any(f => f.Name == "JPXDecode"))
                                 {
                                     // a JPEG 2000 image with the colour of its data: an enumerated space counts as the device space (FG 995)
-                                    if (PdfAJpeg2000.DeviceSpace(JpxData(xobject)) is { } device) Device(device, resources);
+                                    if (PdfAJpeg2000.DeviceSpace(JpxData(xobject), Graphics.PdfImageDecoder.SMaskInData(xobject.Dictionary)) is { } device) Device(device, resources);
                                 }
                                 else ColorSpace(xobject.Dictionary.Get(PdfName.Get("ColorSpace")), resources, 0);
                             }

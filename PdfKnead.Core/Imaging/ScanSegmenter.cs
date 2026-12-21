@@ -596,7 +596,7 @@ public static class ScanSegmenter
     }
 
     /// <summary>
-    /// Quick pre-check on a small version (e.g. one eighth, which libjpeg delivers almost for free): is there even, light paper
+    /// Quick pre-check on a small version (e.g. one eighth, which the JPEG decoder reads at a fraction of the cost): is there even, light paper
     /// on most of the page? Only then are full decoding and <see cref="Split"/> worthwhile. At that size the text is blurred, so
     /// only paper tone, evenness and paper share are checked, with some margin (a text scan must never fail this check).
     /// </summary>

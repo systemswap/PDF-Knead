@@ -266,7 +266,11 @@ public sealed class PdfParser
         return new PdfStream(dict, start, length, id);
     }
 
-    private static bool EndsWithEndStream(PdfSource source, long end)
+    /// <summary>Whether „endstream“ follows at <paramref name="end"/>, behind white space.</summary>
+    /// <param name="source">The file.</param>
+    /// <param name="end">The place where the data of a stream end.</param>
+    /// <returns>True if „endstream“ stands there.</returns>
+    internal static bool EndsWithEndStream(PdfSource source, long end)
     {
         if (end > source.Length) return false;
         var p = end;

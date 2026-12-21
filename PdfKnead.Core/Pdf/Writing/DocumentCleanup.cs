@@ -577,6 +577,8 @@ public static class DocumentCleanup
         }
         if (catalog is not null && (catalog.ContainsKey(AA) || (catalog.Get(OpenAction) is { } open && IsRisky(open, doc)))) scripts++;
         if (catalog?.ContainsKey(PieceInfo) == true) pieces++;
+        // entries of other programs in the trailer: kept on saving like /PieceInfo, and removed with it (docs/FEHLERGEDAECHTNIS.md, No. 1385)
+        if (doc.Trailer.Entries.Any(e => IncrementalUpdate.IsForeignTrailerKey(e.Key))) pieces++;
         var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
         foreach (var item in pages)
         {

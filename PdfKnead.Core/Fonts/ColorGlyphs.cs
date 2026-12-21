@@ -59,30 +59,17 @@ public sealed class ColorGlyphs
         return ((int)Math.Round(glyph.X * factor), (int)Math.Round(glyph.Y * factor), Lanczos.Resize(glyph.Image, width, height));
     }
 
-    /// <summary>A JPEG glyph image (sbix 'jpg '), within <see cref="MaxGlyphPixels"/>; null if it cannot be decoded.</summary>
+    /// <summary>
+    /// A JPEG glyph image (sbix 'jpg '), within <see cref="MaxGlyphPixels"/> — the lines of a DNL segment counted, as the decoder takes
+    /// them —, in sRGB with the colour profile of the image (<see cref="JpegFile"/>; docs/FEHLERGEDAECHTNIS.md, No. 1524); null if it cannot
+    /// be decoded. Damaged data are shown as far as they decode and reported through <see cref="RgbaImage.Damaged"/>, as with a PNG glyph
+    /// (No. 1467).
+    /// </summary>
     internal static RgbaImage? Jpeg(ReadOnlySpan<byte> data)
     {
         var bytes = data.ToArray();
-        try
-        {
-            if (Pdf.Filters.Jpeg.JpegDecoder.ReadFrame(bytes) is not { } frame || (long)frame.Width * frame.Height > MaxGlyphPixels) return null;
-            var jpeg = Pdf.Filters.Jpeg.JpegDecoder.Decode(bytes);
-            if (jpeg.Channels is not (1 or 3)) return null;
-            var image = RgbaImage.Blank(jpeg.Width, jpeg.Height);
-            for (var i = 0; i < jpeg.Width * jpeg.Height; i++)
-            {
-                var s = i * jpeg.Channels;
-                image.Pixels[i * 4] = jpeg.Samples[s];
-                image.Pixels[i * 4 + 1] = jpeg.Samples[s + (jpeg.Channels == 3 ? 1 : 0)];
-                image.Pixels[i * 4 + 2] = jpeg.Samples[s + (jpeg.Channels == 3 ? 2 : 0)];
-                image.Pixels[i * 4 + 3] = 255;
-            }
-            return image;
-        }
-        catch (Pdf.PdfException)
-        {
-            return null;
-        }
+        if (Pdf.Filters.Jpeg.JpegDecoder.ReadFrame(bytes) is not { } frame || (long)frame.Width * frame.Height > MaxGlyphPixels) return null;
+        return JpegFile.Decode(bytes);
     }
 
     /// <summary>Returns the colour glyphs of a font.</summary>
@@ -106,6 +93,12 @@ public sealed class ColorGlyphs
     /// <summary>Pixels per em of the images in use.</summary>
     public int PixelsPerEm { get; }
 
+    /// <summary>
+    /// Whether a glyph image decoded so far carried a critical chunk the PNG decoder does not know (ISO/IEC 15948, 5.4, 13.5): drawing passes over it
+    /// to the outline of the glyph; importing a signature font tells the user (docs/FEHLERGEDAECHTNIS.md, No. 1432).
+    /// </summary>
+    internal bool UnknownCriticalChunk => _source.UnknownCriticalChunk;
+
     /// <summary>Returns the image of a glyph with the position of its lower left corner relative to the glyph origin.</summary>
     /// <param name="glyph">Glyph index.</param>
     /// <returns>Offset in px of the images and the image, or null if the glyph has no PNG image.</returns>
@@ -126,7 +119,8 @@ public sealed class ColorGlyphs
     /// <summary>Composes shaped text into one image in pixels of the strike.</summary>
     /// <param name="glyphs">The shaped glyphs; advances and offsets in font units.</param>
     /// <param name="unitsPerEm">Units per em of the font.</param>
-    /// <returns>The image, or null if no glyph has an image or the result would exceed 16 megapixels (64 MB as RGBA).</returns>
+    /// <returns>The image, or null if no glyph has an image or the result would exceed 16 megapixels (64 MB as RGBA); <see cref="RgbaImage.Damaged"/>
+    /// when the image of one of the glyphs is.</returns>
     public RgbaImage? Compose(IReadOnlyList<ShapedGlyph> glyphs, int unitsPerEm)
     {
         var k = (double)PixelsPerEm / unitsPerEm;
@@ -154,7 +148,10 @@ public sealed class ColorGlyphs
         var width = (int)Math.Ceiling(right - left);
         var height = (int)Math.Ceiling(top - bottom);
         if (width <= 0 || height <= 0 || (long)width * height > 16L << 20) return null;   // 64 MB as RGBA
+        // an error a glyph image was read past stays known on the composed image (ISO/IEC 15948, 13.2: a decoder that reads on reports it;
+        // docs/FEHLERGEDAECHTNIS.md, No. 1422 — before, the new canvas dropped it)
         var canvas = RgbaImage.Blank(width, height);
+        canvas.Damaged = placed.Any(p => p.Image.Damaged);
         foreach (var (l, b, image) in placed)
             canvas.Draw(image, (int)Math.Round(l - left), (int)Math.Round(top - (b + image.Height)));
         return canvas;

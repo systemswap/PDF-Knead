@@ -395,6 +395,10 @@ public sealed class Pdf20Tests
     [InlineData("%PDF-1.7 Anlage", "", "application/pdf")]
     [InlineData("Rechnungsdaten", "", "application/octet-stream")]
     [InlineData("Rechnungsdaten", "/Subtype/text#2Fxml", "text/xml")]
+    // an XML document that says so is named one, and a kind stated with parameters keeps type and subtype (No. 1386)
+    [InlineData("<?xml version=\"1.0\"?><daten/>", "", "text/xml")]
+    [InlineData("Rechnungsdaten", "/Subtype/text#2Fxml#3Bcharset#3DUTF-8", "text/xml")]
+    [InlineData("0123456789%PDF-1.7 Anlage", "", "application/pdf")]
     public void EmbeddedFile_NamesItsKind(string data, string kind, string expected)
     {
         var file = PdfARuleCases.WithAnnotation("<</Type/Annot/Subtype/Square/F 4/Rect[100 600 200 650]/C[1 0 0]>>",

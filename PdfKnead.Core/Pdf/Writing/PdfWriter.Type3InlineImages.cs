@@ -44,15 +44,18 @@ public static partial class PdfWriter
             (_pdfA is not null ? _pdfA.Usage.Borrowed.GetValueOrDefault(font) : _borrowed.GetValueOrDefault(font));
 
         /// <summary>
-        /// Saving as PDF 2.0 (PDF/A-4 too): the glyph procedures of the Type 3 fonts the pages show — through forms, patterns and other Type 3
-        /// fonts, as far as their resources reach — with an inline image the copy writes as an image XObject (more than 4 096 bytes of data; as
-        /// 2.0 without PDF/A also what <see cref="InlineImageConformance.Breaks"/> names), planned before anything is written: the images go into
+        /// Saving as PDF 2.0, and every PDF/A copy: the glyph procedures of the Type 3 fonts the pages show — through forms, patterns and other
+        /// Type 3 fonts, as far as their resources reach — with an inline image the copy writes as an image XObject (a PDF/A copy: one whose filter
+        /// an inline image may not carry, <see cref="ContentConformance.NeedsXObject"/>; 2.0 and PDF/A-4: more than 4 096 bytes of data; as 2.0
+        /// without PDF/A also what <see cref="InlineImageConformance.Breaks"/> names), planned before anything is written: the images go into
         /// the font's resources, a copy (also of resources shared with others). Not for the copy compared with a signed file
         /// (<see cref="PdfSaveOptions.ContentAsStored"/>).
         /// </summary>
         private void PlanType3InlineImages()
         {
-            if (!VersionHas(PdfFeature.InlineImageSizeLimit) || _options.ContentAsStored || _pdfA is not null && _pdfA.Part.Part() != 4) return;
+            // a PDF/A copy of every part plans the inline images it cannot keep inline (ContentConformance.NeedsXObject; No. 1458), PDF/A-4 and
+            // 2.0 also those over 4 096 bytes
+            if (_options.ContentAsStored || _pdfA is null && !VersionHas(PdfFeature.InlineImageSizeLimit)) return;
             var seen = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
             var fonts = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
             foreach (var item in _pages)
@@ -96,6 +99,7 @@ public static partial class PdfWriter
                 var at = (doc, proc.DataOffset);
                 if (!_glyphs.Add(at)) continue;
                 byte[] data;
+                var damage = Filters.DamageTrace.Count;
                 try
                 {
                     data = doc.GetStreamData(proc);
@@ -107,13 +111,19 @@ public static partial class PdfWriter
                 if (!InlineImageConformance.MayHold(data)) continue;
                 if (_pdfA is null)
                 {
+                    // a damaged procedure stays as stored, as a form does (docs/FEHLERGEDAECHTNIS.md, No. 937, 1446)
+                    if (Filters.DamageTrace.Count != damage) continue;
                     var rewritten = InlineImageConformance.Rewrite(data, data.Length, image =>
                     {
                         var name = Free();
                         images.Add((name, InlineImageConformance.AsXObject(image, fontResources)));
                         return name;
                     }, sizeLimit: true);
-                    if (rewritten is not null) _glyphPlans[at] = new Type3GlyphPlan([], ContentConformance.CanonicalSyntax(rewritten, true) ?? rewritten);
+                    if (rewritten is not null)
+                    {
+                        _glyphPlans[at] = new Type3GlyphPlan([], ContentConformance.CanonicalSyntax(rewritten, true) ?? rewritten);
+                        CountDamaged(damage);   // an inline image read past damage (AsXObject)
+                    }
                     continue;
                 }
                 // as the PDF/A copy writes the procedure (PdfAStream): numbered as ContentConformance.Rewrite numbers its inline images, the length
@@ -126,9 +136,10 @@ public static partial class PdfWriter
                 {
                     if (op != "BI" || parser.InlineImage is not { } image) continue;
                     var number = ordinal++;
-                    if (ContentConformance.WrittenInlineLength(image, name => ColourChangeOf(colourSource, doc, name)) is not > InlineImageConformance.MaxInlineData ||
-                        PlacedImage(image, fontResources) is not { } xobject)
-                        continue;
+                    var placeable = ContentConformance.WrittenInlineLength(image, name => ColourChangeOf(colourSource, doc, name)) is { } length
+                        ? _pdfA!.Part.Part() == 4 && length > InlineImageConformance.MaxInlineData
+                        : ContentConformance.NeedsXObject(image);
+                    if (!placeable || PlacedImage(image, fontResources) is not { } xobject) continue;
                     var placedName = Free();
                     images.Add((placedName, xobject));
                     ordinals[number] = placedName;

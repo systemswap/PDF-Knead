@@ -120,6 +120,22 @@ internal sealed class IccProfile
     internal IccCurve[]? Curves { get; private init; }
 
     /// <summary>
+    /// Whether the profile is sRGB as a matrix profile: the matrix of sRGB (D50, within 0.003) and its tone curve in each channel (within 0.004),
+    /// whoever made it.
+    /// </summary>
+    internal bool HasSrgbMatrixAndCurves()
+    {
+        if (!IsMatrixShaper || Matrix is not { } m || Curves is not { } curves) return false;
+        float[] srgb = [0.4361f, 0.3851f, 0.1431f, 0.2225f, 0.7169f, 0.0606f, 0.0139f, 0.0971f, 0.7141f];
+        for (var i = 0; i < 9; i++)
+            if (Math.Abs(m[i] - srgb[i]) > 0.003f) return false;
+        foreach (var curve in curves)
+            foreach (var x in new[] { 0.02f, 0.1f, 0.3f, 0.5f, 0.8f, 1f })
+                if (Math.Abs(curve.Evaluate(x) - IccColor.Decode(x)) > 0.004f) return false;
+        return true;
+    }
+
+    /// <summary>
     /// The fingerprint of a profile: the profile ID of its header (bytes 84–99) where one is written, else the ID it would have
     /// (<see cref="ComputedId"/>) — a profile without an ID and its copy with the ID written count as the same, a copy whose ID was changed as
     /// another (the test files of the reference validator for ISO 19005-4, 6.2.4.2 test 3, pass d and fail e; docs/FEHLERGEDAECHTNIS.md, No. 517).

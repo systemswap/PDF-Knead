@@ -579,16 +579,20 @@ internal static class ContentConformance
                 var ordinal = inlineOrdinal++;
                 // in a colour space whose values change: its samples changed; then repacked where the part does not allow its filters
                 var shownImage = options.Colours is { } inlineColours && Recoloured(inline, inlineColours) is { } converted ? converted : inline;
-                // what cannot be unpacked the display cannot draw either: left out
-                if (Conformed(shownImage) is not var (inlineDict, inlineData)) continue;
-                // data of more than 4 096 bytes as written (ISO 32000-2, 8.9.7): an image XObject where the copy places one — the image as
-                // read, which then goes the way of every image of the copy (docs/FEHLERGEDAECHTNIS.md, No. 1131)
-                if (options.PlaceImage is { } place && inlineData.Length > InlineImageConformance.MaxInlineData && place(inline, ordinal) is { } placedName)
+                var conformed = Conformed(shownImage);
+                // an image XObject where the copy places one — the image as read, which then goes the way of every image of the copy: an image
+                // whose filter an inline image may not carry (JPEG 2000, JBIG2; ISO 19005-2, 6.1.10) — before it was left out —, and data of
+                // more than 4 096 bytes as written (ISO 32000-2, 8.9.7; PDF/A-4) (docs/FEHLERGEDAECHTNIS.md, No. 1131, 1458)
+                if (options.PlaceImage is { } place &&
+                    (conformed is { } asWritten ? options.PlaceLarge && asWritten.Data.Length > InlineImageConformance.MaxInlineData : NeedsXObject(shownImage)) &&
+                    place(inline, ordinal) is { } placedName)
                 {
                     PdfSerializer.Write(placedName, output);
                     output.Write(" Do\n"u8);
                     continue;
                 }
+                // what cannot be unpacked the display cannot draw either: left out
+                if (conformed is not var (inlineDict, inlineData)) continue;
                 EmitInlineImage(output, inlineDict, inlineData, options.InlineLength);
                 continue;
             }
@@ -937,9 +941,28 @@ internal static class ContentConformance
         Conformed(colours is not null && Recoloured(inline, colours) is { } converted ? converted : inline) is var (_, data) ? data.Length : null;
 
     /// <summary>
+    /// Whether an inline image can stay inline only as an image XObject: its filters unpack (<see cref="Conformed"/>) up to an image filter
+    /// other than DCTDecode and CCITTFaxDecode — JPXDecode, JBIG2Decode —, which ISO 19005-2, 6.1.10 does not allow in an inline image and which
+    /// the copy cannot repack inline (docs/FEHLERGEDAECHTNIS.md, No. 1458).
+    /// </summary>
+    internal static bool NeedsXObject(InlineImage inline)
+    {
+        if (!InlineFilterFault(inline.Dictionary)) return false;
+        try
+        {
+            return StreamFilters.Decode(inline.Data, inline.Dictionary).ImageFilter is { Value: not ("DCTDecode" or "CCITTFaxDecode") };
+        }
+        catch (PdfException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// An inline image as the copy writes it: with a filter ISO 19005-2, 6.1.10 does not allow inline unpacked and packed with Flate (a JPEG
-    /// or CCITT image filter stays), as hexadecimal digits where its data hold „EI“; null where it cannot be unpacked — the display cannot draw
-    /// it either.
+    /// image filter stays; CCITTFaxDecode is unpacked with the other filters to the samples, which Flate keeps without loss), as hexadecimal
+    /// digits where its data hold „EI“; null where it cannot be unpacked — the display cannot draw it either. Damaged data go in as far as
+    /// they can be read; the decode notes them (<see cref="DamageTrace"/>), and the result of the copy says so.
     /// </summary>
     private static (PdfDictionary Dict, byte[] Data)? Conformed(InlineImage inline)
     {
@@ -947,7 +970,8 @@ internal static class ContentConformance
         var data = inline.Data;
         if (InlineFilterFault(dict))
         {
-            // unpacked up to an image filter (a JPEG stays as it is) and packed with Flate; what cannot be unpacked the display cannot draw either
+            // unpacked up to an image filter (a JPEG stays as it is; fax data are unpacked) and packed with Flate; what cannot be unpacked the
+            // display cannot draw either
             try
             {
                 var decoded = StreamFilters.Decode(data, dict);
@@ -1096,11 +1120,16 @@ internal sealed class ContentRewrite
     public Func<byte[], PdfName>? Nest { get; init; }
 
     /// <summary>
-    /// An inline image whose data as written exceed 4 096 bytes (ISO 32000-2, 8.9.7; PDF/A-4), given as read with its number among the inline
-    /// images of the content (from 0): the name of the image XObject it becomes, which the caller keeps for the resources; null: it stays inline
-    /// (docs/FEHLERGEDAECHTNIS.md, No. 1131). Null: none becomes an XObject.
+    /// An inline image that becomes an image XObject — one whose image filter an inline image may not carry
+    /// (<see cref="ContentConformance.NeedsXObject"/>), and with <see cref="PlaceLarge"/> one whose data as written exceed 4 096 bytes —, given
+    /// as read with its number among the inline images of the content (from 0): the name of the image XObject it becomes, which the caller keeps
+    /// for the resources; null: it stays inline, or is left out where it cannot (docs/FEHLERGEDAECHTNIS.md, No. 1131, 1458). Null: none becomes
+    /// an XObject.
     /// </summary>
     public Func<InlineImage, int, PdfName?>? PlaceImage { get; init; }
+
+    /// <summary>Whether an inline image whose data as written exceed 4 096 bytes becomes an image XObject (ISO 32000-2, 8.9.7; PDF/A-4).</summary>
+    public bool PlaceLarge { get; init; }
 
     /// <summary>Marked content to write in (level a, a structure made for the copy): before and after operators by their number in the content.</summary>
     public PdfATagging.PageMarks? Marks { get; init; }

@@ -98,6 +98,16 @@ public sealed partial class DocumentViewModel
     /// <summary>Kids (/K) of one structure element that are looked at; kids beyond it are not looked at.</summary>
     private const int MaxStructureKidsHere = 10_000;
 
+    /// <summary>
+    /// What a save or a redaction says when parts of the copy had to be written anew from damaged data
+    /// (<see cref="PdfKnead.Core.Pdf.Writing.PdfSaveResult.DamagedDataRewritten"/>; docs/FEHLERGEDAECHTNIS.md, No. 1446).
+    /// </summary>
+    /// <param name="count">How many parts.</param>
+    /// <returns>The notice.</returns>
+    internal static string DamagedRewrittenNotice(int count) => count == 1
+        ? Tr.T("Eine Stelle mit beschädigten Daten musste neu geschrieben werden — sie enthält nur, was sich lesen ließ.")
+        : Tr.T("{0} Stellen mit beschädigten Daten mussten neu geschrieben werden — sie enthalten nur, was sich lesen ließ.", count);
+
     private static readonly Regex EmailPattern = new(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", RegexOptions.Compiled);
 
     // Prefix +, 00 or 0, then at least seven characters that start and end with a digit; separators: space, hyphen, slash, parentheses. Not
@@ -1128,6 +1138,7 @@ public sealed partial class DocumentViewModel
         var idle = new List<int>();   // pages whose marks of hidden content found nothing left to remove
         var partly = new List<int>(); // pages where the length of a redacted word could be hidden only in part
         var imagesKept = new List<int>(); // pages with images whose hidden parts could not be cut away
+        var damaged = 0; // parts written anew from damaged data (docs/FEHLERGEDAECHTNIS.md, No. 1446)
         return WorkAsync(() =>
         {
             // Take the state only here: any previous work has finished by then, and the history stays locked until the end
@@ -1141,6 +1152,7 @@ public sealed partial class DocumentViewModel
             idle.Clear();
             partly.Clear();
             imagesKept.Clear();
+            damaged = 0;
             return Task.Run(() =>
             {
                 var (applied, adopted) = InDocumentRedaction.Apply(main, pages, options, password, cancel, redact, r =>
@@ -1148,6 +1160,7 @@ public sealed partial class DocumentViewModel
                     idle.AddRange(r.IdleHiddenMarks);
                     partly.AddRange(r.LengthsPartlyShown);
                     imagesKept.AddRange(r.ImagePartsKept);
+                    damaged += r.DamagedDataRewritten;
                 });
                 var result = (applied, adopted);
                 if (redact && asImages && pages.Any(p => p.Elements.Any(e => e is RedactionElement)))
@@ -1190,9 +1203,10 @@ public sealed partial class DocumentViewModel
             {
                 var numbers = string.Join(", ", imagesKept.Take(5).Select(i => i + 1)) + (imagesKept.Count > 5 ? " …" : "");
                 Notify(imagesKept.Count == 1
-                    ? Tr.T("Auf Seite {0} ließ sich ein Bild nicht zuschneiden (Schablone, zu groß oder nicht lesbar) — sein verdeckter Teil ist noch in der Datei.", numbers)
-                    : Tr.T("Auf {0} Seiten ({1}) ließen sich Bilder nicht zuschneiden (Schablone, zu groß oder nicht lesbar) — ihre verdeckten Teile sind noch in der Datei.", imagesKept.Count, numbers));
+                    ? Tr.T("Auf Seite {0} ließ sich ein Bild nicht zuschneiden (Schablone, zu groß, nicht lesbar oder beschädigt) — sein verdeckter Teil ist noch in der Datei.", numbers)
+                    : Tr.T("Auf {0} Seiten ({1}) ließen sich Bilder nicht zuschneiden (Schablone, zu groß, nicht lesbar oder beschädigt) — ihre verdeckten Teile sind noch in der Datei.", imagesKept.Count, numbers));
             }
+            if (damaged > 0) Notify(DamagedRewrittenNotice(damaged));
             return Task.CompletedTask;
         });
     }

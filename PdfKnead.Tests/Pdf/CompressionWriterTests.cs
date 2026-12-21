@@ -126,11 +126,11 @@ public sealed class CompressionWriterTests
         {
             Assert.Equal("JBIG2Decode", image.GetName(PdfName.Filter)?.Value);
             Assert.Equal("CCITTFaxDecode", g4Image.GetName(PdfName.Filter)?.Value);
-            // ISO 32000-2, Table 11 (Bericht M2, Zeilen 21, 26): the own writer codes Group 4 — /K −1 — with 0 as black, /BlackIs1 left out
-            // (false); pixel-identical below
+            // ISO 32000-2, 7.4.6, Table 11: the own writer codes Group 4 — /K −1 — with 0 as black and writes /BlackIs1 false; pixel-identical
+            // below
             var parms = g4Image.GetDictionary(PdfName.DecodeParms)!;
             Assert.Equal(-1, parms.GetInteger(PdfName.Get("K")));
-            Assert.True(parms.Get(PdfName.Get("BlackIs1")) is PdfNull or PdfBoolean { Value: false });
+            Assert.True(parms.Get(PdfName.Get("BlackIs1")) is PdfBoolean { Value: false });
             Assert.Equal(1, image.GetInteger(PdfName.Get("BitsPerComponent")));
             Assert.Equal(0, Difference(original, jbig2));
             Assert.Equal(0, Difference(original, g4));
@@ -412,6 +412,45 @@ public sealed class CompressionWriterTests
     }
 
     /// <summary>
+    /// A fax image packed with Brotli in front of its CCITT data, saved without Brotli: only Brotli is unpacked, /CCITTFaxDecode stays with its
+    /// parameters and the same bytes — decoding the whole chain wrote the image as pixels packed with Flate (docs/FEHLERGEDAECHTNIS.md,
+    /// No. 1485).
+    /// </summary>
+    [Fact]
+    public void BrotliInFrontOfAFaxImage_OnlyBrotliUnpacked_TheFaxDataKept()
+    {
+        const int w = 64, h = 32, rowBytes = w / 8;
+        var bits = new byte[rowBytes * h];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+                if ((x / 4 + y / 4) % 3 != 0) bits[y * rowBytes + x / 8] |= (byte)(0x80 >> (x & 7));
+        var fax = Core.Pdf.Filters.CcittEncoder.EncodeG4(bits, w, h, rowBytes, blackIs1: false);
+        var packed = new byte[fax.Length + 64];
+        Assert.True(System.IO.Compression.BrotliEncoder.TryCompress(fax, packed, out var length));
+        var parms = TestPdf.Dict(("K", PdfInteger.Of(-1)), ("Columns", PdfInteger.Of(w)), ("Rows", PdfInteger.Of(h)));
+        var pdf = TestPdf.Simple(1, null);
+        var image = pdf.Add(new PdfStream(TestPdf.Dict(("Type", TestPdf.N("XObject")), ("Subtype", TestPdf.N("Image")), ("Width", PdfInteger.Of(w)),
+            ("Height", PdfInteger.Of(h)), ("ColorSpace", TestPdf.N("DeviceGray")), ("BitsPerComponent", PdfInteger.Of(1)),
+            ("Filter", new PdfArray([TestPdf.N("BrotliDecode"), TestPdf.N("CCITTFaxDecode")])),
+            ("DecodeParms", new PdfArray([PdfNull.Instance, parms]))),
+            packed[..length]));
+        var content = pdf.Add(TestPdf.FlateStream("q 64 0 0 32 72 600 cm /Im0 Do Q"u8.ToArray()));
+        var page = (PdfDictionary)pdf.Get(5);
+        page.Set(PdfName.Contents, TestPdf.Ref(content));
+        page.Set(PdfName.Resources, TestPdf.Dict(("XObject", TestPdf.Dict(("Im0", TestPdf.Ref(image))))));
+        using var doc = PdfDocument.Open(pdf.Build());
+        var pixels = doc.DecodeStream((PdfStream)doc.GetObject(image)!).Data;
+        using var output = new MemoryStream();
+        PdfWriter.Write(doc, PageItem.From(doc), output, new PdfSaveOptions());
+        using var saved = PdfDocument.Open(output.ToArray());
+        var written = (PdfStream)saved.Pages[0].Resources!.GetDictionary(PdfName.Get("XObject"))!.Get(PdfName.Get("Im0"))!;
+        Assert.Equal(pixels, saved.DecodeStream(written).Data);
+        Assert.Equal("CCITTFaxDecode", written.Dictionary.GetName(PdfName.Filter)?.Value);
+        Assert.Equal(-1, written.Dictionary.GetDictionary(PdfName.DecodeParms)?.GetInteger(PdfName.Get("K")));
+        Assert.Equal(fax, saved.GetRawStreamData(written));
+    }
+
+    /// <summary>
     /// Cache (trial runs in the window): across changing settings exactly the same file as without it, for a photo, a scan (G4),
     /// identical images, a font to subset, and JPEG.
     /// </summary>
@@ -580,8 +619,8 @@ public sealed class CompressionWriterTests
     }
 
     /// <summary>
-    /// JPEG photo: lossless keeps it byte for byte (it is not even decoded); e-book decodes it already scaled down (libjpeg)
-    /// and reaches the target size without visible deviation.
+    /// JPEG photo: lossless keeps it byte for byte (it is not even decoded); e-book decodes it already scaled down (the decoder reads a
+    /// reduced size directly) and reaches the target size without visible deviation.
     /// </summary>
     [Fact]
     public void JpegPhoto_KeptOrDecodedSmaller()
@@ -597,6 +636,36 @@ public sealed class CompressionWriterTests
             ("BitsPerComponent", PdfInteger.Of(8)), ("ColorSpace", TestPdf.N("DeviceRGB")), ("Filter", TestPdf.N("DCTDecode"))), jpeg))))));
         var (same, _) = Compress(file, CompressionSettings.For(CompressionPreset.Lossless));
         using (same) Assert.Equal(jpeg, same.GetRawStreamData((PdfStream)same.Pages[0].Resources!.GetDictionary(PdfName.Get("XObject"))!.Get(Im)));
+        var (doc, image) = Compress(file, CompressionSettings.For(CompressionPreset.EBook));
+        using (doc)
+        using (var original = PdfDocument.Open(file))
+        {
+            Assert.Equal((300, 200), ((int)image.GetInteger(PdfName.Get("Width"))!, (int)image.GetInteger(PdfName.Get("Height"))!));
+            Assert.True(Difference(original, doc) < 3, $"{Difference(original, doc):0.00}");
+        }
+    }
+
+    /// <summary>
+    /// ITU-T T.81, B.2.5: a JPEG photo whose frame header says 0 lines and whose DNL segment after the first scan gives them is compressed like
+    /// any other — its size is read as the decoder reads it, and the DNL defines the lines (docs/FEHLERGEDAECHTNIS.md, No. 1530).
+    /// </summary>
+    [Fact]
+    public void JpegPhotoWithLinesInADnlSegment_DecodedSmallerAsTheOthers()
+    {
+        const int w = 2400, h = 1600;
+        var rgb = new byte[w * h * 3];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+                for (var c = 0; c < 3; c++) rgb[(y * w + x) * 3 + c] = (byte)(128 + 100 * Math.Sin(x / (37.0 + c * 9)) * Math.Cos(y / 23.0));
+        var jpeg = Rendering.SkiaImageCodec.Instance.EncodeJpeg(w, h, 3, rgb, 90)!;
+        var sof = 2;
+        while (jpeg[sof + 1] != 0xC0) sof += 2 + (jpeg[sof + 2] << 8 | jpeg[sof + 3]);
+        (jpeg[sof + 5], jpeg[sof + 6]) = (0, 0);
+        Assert.Equal([0xFF, 0xD9], jpeg[^2..]);
+        byte[] withDnl = [.. jpeg.AsSpan(0, jpeg.Length - 2), 0xFF, 0xDC, 0x00, 0x04, h >> 8, h & 0xFF, 0xFF, 0xD9];
+        var file = Page("q 144 0 0 96 72 600 cm /Im0 Do Q", pdf => TestPdf.Dict(("Im0", TestPdf.Ref(pdf.Add(new PdfStream(TestPdf.Dict(
+            ("Type", TestPdf.N("XObject")), ("Subtype", TestPdf.N("Image")), ("Width", PdfInteger.Of(w)), ("Height", PdfInteger.Of(h)),
+            ("BitsPerComponent", PdfInteger.Of(8)), ("ColorSpace", TestPdf.N("DeviceRGB")), ("Filter", TestPdf.N("DCTDecode"))), withDnl))))));
         var (doc, image) = Compress(file, CompressionSettings.For(CompressionPreset.EBook));
         using (doc)
         using (var original = PdfDocument.Open(file))

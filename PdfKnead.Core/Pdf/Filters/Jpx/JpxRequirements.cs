@@ -15,16 +15,18 @@ internal static class JpxRequirements
 
     /// <summary>
     /// Standard features of ITU-T T.801, Table M.14 the decoder provides for drawing the image as PDF has it (ISO 32000-2, 7.4.9: the first compositing
-    /// layer, its first codestream): no extensions (1); several layers, of which the first is drawn (2); Part 1 profile 1 and unrestricted
-    /// (4, 5) and Part 2 codestreams (6, 72 — capabilities of Part 2 the decoder lacks are refused by the codestream itself); opacity, plain
-    /// and premultiplied (9, 10); a chroma key, which PDF passes over (11); fragments in the file, in order or not (13, 14); an ICC profile
+    /// layer, its first codestream): several layers, of which the first is drawn (2); Part 1 profile 1 and unrestricted
+    /// (4, 5) and Part 2 codestreams (6, 72 — capabilities of Part 2 the decoder lacks are refused by the codestream itself, whose error names
+    /// the capability, where feature 6 would name only Part 2); opacity, plain and premultiplied (9, 10); a chroma key, which a PDF processor
+    /// ignores (11; ISO 32000-2, 7.4.9); fragments in the file, in order or not (13, 14); an ICC profile
     /// (44); the enumerated spaces bi-level 1 and 2, YCbCr 1 to 3, YCCK, CMY, CMYK, CIELab, e-sRGB, ROMM-RGB, e-sYCC, YPbPr(1125/60) and
     /// YPbPr(1250/50) (47–51, 53–57, 60, 61, 71, 73, 74; JpxDecoder.Choose — before 73 and 74 were reported as a colour space PDF-Knead does
     /// not draw, although it draws them, M2, ITU-T T.801 Table M.14, 23.11.2026); non-square samples, which the image matrix of the page places (62);
-    /// the pixel formats fixed point, floating point, mantissa and exponent (80–82). scRGB (83) only where the decoder draws it
+    /// the pixel formats fixed point, floating point, mantissa and exponent (80–82). These and scRGB (83) are values of ITU-T T.801 (06/2021),
+    /// reserved in the edition ISO 32000-2 refers to; they name what the decoder draws (S-B B87). scRGB only where the decoder draws it
     /// (<see cref="ScRgb"/>): the box alone does not say whether the channels have an encoding of scRGB.
     /// </summary>
-    private static readonly HashSet<int> Provided = [1, 2, 4, 5, 6, 9, 10, 11, 13, 14, 44, 47, 48, 49, 50, 51, 53, 54, 55, 56, 57, 60, 61, 62, 71, 72, 73, 74, 80, 81, 82];
+    private static readonly HashSet<int> Provided = [2, 4, 5, 6, 9, 10, 11, 13, 14, 44, 47, 48, 49, 50, 51, 53, 54, 55, 56, 57, 60, 61, 62, 71, 72, 73, 74, 80, 81, 82];
 
     /// <summary>
     /// The scRGB colour space (ITU-T T.801, Table M.14, value 83): JpxDecoder.Choose draws it only from channels of 16-bit unsigned integers or fixed or
@@ -33,8 +35,11 @@ internal static class JpxRequirements
     /// </summary>
     public const int ScRgb = 83;
 
-    /// <summary>Deprecated features of ITU-T T.801, Table M.14: readers ignore their contribution (M.11.1) — they never count as missing.</summary>
-    private static readonly HashSet<int> Deprecated = [3, 8, 12, 18, 19, 20, 22, 24, 27, 29, 31, 42, 43, 45, 46, 63, 64, 65, 66, 70];
+    /// <summary>
+    /// Deprecated features of ITU-T T.801, Table M.14 as Cor.4 gives it, among them 1 („no extensions“ before): readers ignore their
+    /// contribution (M.11.1) — they never count as missing.
+    /// </summary>
+    private static readonly HashSet<int> Deprecated = [1, 3, 8, 12, 18, 19, 20, 22, 24, 27, 29, 31, 42, 43, 45, 46, 63, 64, 65, 66, 70];
 
     /// <summary>
     /// The features one of which is missing per column of the Display Contents mask that no provided feature covers (codes of ITU-T T.801, Table M.14,
@@ -111,8 +116,11 @@ internal static class JpxRequirements
         return true;
     }
 
-    /// <summary>The colour spaces of ITU-T T.801, Table M.14 the decoder does not draw (the group „a colour space“ of <see cref="Describe"/>).</summary>
-    private static readonly HashSet<int> ColourSpaces = [52, 58, 59, 73, 74, 83, 85];
+    /// <summary>
+    /// The colour spaces of ITU-T T.801, Table M.14 the decoder does not draw (the group „a colour space“ of <see cref="Describe"/>); scRGB (83)
+    /// where it is not drawn (<see cref="ScRgb"/>). YPbPr (73, 74) it draws (<see cref="Provided"/>).
+    /// </summary>
+    private static readonly HashSet<int> ColourSpaces = [52, 58, 59, 83, 85];
 
     /// <summary>
     /// The missing features without the colour spaces where the colour of the file does not count (<paramref name="colourOfTheFile"/> false:
@@ -138,7 +146,7 @@ internal static class JpxRequirements
                 >= 34 and <= 38 or 67 => Tr.T("Metadaten"),
                 39 or 40 => Tr.T("Signaturen oder Prüfsummen"),
                 41 => Tr.T("eine Wiedergabe für die Druckvorstufe"),
-                52 or 58 or 59 or 73 or 74 or 83 or 85 => Tr.T("ein Farbraum, den PDF-Knead nicht zeichnet"),
+                52 or 58 or 59 or 83 or 85 => Tr.T("ein Farbraum, den PDF-Knead nicht zeichnet"),
                 68 or 69 or 84 or 86 => Tr.T("Erweiterungen des Codestreams"),
                 >= 75 and <= 79 => Tr.T("ein JPEG-XR-Codestream"),
                 _ => Tr.T("unbekannte Merkmale"),

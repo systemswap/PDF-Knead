@@ -366,11 +366,18 @@ public static class InvoiceAttachment
         if (InvoiceXml.LooksLikeXml(data)) return Kind.Xml;
         var probe = data[..Math.Min(data.Length, 512)];
         if (probe.Length > 0 && System.Text.Unicode.Utf8.IsValid(probe) && !probe.ContainsAnyInRange((byte)0, (byte)8)) return Kind.Text;
+        // a PDF file with bytes before its header, as the reader of PDF-Knead takes one (the same rule as for the embedded files of a
+        // document) — behind the kinds told by the very first bytes, so that a program stays named a program and a text that only
+        // mentions the marker stays text
+        if (Core.Pdf.PdfHeader.IsPdf(data)) return Kind.Pdf;
         return Kind.Unknown;
     }
 
-    /// <summary>The MIME types the code list allows for attachments and the kind each stands for.</summary>
-    private static Kind KindOfMime(string? mime) => mime?.Trim().ToLowerInvariant() switch
+    /// <summary>
+    /// The MIME types the code list allows for attachments and the kind each stands for — compared as media types, without regard to
+    /// case and without parameters (RFC 2045, 5.1; docs/FEHLERGEDAECHTNIS.md, No. 1393).
+    /// </summary>
+    private static Kind KindOfMime(string? mime) => (mime is null ? null : Core.Pdf.MediaType.TypeAndSubtype(mime)) switch
     {
         "application/pdf" => Kind.Pdf,
         "image/png" => Kind.Png,

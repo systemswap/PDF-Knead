@@ -214,4 +214,94 @@ public sealed class CryptFilterTests
             return (PdfStream)specification.GetDictionary(PdfName.Get("RF"))!.GetArray(PdfName.Get("F"))!.Get(1);
         }
     }
+
+    /// <summary>
+    /// A stream whose crypt filter of its own cannot be chosen — /CF lacks the name — in an RC4 file, which takes a key per object: read with
+    /// /StmF. Where its bytes read whole with /StmF, the copy writes them under the default filter and the stream reads as before, with the
+    /// encryption kept and without; where they do not, saving stops with a message instead of writing them decrypted with /StmF — before,
+    /// the filter went and the garbage stood in the copy, the bytes lost (docs/FEHLERGEDAECHTNIS.md, No. 1460).
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void UnknownCryptFilter_ReadsWithTheDefaultOrSavingStops(bool readsWithTheDefault, bool keep)
+    {
+        var pdf = TestPdf.Simple(1);
+        var plain = "0 0 1 rg 10 10 100 100 re f"u8.ToArray();
+        var parms = TestPdf.Dict(("Type", TestPdf.N("CryptFilterDecodeParms")), ("Name", TestPdf.N("Fremd")));
+        // under /StmF the bytes are Flate data, or what another filter left — no Flate data then
+        var stored = readsWithTheDefault ? TestPdf.FlateStream(plain).RawData! : [.. Enumerable.Repeat((byte)0xA5, 64)];
+        pdf.Replace(4, new PdfStream(TestPdf.Dict(("Filter", new PdfArray([TestPdf.N("Crypt"), TestPdf.N("FlateDecode")])),
+            ("DecodeParms", new PdfArray([parms, PdfNull.Instance]))), stored));
+        using var doc = PdfDocument.Open(pdf.Build(cipher: PdfCipher.Rc4));
+        var content = (PdfStream)doc.GetObject(4);
+        if (!readsWithTheDefault)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(Assert.ThrowsAny<PdfException>(() => Save(doc, new PdfSaveOptions { KeepEncryption = keep })).Message));
+            return;
+        }
+        Assert.Equal(plain, doc.DecodeStream(content).Data);
+        using var copy = PdfDocument.Open(Save(doc, new PdfSaveOptions { KeepEncryption = keep }));
+        var written = (PdfStream)copy.Pages[0].Dictionary.Get(PdfName.Contents);
+        Assert.DoesNotContain(StreamFilters.Chain(written.Dictionary), f => f.Name == "Crypt");
+        Assert.Equal(plain, copy.DecodeStream(written).Data);
+        Assert.Equal(keep, copy.IsEncrypted);
+    }
+
+    /// <summary>
+    /// /F with a filter name — the abbreviation of inline images in a stream dictionary, read as /Filter (S-A A181) — names no external file:
+    /// in an encrypted file the stream's data are in the file and encrypted, and they are decrypted; the copy names the filter as /Filter,
+    /// encrypted with the file. Before, /F of any kind counted as an external file, the stream was read without decrypting and came as
+    /// garbage (ISO 32000-2, 7.3.8.2, Table 5; 7.6.2; docs/FEHLERGEDAECHTNIS.md, No. 1459).
+    /// </summary>
+    [Theory]
+    [InlineData("FlateDecode", true)]
+    [InlineData("Fl", true)]
+    [InlineData("FlateDecode", false)]
+    public void FilterNamedWithF_InAnEncryptedFile_DecryptedAndWrittenAsFilter(string name, bool keep)
+    {
+        var pdf = TestPdf.Simple(1);
+        var plain = "0 1 0 rg 10 10 100 100 re f"u8.ToArray();
+        pdf.Replace(4, new PdfStream(TestPdf.Dict(("F", TestPdf.N(name))), TestPdf.FlateStream(plain).RawData!));
+        using var doc = PdfDocument.Open(pdf.Build(cipher: PdfCipher.Aes128));
+        Assert.Equal(plain, doc.DecodeStream((PdfStream)doc.GetObject(4)).Data);
+
+        using var copy = PdfDocument.Open(Save(doc, new PdfSaveOptions { KeepEncryption = keep }));
+        var written = (PdfStream)copy.Pages[0].Dictionary.Get(PdfName.Contents);
+        Assert.Null(written.Dictionary.GetRaw(PdfName.F));
+        Assert.Equal("FlateDecode", written.Dictionary.GetName(PdfName.Filter)?.Value);
+        Assert.Equal(plain, copy.DecodeStream(written).Data);
+        if (keep) Assert.NotEqual(copy.GetRawStreamData(written), copy.StoredStreamData(written).ToArray());
+    }
+
+    /// <summary>
+    /// An update of an encrypted file: a new stream whose contents are an external file (/F with a file specification) is not encrypted —
+    /// its data are not part of the file (ISO 32000-2, 7.6.2) and a reader takes them as they stand; a stream with /F naming a filter is.
+    /// Before, the update encrypted every stream, and the reader of the appended file got the encrypted bytes of the first one
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1459).
+    /// </summary>
+    [Fact]
+    public void Update_StreamOfAnExternalFile_NotEncrypted_OneWithAFilterNamedWithF_Is()
+    {
+        using var doc = PdfDocument.Open(TestPdf.Simple(1).Build(cipher: PdfCipher.Aes256));
+        var plain = "Daten im Strom"u8.ToArray();
+        var update = new IncrementalUpdate(doc);
+        var external = update.Add(new PdfStream(TestPdf.Dict(("F", new PdfString("daten.bin"u8.ToArray()))), plain));
+        var flate = TestPdf.FlateStream(plain).RawData!;
+        var named = update.Add(new PdfStream(TestPdf.Dict(("F", TestPdf.N("FlateDecode"))), flate));
+        var catalog = IncrementalParts.Copy(doc.Catalog!);
+        catalog.Set(PdfName.Get("Extra"), new PdfArray([external, named]));
+        update.Replace(new PdfObjectId(1, 0), catalog);   // the catalogue of TestPdf.Simple
+        using var output = new MemoryStream();
+        update.WriteTo(output);
+
+        using var appended = PdfDocument.Open(output.ToArray());
+        var first = (PdfStream)appended.Resolve(external.Id);
+        Assert.Equal(plain, appended.StoredStreamData(first).ToArray());
+        var second = (PdfStream)appended.Resolve(named.Id);
+        Assert.NotEqual(flate, appended.StoredStreamData(second).ToArray());
+        Assert.Equal(plain, appended.DecodeStream(second).Data);
+    }
 }

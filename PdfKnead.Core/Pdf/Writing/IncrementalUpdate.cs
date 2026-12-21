@@ -20,7 +20,10 @@ namespace PdfKnead.Core.Pdf.Writing;
 /// key; <see cref="CanAppend"/> says whether a file qualifies. A file that asks for a MAC (ISO/TS 32004) gets one for the new revision where
 /// MACs are written (<see cref="Security.PdfMac.WritingOn"/>): standalone in the trailer (6.5.1), or attached to the signature the update adds (6.5.2).
 /// The objects the update adds pass the gate of the writer (<see cref="WriteGate"/>) against the version of the file; where they need a later
-/// one, the catalogue of the update says so (<see cref="PassTheGate"/>).
+/// one, the catalogue of the update says so (<see cref="PassTheGate"/>). Beyond the size a classic table can name, the section is a
+/// cross-reference stream where the version has one (<see cref="WriteCore"/>). A file without the comment line of binary bytes behind its
+/// header gets an update of bytes below 128 only (<see cref="_sevenBit"/>), and an update to a hybrid-reference file takes along the
+/// hidden objects its own objects must be able to reach (<see cref="TakeAlongWhatMustBeVisible"/>).
 /// </remarks>
 public sealed class IncrementalUpdate
 {
@@ -36,6 +39,19 @@ public sealed class IncrementalUpdate
 
     /// <summary>The new revision gets a MAC (ISO/TS 32004, 6.5): the file asks for one and MACs are written.</summary>
     private readonly bool _mac;
+
+    /// <summary>
+    /// The update holds no byte of 128 or more: the file has no comment line with binary bytes behind its header, which a file
+    /// containing binary data shall have (ISO 32000-2, 7.5.2) — and the header of a file appended to cannot be changed. Streams get
+    /// /ASCII85Decode as their outermost filter, strings are written in hexadecimal form; names and numbers never hold such bytes.
+    /// Two kinds of stream are written without it: one that names /Crypt, which has to stay the first filter (7.4.10);
+    /// and one the update encrypts, whose data is binary whatever its filters (7.4.1, NOTE 1) — an encrypted file holds such data in
+    /// every encrypted stream already (docs/FEHLERGEDAECHTNIS.md, No. 1378, 1440).
+    /// </summary>
+    private readonly bool _sevenBit;
+
+    /// <summary>The version of the document after the update: that of the file, or the later one its new objects need.</summary>
+    private PdfVersion _version;
 
     /// <summary>Starts an update of a document.</summary>
     /// <param name="doc">The opened document; its file bytes are copied unchanged when writing.</param>
@@ -57,6 +73,25 @@ public sealed class IncrementalUpdate
         var size = doc.Trailer.GetInteger(PdfName.Get("Size")) ?? 0;
         _next = (int)Math.Clamp(Math.Max(size, doc.HighestObjectNumber + 1L), 1, PdfLimits.MaxObjectNumber);
         _firstNew = _next;
+        _sevenBit = !BinaryCommentBehindTheHeader(doc);
+        _version = doc.Version;
+    }
+
+    /// <summary>
+    /// Whether the line behind the header is a comment with at least four bytes of 128 or more (ISO 32000-2, 7.5.2): the mark of a
+    /// file that contains binary data.
+    /// </summary>
+    private static bool BinaryCommentBehindTheHeader(PdfDocument doc)
+    {
+        var head = doc.FileBytes(0, Math.Min(doc.FileSize, 256));
+        var at = 0;
+        while (at < head.Length && head[at] is not ((byte)'\n' or (byte)'\r')) at++;
+        while (at < head.Length && head[at] is (byte)'\n' or (byte)'\r') at++;
+        if (at >= head.Length || head[at] != (byte)'%') return false;
+        var binary = 0;
+        for (at++; at < head.Length && head[at] is not ((byte)'\n' or (byte)'\r'); at++)
+            if (head[at] >= 128) binary++;
+        return binary >= 4;
     }
 
     /// <summary>
@@ -154,6 +189,7 @@ public sealed class IncrementalUpdate
     public long WriteTo(Stream output)
     {
         var trailer = Trailer();
+        Prepare();
         for (long at = 0; at < _doc.FileSize; at += CopyChunk)
             output.Write(_doc.FileBytes(at, CopyChunk));
         return Write(output, trailer);
@@ -166,14 +202,60 @@ public sealed class IncrementalUpdate
     /// <param name="output">The output; positions in the update are counted as if the original bytes came first.</param>
     /// <returns>The length of the whole file (original bytes and update).</returns>
     /// <exception cref="NotAppendableException">As for <see cref="WriteTo"/>.</exception>
-    public long WriteUpdateTo(Stream output) => Write(output, Trailer());
+    public long WriteUpdateTo(Stream output)
+    {
+        var trailer = Trailer();
+        Prepare();
+        return Write(output, trailer);
+    }
+
+    /// <summary>
+    /// Everything that can refuse the update or change its objects, before the first byte is written: an object that holds a stream
+    /// as a direct value (it may have been filled after it was handed in), the gate of the writer, and the hidden objects of a
+    /// hybrid-reference file the update has to take along.
+    /// </summary>
+    private void Prepare()
+    {
+        foreach (var (_, value) in _objects.Values) Checked(value);
+        PassTheGate();
+        TakeAlongWhatMustBeVisible();
+    }
+
+    /// <summary>
+    /// An update to a hybrid-reference file writes its objects into a classic section, where a reader made for a version before PDF
+    /// 1.5 sees them. Where such an object names a hidden object as an element of an array or as the value of a required key
+    /// (<see cref="HybridVisibility"/>), that reader would find the null object in a place it has to follow (ISO 32000-1, 7.5.8.4):
+    /// the hidden object is written in the update as well, under its own number, and so on for what it names in turn. Its number is
+    /// free with generation 65535 in the table of the file, so that no other object takes it — here the object itself moves into
+    /// view, unchanged (docs/FEHLERGEDAECHTNIS.md, No. 1379).
+    /// </summary>
+    private void TakeAlongWhatMustBeVisible()
+    {
+        if (!_doc.HasHiddenObjects) return;
+        var open = new Queue<int>(_objects.Keys);
+        var named = new List<int>();
+        while (open.Count > 0)
+        {
+            named.Clear();
+            HybridVisibility.Collect(_objects[open.Dequeue()].Value, named);
+            foreach (var number in named)
+            {
+                if (_objects.ContainsKey(number) || !_doc.IsHidden(number)) continue;
+                var value = _doc.GetObject(number);
+                _objects[number] = (_doc.GenerationOf(number), value is PdfStream stream ? new PdfStream(stream.Dictionary, _doc.GetRawStreamData(stream)) : value);
+                open.Enqueue(number);
+            }
+        }
+    }
 
     /// <summary>
     /// The objects of the update through the gate of the writer (<see cref="WriteGate"/>), against the version of the file appended to: the
     /// whole chain over the objects the update adds; of a replaced catalogue only what it declares. A replaced object is otherwise written as
     /// it was handed in — its entries stood in the file before, and a signature covers them. Where the update needs a later version than
     /// the file has, its catalogue says so with /Version (ISO 32000-2, 7.5.2 and 7.7.2, Table 29: the entry is there for updates) — the
-    /// catalogue the update writes anyway, or a copy of the file's (docs/FEHLERGEDAECHTNIS.md, No. 1340).
+    /// catalogue the update writes anyway, or a copy of the file's (docs/FEHLERGEDAECHTNIS.md, No. 1340). The same holds where the update
+    /// replaces the catalogue by one that states no /Version or an earlier one than the document has: the catalogue of an update does
+    /// not lower the version, neither by the value of the entry nor by its absence (7.5.6; No. 1377).
     /// </summary>
     private void PassTheGate()
     {
@@ -187,8 +269,15 @@ public sealed class IncrementalUpdate
             if (number >= _firstNew) _objects[number] = (generation, WriteGate.Pass(value, context));
             else if (number == root?.Id.Number) WriteGate.DeclaredExtensions(value, context);
         }
-        if (needed <= target.Version || root is null) return;
-        var written = _objects.TryGetValue(root.Id.Number, out var replaced) ? replaced.Value as PdfDictionary : _doc.Catalog;
+        _version = needed;
+        if (root is null) return;
+        var replaced = _objects.TryGetValue(root.Id.Number, out var handedIn) ? handedIn.Value as PdfDictionary : null;
+        // what the document would be after the update as it stands: the header, raised by the catalogue that will be the newest
+        var stated = replaced is null ? target.Version
+            : replaced.GetName(PdfName.Version)?.Value is { } name && new PdfVersion(name) is { IsVersion: true } version
+                ? PdfVersion.Max(_doc.HeaderVersion, version) : _doc.HeaderVersion;
+        if (needed <= stated) return;
+        var written = replaced ?? _doc.Catalog;
         if (written is null) return;
         var catalog = IncrementalParts.Copy(written);
         catalog.Set(PdfName.Version, PdfName.Get(needed.Text));
@@ -197,7 +286,6 @@ public sealed class IncrementalUpdate
 
     private long Write(Stream output, PdfDictionary trailer)
     {
-        PassTheGate();
         if (!_mac) return WriteCore(output, trailer);
         if (MacSignature is { } signature)
         {
@@ -228,11 +316,15 @@ public sealed class IncrementalUpdate
         foreach (var (number, (generation, value)) in _objects)
         {
             _offsets[number] = counter.Position;
-            WriteObject(counter, number, generation, value, _doc.Security, number == documentXmp);
+            WriteObject(counter, number, generation, value, _doc.Security, number == documentXmp, _sevenBit);
         }
 
         long section;
-        if (_doc.NewestXRefIsStream)
+        // the section has the form of the newest one of the file. Beyond the offsets a classic table can name it is a cross-reference
+        // stream all the same, where the version of the document has one — its /Prev names the table before it, as that of a trailer
+        // would; below that version the update is refused with a message (ISO 32000-2, 7.5.4 and 7.5.8.1;
+        // docs/FEHLERGEDAECHTNIS.md, No. 1376)
+        if (_doc.NewestXRefIsStream || (counter.Position > PdfLimits.MaxTableOffset && PdfFeatures.Has(PdfFeature.CrossReferenceStreams, _version)))
         {
             var number = _next++;
             section = counter.Position;
@@ -253,22 +345,63 @@ public sealed class IncrementalUpdate
 
     private static NotAppendableException NotAppendable() => new(Tr.T("An diese Datei lässt sich nichts anhängen."));
 
+    /// <summary>
+    /// What an update cannot write is refused when it is handed in, and again before the first byte is written: a stream without its
+    /// data in memory, and an object that holds a stream as a direct value — a stream is an indirect object (ISO 32000-2, 7.3.8.1).
+    /// The serializer refuses the latter too, but only when the bytes of the file and the head of the object are already written
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1344 and 1380).
+    /// </summary>
     private static PdfObject Checked(PdfObject value)
     {
         if (value is PdfStream { RawData: null }) throw new ArgumentException(Tr.T("Ein angehängter Datenstrom muss seine Daten im Speicher haben."), nameof(value));
+        if (HoldsAStream(value is PdfStream stream ? stream.Dictionary : value, 0))
+            throw new InvalidOperationException("A stream cannot be written as a direct object; it needs an object number of its own (ISO 32000-2, 7.3.8.1).");
         return value;
+    }
+
+    private static bool HoldsAStream(PdfObject value, int depth)
+    {
+        // deeper nesting is refused when the object is written
+        if (depth > PdfLimits.MaxNesting) return false;
+        switch (value)
+        {
+            case PdfStream:
+                return true;
+            case PdfArray array:
+                for (var i = 0; i < array.Count; i++)
+                    if (HoldsAStream(array[i], depth + 1)) return true;
+                return false;
+            case PdfDictionary dictionary:
+                foreach (var (_, entry) in dictionary.Entries)
+                    if (HoldsAStream(entry, depth + 1)) return true;
+                return false;
+            default:
+                return false;
+        }
     }
 
     /// <summary>
     /// What a trailer of the update does not carry on from the newest one: the standard leaves out only /Prev — the other exceptions belong
-    /// to the previous section: its cross-reference stream (/Type, /W, /Index, the stream keys, /XRefStm of a hybrid file), its size, its
-    /// MAC (ISO/TS 32004, 6.5: valid only for its revision), the outdated checksum (it would be wrong) and /ID (formed anew below).
+    /// to the previous section: its cross-reference stream (/Type, /W, /Index, the stream keys), its size and /ID (formed anew below);
+    /// /XRefStm, which names the stream of its own section (ISO 32000-2, 7.5.8.4), and /AuthCode, the MAC of its own revision
+    /// (ISO/TS 32004, 6.5) — narrower sentences than the one of 7.5.6 about the entries of the previous trailer, read as going first.
+    /// S-B B65: /DocChecksum is not carried on either, although 7.5.6 has no exception for it — no edition of the standard defines
+    /// the entry, and a checksum of the previous state would be wrong for the file after the update.
     /// </summary>
     private static readonly HashSet<string> NotCarried =
     [
         "Prev", "XRefStm", "Size", "Type", "W", "Index", "Length", "Filter", "DecodeParms", "F", "FFilter", "FDecodeParms", "DL",
         "DocChecksum", "AuthCode", "ID",
     ];
+
+    /// <summary>
+    /// Whether an entry of a trailer belongs to another program: a key that is none of those every writer forms itself — /Root, /Info,
+    /// /Encrypt and what <see cref="NotCarried"/> lists, the entries of the previous state and of a cross-reference stream. An update
+    /// carries such entries on (ISO 32000-2, 7.5.6), and so does the main writer (7.5.5: second-class names in the trailer).
+    /// </summary>
+    /// <param name="key">The key of the entry.</param>
+    /// <returns>True for a second-class name or any other key Table 15 does not define.</returns>
+    internal static bool IsForeignTrailerKey(PdfName key) => !NotCarried.Contains(key.Value) && key.Value is not ("Root" or "Info" or "Encrypt");
 
     /// <summary>
     /// Trailer of the update: every entry of the newest trailer as read — keys of other programs and a direct /Info included — except
@@ -289,7 +422,7 @@ public sealed class IncrementalUpdate
         if (_doc.Security is not null && old.GetRaw(PdfName.Encrypt) is { } encrypt and not PdfNull) trailer.Set(PdfName.Encrypt, encrypt);
         var changing = RandomNumberGenerator.GetBytes(16);
         // an encrypted file keeps the identifier its key was derived with — also an empty one, where it had none (docs/FEHLERGEDAECHTNIS.md,
-        // No. 345)
+        // No. 345; S-B B66: also where it is shorter than the 16 bytes of Table 15)
         // a shorter one is no identifier in the sense of the standard (ISO 32000-2, Table 15: at least 16 bytes; No. 746)
         var permanent = _doc.Security is { } security ? security.FileId
             : old.GetArray(PdfName.Get("ID")) is { Count: 2 } id && id.Get(0) is PdfString { Bytes.Length: >= 16 } first ? first.Bytes : changing;
@@ -309,24 +442,44 @@ public sealed class IncrementalUpdate
     /// <summary>
     /// Writes one object; in an encrypted file its strings and its stream data with the file's key and the object's number and generation —
     /// the plain /Contents of a signature dictionary left out (ISO 32000-2, 7.6.2), a metadata stream left plain where the file says so (/EncryptMetadata
-    /// false), and a stream that names its own crypt filter written as it is (docs/FEHLERGEDAECHTNIS.md, No. 543).
+    /// false), and a stream that names its own crypt filter encrypted with it (docs/FEHLERGEDAECHTNIS.md, No. 543, 1460).
     /// </summary>
     /// <param name="documentXmp">The object is the document's metadata stream: plain where the file says so (/EncryptMetadata false; that of
     /// pages and images is encrypted all the same, docs/FEHLERGEDAECHTNIS.md, No. 551).</param>
     private static void WriteObject(CountingStream output, int number, int generation, PdfObject value, Security.StandardSecurityHandler? security,
-        bool documentXmp)
+        bool documentXmp, bool sevenBit)
     {
         output.Write(Encoding.ASCII.GetBytes($"{number} {generation} obj\n"));
         var id = new PdfObjectId(number, generation);
-        Func<byte[], byte[]>? encryptString = security is null ? null : bytes => security.EncryptString(id, bytes);
+        // strings handed through this function are written in hexadecimal form: encrypted ones, and every one where the update
+        // holds no byte of 128 or more
+        Func<byte[], byte[]>? encryptString = security is not null ? bytes => security.EncryptString(id, bytes) : sevenBit ? Plain : null;
         if (value is PdfStream stream)
         {
             var data = stream.RawData!;
-            if (security is not null && !(documentXmp && stream.Dictionary.IsType(PdfName.Get("Metadata")) && !security.EncryptMetadata)
-                && !(Filters.StreamFilters.Chain(stream.Dictionary) is [("Crypt", _), ..]))
-                data = security.EncryptStream(id, data);
+            // the data handed in are plain (IncrementalParts.Graft decrypts what it copies): a stream with a crypt filter of its own is
+            // encrypted with that filter, /Identity leaves it plain, one that cannot be chosen goes with /StmF — as the reader reads it
+            // (ISO 32000-2, 7.4.10, 7.6.6; docs/FEHLERGEDAECHTNIS.md, No. 1460); the contents of an external file are not encrypted (7.6.2)
+            var crypt = Filters.StreamFilters.OwnCryptFilter(stream.Dictionary) is not null;
+            var cipher = security is null || Filters.StreamFilters.HasExternalFile(stream.Dictionary) ||
+                         documentXmp && stream.Dictionary.IsType(PdfName.Get("Metadata")) && !security.EncryptMetadata
+                ? Security.PdfCipher.None : security.OwnCryptCipher(stream.Dictionary, out _) ?? security.StreamCipher;
+            var encrypted = cipher != Security.PdfCipher.None;
+            if (encrypted)
+                data = security!.EncryptStream(id, data, cipher);
             var dictionary = new PdfDictionary(stream.Dictionary.Count + 1);
             foreach (var (key, entry) in stream.Dictionary.Entries) dictionary.Set(key, entry);
+            // encrypted data is binary whatever filters it went through, so an ASCII filter would only make it longer (ISO 32000-2,
+            // 7.4.1, NOTE 1) — and a reader decrypts before it decodes (7.6.2), so the filter could not stand outside the encryption
+            // (docs/FEHLERGEDAECHTNIS.md, No. 1440)
+            if (sevenBit && !crypt && !encrypted)
+            {
+                data = Filters.Ascii85.Encode(data);
+                // the abbreviations first: an /F with a filter name would no longer count beside the new /Filter, a /DP not beside an array
+                // of /DecodeParms (docs/FEHLERGEDAECHTNIS.md, No. 1468)
+                Filters.StreamFilters.WriteFullNames(dictionary);
+                WithAscii85(dictionary);
+            }
             dictionary.Set(PdfName.Get("Length"), PdfInteger.Of(data.Length));
             // the data comes from memory, the decoded length as a hint is not vouched for (ISO 32000-2, 7.3.8.2; docs/FEHLERGEDAECHTNIS.md, No. 726)
             dictionary.Remove(PdfName.Get("DL"));
@@ -342,6 +495,38 @@ public sealed class IncrementalUpdate
         output.Write("\nendobj\n"u8);
     }
 
+    private static byte[] Plain(byte[] bytes) => bytes;
+
+    /// <summary>
+    /// Puts /ASCII85Decode before the filters of a stream dictionary; where it has /DecodeParms, a null object for the new filter
+    /// (ISO 32000-2, 7.3.8.2, Table 5).
+    /// </summary>
+    private static void WithAscii85(PdfDictionary dictionary)
+    {
+        var filter = PdfName.Get("Filter");
+        var parms = PdfName.Get("DecodeParms");
+        var ascii = PdfName.Get("ASCII85Decode");
+        var had = dictionary.Get(filter);
+        var hadParms = dictionary.Get(parms);
+        switch (had)
+        {
+            case PdfArray filters:
+                dictionary.Set(filter, new PdfArray(filters.Prepend(ascii)));
+                if (hadParms is PdfArray each) dictionary.Set(parms, new PdfArray(each.Prepend(PdfNull.Instance)));
+                else if (hadParms is PdfDictionary && filters.Count == 1) dictionary.Set(parms, new PdfArray { PdfNull.Instance, dictionary.GetRaw(parms)! });
+                break;
+            case PdfName one:
+                dictionary.Set(filter, new PdfArray { ascii, one });
+                if (hadParms is PdfDictionary) dictionary.Set(parms, new PdfArray { PdfNull.Instance, dictionary.GetRaw(parms)! });
+                else if (hadParms is PdfArray single) dictionary.Set(parms, new PdfArray(single.Prepend(PdfNull.Instance)));
+                break;
+            default:
+                dictionary.Set(filter, ascii);
+                dictionary.Remove(parms);
+                break;
+        }
+    }
+
     /// <summary>Classic table: one subsection per run of consecutive numbers, 20 bytes per entry (ISO 32000-2, 7.5.4).</summary>
     private void WriteXRefTable(CountingStream output, PdfDictionary trailer)
     {
@@ -355,13 +540,15 @@ public sealed class IncrementalUpdate
         }
         text.Append("trailer\n");
         output.Write(Encoding.ASCII.GetBytes(text.ToString()));
-        PdfSerializer.Write(trailer, output);
+        PdfSerializer.Write(trailer, output, _sevenBit ? Plain : null);
         output.Write("\n"u8);
     }
 
     /// <summary>
     /// Cross-reference stream, fields 1/8/2 bytes wide (ISO 32000-2, 7.5.8), Flate-encoded as 7.5.8.4 recommends (before 21.11.2026 it was
-    /// written uncompressed; docs/FEHLERGEDAECHTNIS.md, No. 1001). /Filter stands directly in it, as 7.5.8.2 asks.
+    /// written uncompressed; docs/FEHLERGEDAECHTNIS.md, No. 1001). /Filter stands directly in it, as 7.5.8.2 asks. /Metadata and /AF of
+    /// the previous trailer are not carried into it: in the dictionary of a stream they would describe this stream, and 7.5.8.2 keeps
+    /// them out of a cross-reference stream (No. 1381).
     /// </summary>
     private void WriteXRefStream(CountingStream output, int number, PdfDictionary trailer)
     {
@@ -381,6 +568,8 @@ public sealed class IncrementalUpdate
             var generation = numbers[i] == number ? 0 : _objects[numbers[i]].Generation;
             BinaryPrimitives.WriteUInt16BigEndian(row[9..11], (ushort)generation);
         }
+        trailer.Remove(PdfName.Metadata);
+        trailer.Remove(PdfName.Get("AF"));
         trailer.Set(PdfName.Type, PdfName.Get("XRef"));
         trailer.Set(PdfName.Get("W"), new PdfArray { PdfInteger.Of(1), PdfInteger.Of(8), PdfInteger.Of(2) });
         trailer.Set(PdfName.Get("Index"), index);
@@ -388,9 +577,14 @@ public sealed class IncrementalUpdate
         using (var z = new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true)) z.Write(data);
         data = packed.ToArray();
         trailer.Set(PdfName.Get("Filter"), PdfName.Get("FlateDecode"));
+        if (_sevenBit)
+        {
+            data = Filters.Ascii85.Encode(data);
+            WithAscii85(trailer);
+        }
         trailer.Set(PdfName.Get("Length"), PdfInteger.Of(data.Length));
         output.Write(Encoding.ASCII.GetBytes($"{number} 0 obj\n"));
-        PdfSerializer.Write(trailer, output);
+        PdfSerializer.Write(trailer, output, _sevenBit ? Plain : null);
         output.Write("\nstream\n"u8);
         output.Write(data);
         output.Write("\nendstream\nendobj\n"u8);

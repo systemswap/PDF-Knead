@@ -149,10 +149,11 @@ internal static class FormRecognitionCheck
             var (image, _) = PageRecognition.Render(item.WithElements([]), list, images);
             using var bitmap = new SKBitmap(new SKImageInfo(image.Width, image.Height, SKColorType.Rgba8888, SKAlphaType.Premul));
             System.Runtime.InteropServices.Marshal.Copy(image.Rgba, 0, bitmap.GetPixels(), image.Rgba.Length);
-            using var jpeg = bitmap.Encode(SKEncodedImageFormat.Jpeg, 85);
+            using var picture = SKImage.FromBitmap(bitmap);
+            var jpeg = SkiaImageCodec.Jpeg(picture, 85) ?? throw new IOException("Das Bild ließ sich nicht packen.");
             var box = item.Page.CropBox;
             var turned = item.Page.Rotate % 180 != 0;
-            builder.AddPage(turned ? box.Height : box.Width, turned ? box.Width : box.Height, jpeg.Span, "DCTDecode", image.Width, image.Height);
+            builder.AddPage(turned ? box.Height : box.Width, turned ? box.Width : box.Height, jpeg, "DCTDecode", image.Width, image.Height);
         }
         builder.Finish();
         return PdfDocument.Open(output.ToArray());

@@ -28,6 +28,19 @@ public interface IRevocationSource
     /// <param name="cancel">Cancels the request.</param>
     /// <returns>A DER certificate or a PKCS #7 „certs-only“ bundle; null if there is none.</returns>
     byte[]? Issuer(Uri address, CancellationToken cancel = default) => null;
+
+    /// <summary>
+    /// Tells the source, before the requests about them, which certificates will be asked about — their addresses are where the
+    /// requests go. A source that asks for consent lists the servers with it (<see cref="AskingRevocationSource"/>); others need not care.
+    /// </summary>
+    /// <param name="certificates">The certificates at hand: end certificates and what came with them, or an issuer just fetched.</param>
+    /// <param name="chosen">
+    /// Whether they belong to what the user chose for the action (the own certificate, the time-stamp service) — not to a file whose
+    /// signatures somebody else made.
+    /// </param>
+    void Announce(IReadOnlyList<System.Security.Cryptography.X509Certificates.X509Certificate2> certificates, bool chosen)
+    {
+    }
 }
 
 /// <summary>A certificate the signature depends on is revoked: signing with it makes no sense.</summary>
@@ -68,15 +81,21 @@ public static class RevocationInfo
     /// <param name="chains">End certificates with the certificates that came with them (signer and time-stamping authority).</param>
     /// <param name="source">Where to ask.</param>
     /// <param name="at">The time the status must hold (the signing time).</param>
+    /// <param name="chosen">
+    /// Whether the chains belong to what the user chose for the action (the own certificate, the time-stamp service) rather than to
+    /// signatures a file brought along; told to the source before the first request (<see cref="IRevocationSource.Announce"/>).
+    /// </param>
     /// <param name="cancel">Cancels the work.</param>
     /// <returns>What was found.</returns>
     /// <exception cref="CertificateRevokedException">A certificate is revoked.</exception>
     public static Found Collect(IEnumerable<(X509Certificate2 End, X509Certificate2Collection Extra)> chains, IRevocationSource source, DateTimeOffset at,
-        CancellationToken cancel = default)
+        bool chosen, CancellationToken cancel = default)
     {
         var found = new Found([], [], [], []);
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (end, extra) in chains)
+        var all = chains.ToList();
+        source.Announce([.. all.SelectMany(c => c.Extra.Prepend(c.End))], chosen);
+        foreach (var (end, extra) in all)
         {
             var fetched = new List<X509Certificate2>();
             var links = Links(end, extra, fetched);
@@ -89,6 +108,7 @@ public static class RevocationInfo
                     cancel.ThrowIfCancellationRequested();
                     if (FetchIssuer(links[^1], source, cancel) is not { } issuer) break;
                     fetched.Add(issuer);
+                    source.Announce([issuer], chosen);   // checked to have issued the link: its servers belong to the same chain
                     foreach (var link in links) link.Dispose();
                     links = Links(end, extra, fetched);
                 }
@@ -129,6 +149,7 @@ public static class RevocationInfo
     {
         var fetched = new List<X509Certificate2>();
         var links = Links(end, extra, fetched);
+        source.Announce([end, .. extra], chosen: true);   // the certificate the user signs with
         try
         {
             for (var depth = 0; depth < MaxFetchedIssuers && links.Count > 0 && !SelfIssued(links[^1]); depth++)
@@ -145,6 +166,7 @@ public static class RevocationInfo
                 }
                 if (issuer is null) break;
                 fetched.Add(issuer);
+                source.Announce([issuer], chosen: true);
                 foreach (var link in links) link.Dispose();
                 links = Links(end, extra, fetched);
             }
@@ -417,6 +439,10 @@ public static class RevocationInfo
 
     /// <summary>The value of an ENUMERATED (CRLReason: 0 … 10).</summary>
     private static int? Enumerated(AsnReader reader) => reader.ReadEnumeratedBytes().Span is { Length: > 0 and <= 2 } bytes ? bytes[^1] : null;
+
+    /// <summary>Every http(s) address a certificate names for its status or its issuer: OCSP responders, CRL distribution points, caIssuers.</summary>
+    internal static List<Uri> Servers(X509Certificate2 certificate) =>
+        [.. Addresses(certificate, ocsp: true), .. Addresses(certificate, ocsp: false), .. AccessLocations(certificate, CaIssuersOid)];
 
     /// <summary>The http(s) addresses of OCSP responders (authority information access) or CRL distribution points of a certificate.</summary>
     internal static List<Uri> Addresses(X509Certificate2 certificate, bool ocsp) => AccessLocations(certificate, ocsp ? OcspOid : null);

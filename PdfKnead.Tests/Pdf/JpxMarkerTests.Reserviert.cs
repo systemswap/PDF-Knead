@@ -217,12 +217,13 @@ public sealed partial class JpxMarkerTests
     }
 
     /// <summary>
-    /// T.800 Table A.32: with 16-bit component indices (Csiz 257 and more) CEpoc runs from CSpoc + 1 to 16 384; 0 lies outside. It is read as
-    /// all components — what 0 means with 8-bit indices — and reported; before the entry had no packets and every component stayed at its DC
-    /// level. 257 components of one sample each, all decoded to their values.
+    /// T.800 Table A.32: with 16-bit component indices (Csiz 257 and more) CEpoc runs from CSpoc + 1 to 16 384, and 0, which the table
+    /// interprets as 256 for both sizes of the index (S-A A133; docs/FEHLERGEDAECHTNIS.md, No. 1549). 257 components of one sample each: with
+    /// CEpoc 257 all decoded to their values; with CEpoc 0 the first 256, the last left at its DC level and reported as a component the
+    /// progression does not reach — not the value 0 itself.
     /// </summary>
     [Fact]
-    public void Poc_CeZeroWithWideIndices_AllComponentsAndReported()
+    public void Poc_CeZeroWithWideIndices_ReadAs256()
     {
         const int n = 257;
         var samples = Enumerable.Range(0, n).Select(c => new[] { (c * 7 + 3) % 256 }).ToArray();
@@ -233,7 +234,8 @@ public sealed partial class JpxMarkerTests
         var zero = JpxDecoder.DecodePlanes(Insert(plain, at, Segment(0xFF5F, Entry(0))), long.MaxValue);
         Assert.Equal(samples.Select(s => s[0]), full.Planes.Select(p => (int)p[0]));
         Assert.False(full.Truncated);
-        Assert.Equal(samples.Select(s => s[0]), zero.Planes.Select(p => (int)p[0]));
+        Assert.Equal(samples.Take(256).Select(s => s[0]), zero.Planes.Take(256).Select(p => (int)p[0]));
+        Assert.Equal(128, zero.Planes[256][0]);
         Assert.True(zero.Truncated);
     }
 }

@@ -186,7 +186,9 @@ public sealed record EsclCapabilities(string? Version, string? MakeAndModel, str
                 if (ModeOf(m) is null) unknown.Add($"Farbart „{m}“");
             }
             foreach (var f in (profile.Child("DocumentFormats")?.Elements() ?? []).Where(e => e.Is("DocumentFormat") || e.Is("DocumentFormatExt"))
-                         .Select(f => f.Value.Trim().ToLowerInvariant()))
+                         // type and subtype only: a parameter behind them, whose name the program does not know, is ignored
+                         // (RFC 2046, 1; docs/FEHLERGEDAECHTNIS.md, No. 1394)
+                         .Select(f => Pdf.MediaType.TypeAndSubtype(f.Value) ?? f.Value.Trim().ToLowerInvariant()))
                 if (f.Length is > 0 and <= 128 && formats.Count < 32 && !formats.Contains(f)) formats.Add(f);
             // resolutions inside their wrapper — several of them for different colour modes — or, at some devices, without it
             var wrappers = profile.Children("SupportedResolutions").ToList();

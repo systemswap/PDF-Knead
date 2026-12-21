@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using PdfKnead.Core.Pdf.Filters;
 using PdfKnead.Core.Pdf.Objects;
 
 namespace PdfKnead.Core.Pdf.Security;
@@ -99,7 +100,7 @@ public sealed partial class StandardSecurityHandler
     public PdfCipher StreamCipher { get; }
 
     /// <summary>
-    /// The method for embedded files without a crypt filter of their own (/EFF; without it the method for streams, ISO 32000-2, 7.6.6,
+    /// The method for embedded files without a crypt filter of their own (/EFF; without it the method for streams, ISO 32000-2, 7.6.6 and 7.6.2,
     /// Table 20). Files that encrypt only their attachments have /StmF Identity and /EFF naming a filter (docs/FEHLERGEDAECHTNIS.md, No. 442).
     /// </summary>
     public PdfCipher EmbeddedFileCipher { get; private set; }
@@ -112,6 +113,24 @@ public sealed partial class StandardSecurityHandler
     /// <returns>The method; null if /CF does not name it (every filter used must be there, ISO 32000-2, Table 20).</returns>
     internal PdfCipher? CipherNamed(PdfName? name) =>
         name is null || name.Value == "Identity" ? PdfCipher.None : _named.TryGetValue(name.Value, out var cipher) ? cipher : null;
+
+    /// <summary>
+    /// The method of a stream with a crypt filter of its own (<see cref="StreamFilters.OwnCryptFilter"/>): the filter its /Name chooses. One
+    /// that /CF lacks — every filter used must be there (ISO 32000-2, Table 20) —, or faulty parameters without a name, never count as
+    /// /Identity: the stream is read as an ordinary one, with /StmF. Reading and the update decide it here alike (docs/FEHLERGEDAECHTNIS.md,
+    /// No. 1460).
+    /// </summary>
+    /// <param name="dict">The stream dictionary.</param>
+    /// <param name="fallback">True if the method is /StmF because the filter could not be chosen.</param>
+    /// <returns>The method; null if the chain does not begin with /Crypt.</returns>
+    internal PdfCipher? OwnCryptCipher(PdfDictionary dict, out bool fallback)
+    {
+        fallback = false;
+        if (StreamFilters.OwnCryptFilter(dict) is not var (name, faulty)) return null;
+        if ((name is not null || !faulty) && CipherNamed(name) is { } own) return own;
+        fallback = true;
+        return StreamCipher;
+    }
 
     // new protection: one filter for everything, /StdCF (embedded files as all streams)
     private StandardSecurityHandler WithStandardFilter(PdfCipher cipher)

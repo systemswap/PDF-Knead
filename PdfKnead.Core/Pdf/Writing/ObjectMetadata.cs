@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
+using PdfKnead.Core.Imaging;
 using PdfKnead.Core.Pdf.Document;
+using PdfKnead.Core.Pdf.Filters.Jpeg;
 using PdfKnead.Core.Pdf.Graphics.Icc;
 using PdfKnead.Core.Pdf.Objects;
 
@@ -53,19 +55,20 @@ internal static class ObjectMetadata
         var notices = items.HasFlag(CleanupItems.Notices);
         try
         {
-            switch (OnlyFilter(stream.Dictionary))
+            var chain = Filters.StreamFilters.Chain(stream.Dictionary);
+            switch (Of(chain))
             {
-                case "DCTDecode" when metadata && Jpeg(doc.GetRawStreamData(stream)) is { } jpeg:
-                    return WithRaw(stream, jpeg);
-                case "JPXDecode" when metadata && Jpx(doc.GetRawStreamData(stream)) is { } jpx:
-                    return WithRaw(stream, jpx);
-                case null or "FlateDecode" or "LZWDecode" or "ASCIIHexDecode" or "ASCII85Decode" when (metadata || notices) && IsProfile(stream, doc, number):
-                    var data = doc.GetStreamData(stream);
+                case Content.Jpeg when metadata && ImageData(stream, doc, chain) is { } image && Jpeg(image) is { } jpeg:
+                    return chain.Count == 1 ? WithRaw(stream, jpeg) : AsImage(stream, jpeg, chain[^1]);
+                case Content.Jpx when metadata && ImageData(stream, doc, chain) is { } image && Jpx(image) is { } jpx:
+                    return chain.Count == 1 ? WithRaw(stream, jpx) : AsImage(stream, jpx, chain[^1]);
+                case Content.Plain when (metadata || notices) && IsProfile(stream, doc, number):
+                    var data = PlainData(stream, doc);
                     var profile = metadata ? Icc(data) ?? data : data;
                     if (notices && IccNotices(profile) is { } blank) profile = blank;
                     return ReferenceEquals(profile, data) ? null : Decoded(stream, profile);
-                case null or "FlateDecode" or "LZWDecode" or "ASCIIHexDecode" or "ASCII85Decode" when notices && MaybeFont(stream):
-                    return FontNotices(doc.GetStreamData(stream)) is { } font ? Decoded(stream, font) : null;
+                case Content.Plain when notices && MaybeFont(stream):
+                    return FontNotices(PlainData(stream, doc)) is { } font ? Decoded(stream, font) : null;
                 default:
                     return null;
             }
@@ -85,21 +88,22 @@ internal static class ObjectMetadata
             try
             {
                 if (doc.GetObject(n) is not PdfStream stream) continue;
-                switch (OnlyFilter(stream.Dictionary))
+                var chain = Filters.StreamFilters.Chain(stream.Dictionary);
+                switch (Of(chain))
                 {
-                    case "DCTDecode" when stream.DataLength < 256 << 20 && Jpeg(doc.GetRawStreamData(stream)) is not null:
+                    case Content.Jpeg when stream.DataLength < 256 << 20 && ImageData(stream, doc, chain) is { } data && Jpeg(data) is not null:
                         jpeg++;
                         break;
-                    case "JPXDecode" when stream.DataLength < 256 << 20 && Jpx(doc.GetRawStreamData(stream)) is not null:
+                    case Content.Jpx when stream.DataLength < 256 << 20 && ImageData(stream, doc, chain) is { } data && Jpx(data) is not null:
                         jpx++;
                         break;
-                    case null or "FlateDecode" or "LZWDecode" or "ASCIIHexDecode" or "ASCII85Decode" when IsProfile(stream, doc, n):
-                        var profile = doc.GetStreamData(stream);
+                    case Content.Plain when IsProfile(stream, doc, n):
+                        var profile = PlainData(stream, doc);
                         if (Icc(profile) is not null) icc++;
                         if (IccNotices(profile) is not null) iccNotices++;
                         break;
-                    case null or "FlateDecode" or "LZWDecode" or "ASCIIHexDecode" or "ASCII85Decode" when MaybeFont(stream) && stream.DataLength < 64 << 20:
-                        if (FontNotices(doc.GetStreamData(stream)) is not null) fonts++;
+                    case Content.Plain when MaybeFont(stream) && stream.DataLength < 64 << 20:
+                        if (FontNotices(PlainData(stream, doc)) is not null) fonts++;
                         break;
                 }
             }
@@ -110,14 +114,53 @@ internal static class ObjectMetadata
         return new Counts(jpeg, jpx, icc, fonts, iccNotices);
     }
 
-    /// <summary>The filter of a stream if it has exactly one (null without a filter, "" with several).</summary>
-    private static string? OnlyFilter(PdfDictionary dict) => dict.Get(PdfName.Filter) switch
+    /// <summary>What the filters of a stream leave for the cleanup to look at.</summary>
+    private enum Content
     {
-        PdfName name => name.Value,
-        PdfArray { Count: 1 } one when one.Get(0) is PdfName name => name.Value,
-        PdfArray { Count: > 1 } => "",
-        _ => null,
-    };
+        /// <summary>A filter the cleanup does not look behind (an image filter other than JPEG and JPEG 2000, /Crypt, an unknown name).</summary>
+        Other,
+
+        /// <summary>Plain bytes: no filter, or general filters only.</summary>
+        Plain,
+
+        /// <summary>A JPEG, alone or behind general filters.</summary>
+        Jpeg,
+
+        /// <summary>A JPEG 2000 codestream, alone or behind general filters.</summary>
+        Jpx,
+    }
+
+    /// <summary>
+    /// What a chain of filters (names expanded, as <see cref="Filters.StreamFilters.Chain"/> gives them) leaves: every filter but an image
+    /// filter at the end must be one the reader decodes into plain bytes — Flate, LZW, ASCIIHex, ASCII85, RunLength (ISO 32000-2, 7.4) or
+    /// Brotli. Before, only no filter or exactly one of Flate, LZW, ASCIIHex, ASCII85 (and DCT or JPX alone) was looked at: RunLength, Brotli,
+    /// chains and the abbreviated names went past the cleanup unseen, and the window counted none of them (docs/FEHLERGEDAECHTNIS.md, No. 1445).
+    /// </summary>
+    private static Content Of(List<(string Name, PdfDictionary? Parms)> chain)
+    {
+        if (chain.Count == 0) return Content.Plain;
+        for (var i = 0; i < chain.Count - 1; i++)
+            if (!General(chain[i].Name)) return Content.Other;
+        return chain[^1].Name switch
+        {
+            "DCTDecode" => Content.Jpeg,
+            "JPXDecode" => Content.Jpx,
+            var last when General(last) => Content.Plain,
+            _ => Content.Other,
+        };
+    }
+
+    private static bool General(string name) =>
+        name is "FlateDecode" or "LZWDecode" or "ASCIIHexDecode" or "ASCII85Decode" or "RunLengthDecode" or "BrotliDecode";
+
+    /// <summary>The decoded bytes of a stream with plain content: what the reader reads (a damaged stream as far as it is readable).</summary>
+    private static byte[] PlainData(PdfStream stream, PdfDocument doc) => doc.GetStreamData(stream);
+
+    /// <summary>
+    /// The JPEG or JPEG 2000 data of a stream: as stored if the image filter is its only filter, else decoded up to it as the reader reads it.
+    /// </summary>
+    private static byte[]? ImageData(PdfStream stream, PdfDocument doc, List<(string Name, PdfDictionary? Parms)> chain) =>
+        chain.Count == 1 ? doc.GetRawStreamData(stream) : doc.DecodeStream(stream) is { ImageFilter: not null } result ? result.Data : null;
 
     /// <summary>
     /// An ICC profile stream is not an image or form and has /N (1, 3 or 4) — or, whatever its /N, is named as a profile: by an ICCBased space
@@ -181,13 +224,30 @@ internal static class ObjectMetadata
         stream.Dictionary.ContainsKey(PdfName.Get("Length1")) || stream.Dictionary.GetName(PdfName.Subtype)?.Value is "Type1C" or "CIDFontType0C" or "OpenType";
 
     /// <summary>The stream with new, unfiltered data (the writer packs it again); /Length1 … stay valid, the length is the same.</summary>
-    private static PdfStream Decoded(PdfStream stream, byte[] data)
+    private static PdfStream Decoded(PdfStream stream, byte[] data) => new(WithoutFilters(stream.Dictionary), data);
+
+    /// <summary>An image whose general filters in front are decoded: it keeps only its image filter and that filter's parameters.</summary>
+    private static PdfStream AsImage(PdfStream stream, byte[] data, (string Name, PdfDictionary? Parms) image)
     {
-        var dict = Copy(stream.Dictionary);
+        var dict = WithoutFilters(stream.Dictionary);
+        dict.Set(PdfName.Filter, PdfName.Get(image.Name));
+        if (image.Parms is { } parms) dict.Set(PdfName.DecodeParms, parms);
+        return new PdfStream(dict, data);
+    }
+
+    /// <summary>
+    /// The dictionary without its filters, their parameters and /Length — also in the abbreviated form /F and /DP that the reader takes as the
+    /// filters (an /F that is a file specification names no filter and stays; <see cref="Filters.StreamFilters.Chain"/>).
+    /// </summary>
+    private static PdfDictionary WithoutFilters(PdfDictionary source)
+    {
+        var dict = Copy(source);
+        if (dict.Get(PdfName.Filter) is PdfNull && dict.Get(PdfName.Get("F")) is PdfName or PdfArray) dict.Remove(PdfName.Get("F"));
+        if (dict.Get(PdfName.DecodeParms) is PdfNull) dict.Remove(PdfName.DP);
         dict.Remove(PdfName.Filter);
         dict.Remove(PdfName.DecodeParms);
         dict.Remove(PdfName.Length);
-        return new PdfStream(dict, data);
+        return dict;
     }
 
     private static PdfStream WithRaw(PdfStream stream, byte[] data)
@@ -207,39 +267,76 @@ internal static class ObjectMetadata
     // ------------------------------------------------------------ JPEG
 
     /// <summary>
-    /// A JPEG without its metadata segments (up to the image data), or null if it has none: APP1 (EXIF, XMP), APP3–APP13 (among them
-    /// Photoshop/IPTC), APP15, COM, APP0 other than JFIF (JFXX previews), APP2 other than the colour profile — and the preview a JFIF segment
-    /// carries itself.
+    /// A JPEG without its metadata segments, or null if it has none: APP1 (EXIF, XMP), APP3–APP13 (among them Photoshop/IPTC), APP15, COM,
+    /// APP0 other than JFIF (JFXX previews), APP2 other than the colour profile — and the preview a JFIF segment carries itself. Segments
+    /// before every scan count, not only before the first (ITU-T T.81, B.2.1 and B.2.4: tables and miscellaneous segments may come before
+    /// each scan header); bytes before the start marker (S-A A14) and data behind the end marker (other images of the file, such as the
+    /// previews of a multi-picture file) go too; bytes between segments that are no marker (S-A A101) are passed over and stay
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1457). The segments are walked as the decoder walks them (<see cref="JpegDecoder.NextSegment"/>): an
+    /// EOI before the frame header ends table-specification data, not the image (ITU-T T.81, B.5), and SOI stands alone
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1529). Parts of a colour profile count before the first scan only (AUS-72), as the image information
+    /// takes them; one behind it belongs to no profile and goes (docs/FEHLERGEDAECHTNIS.md, No. 1539), as does an Adobe marker there, which sets
+    /// no colour transform (AUS-78; docs/FEHLERGEDAECHTNIS.md, No. 1542).
     /// </summary>
     internal static byte[]? Jpeg(ReadOnlySpan<byte> data)
     {
-        if (data.Length < 4 || data[0] != 0xFF || data[1] != 0xD8) return null;
+        // S-A A14: the decoder passes over bytes before the start marker within the first kilobyte
+        var soi = data[..Math.Min(data.Length, 1024)].IndexOf([(byte)0xFF, (byte)0xD8]);
+        if (soi < 0 || data.Length < soi + 4) return null;
         var drop = new List<(int Start, int End, byte[] Replacement)>();
+        if (soi > 0) drop.Add((0, soi, []));
         var profileParts = new List<(int Start, int End, int Number, int Count)>();
-        var at = 2;
-        while (at + 4 <= data.Length)
+        var at = soi + 2;
+        bool frame = false, scanned = false;
+        while (at + 2 <= data.Length)
         {
-            if (data[at] != 0xFF) return null;   // not a marker where one belongs: leave the file as it is
+            if (data[at] != 0xFF)
+            {
+                // not a marker where one belongs (entropy-coded data after a scan header or a restart marker, or bytes between segments,
+                // S-A A101): on to the next marker, the bytes stay
+                var next = JpegBits.NextMarker(data, at, data.Length);
+                if (next < 0) break;
+                at = next;
+                continue;
+            }
             var marker = data[at + 1];
             if (marker == 0xFF)
             {
                 at++;
                 continue;
             }
-            if (marker is 0x01 or >= 0xD0 and <= 0xD7)
+            // SOI, TEM and RSTm stand alone; an EOI before the frame header ends table-specification data in the abbreviated format, and the
+            // image that follows is read with their tables (ITU-T T.81, B.5 and clause 7, sentence 6)
+            if (marker is 0x00 or 0x01 or 0xD8 or >= 0xD0 and <= 0xD7 || marker == 0xD9 && !frame)
             {
                 at += 2;
                 continue;
             }
-            if (marker is 0xD9 or 0xDA) break;   // image data from here on
+            if (marker == 0xD9)
+            {
+                // the end of the image: what follows is no part of it (other images of the file, appended data) — only padding of white space
+                // and zeros stays
+                foreach (var b in data[(at + 2)..])
+                    if (b is not (0x00 or 0x09 or 0x0A or 0x0D or 0x20))
+                    {
+                        drop.Add((at + 2, data.Length, []));
+                        break;
+                    }
+                break;
+            }
+            if (at + 4 > data.Length) break;
             var length = data[at + 2] << 8 | data[at + 3];
-            if (length < 2 || at + 2 + length > data.Length) return null;
+            if (length < 2 || at + 2 + length > data.Length) break;   // a damaged length: the rest stays as it is
             var body = data.Slice(at + 4, length - 2);
+            frame |= JpegDecoder.IsFrame(marker);
+            var profilePart = marker == 0xE2 && JpegIccProfile.IsPart(body);
             var metadata = marker switch
             {
                 0xE0 => !body.StartsWith("JFIF\0"u8),
-                0xE2 => !body.StartsWith("ICC_PROFILE\0"u8),
-                0xEE => false,                                   // Adobe: colour transform
+                0xE2 => !body.StartsWith("ICC_PROFILE\0"u8) || profilePart && scanned,
+                // Adobe: the colour transform, fixed before the first scan — one behind it says nothing (AUS-78) and goes out like the parts of a
+                // profile there (docs/FEHLERGEDAECHTNIS.md, No. 1542)
+                0xEE => scanned,
                 >= 0xE1 and <= 0xEF => true,
                 0xFE => true,                                    // comment
                 _ => false,
@@ -249,7 +346,8 @@ internal static class ObjectMetadata
             // a cropped photo can show whole in it — the segment keeps its fields with a preview of 0 × 0 (docs/FEHLERGEDAECHTNIS.md, No. 960)
             else if (marker == 0xE0 && body.Length > 14)
                 drop.Add((at, at + 2 + length, [0xFF, 0xE0, 0x00, 0x10, .. body[..12], 0x00, 0x00]));
-            else if (marker == 0xE2 && body.Length >= 14) profileParts.Add((at, at + 2 + length, body[12], body[13]));
+            else if (profilePart) profileParts.Add((at, at + 2 + length, body[12], body[13]));
+            scanned |= marker == 0xDA;
             at += 2 + length;
         }
         JpegProfile(data, profileParts, drop);
@@ -270,83 +368,122 @@ internal static class ObjectMetadata
         return result;
     }
 
-    /// <summary>The most profile bytes an APP2 segment carries: a length field of 65 535 less itself, „ICC_PROFILE\0“, number and count.</summary>
-    private const int ProfileChunk = 65535 - 2 - 14;
-
     /// <summary>
     /// The colour profile of a JPEG cleaned (<see cref="Icc"/>): the segments put together in the order of their numbers (ICC.1, B.4; ITU-T T.872,
-    /// 6.5.1), cleaned, and written in place of the first one as numbered segments again, the others dropped — before, the segments stayed as
-    /// they were (No. 1133). Segments whose numbers do not make one profile (a number twice or missing, counts that differ), or whose bytes
-    /// together are no profile, give no reader a profile — PDF-Knead's decoder does not read them, the image is drawn in the colour space of the
-    /// PDF —, so they can only carry data: they are removed (before, they stayed as they were).
+    /// 6.5.1; <see cref="JpegIccProfile.Whole"/>), cleaned, and written in place of the first one as numbered segments again, the others dropped
+    /// (No. 1133). Segments whose numbers do not make one profile (a number twice or missing, counts that differ), or whose bytes together are no
+    /// profile, give no reader a profile — PDF-Knead's decoder does not read them, the image is drawn in the colour space of the PDF —, so they
+    /// can only carry data: they are removed.
     /// </summary>
     private static void JpegProfile(ReadOnlySpan<byte> data, List<(int Start, int End, int Number, int Count)> parts,
         List<(int Start, int End, byte[] Replacement)> drop)
     {
         if (parts.Count == 0) return;
-        if (parts.Any(p => p.Count != parts.Count) || !parts.Select(p => p.Number).Order().SequenceEqual(Enumerable.Range(1, parts.Count)))
-        {
-            foreach (var (start, end, _, _) in parts) drop.Add((start, end, []));
-            return;
-        }
-        var profile = new List<byte>();
-        foreach (var (start, end, _, _) in parts.OrderBy(p => p.Number)) profile.AddRange(data[(start + 18)..end]);
-        byte[] whole = [.. profile];
-        if (whole.Length < 132 || !whole.AsSpan(36, 4).SequenceEqual("acsp"u8))
+        if (JpegIccProfile.Whole(data, parts, long.MaxValue) is not { } whole)
         {
             foreach (var (start, end, _, _) in parts) drop.Add((start, end, []));
             return;
         }
         if (Icc(whole) is not { } clean) return;
-        var count = (clean.Length + ProfileChunk - 1) / ProfileChunk;
-        if (count > 255) return;
-        var segments = new List<byte>();
-        for (var i = 0; i < count; i++)
-        {
-            var part = clean.AsSpan(i * ProfileChunk, Math.Min(ProfileChunk, clean.Length - i * ProfileChunk));
-            var length = part.Length + 16;
-            segments.AddRange([0xFF, 0xE2, (byte)(length >> 8), (byte)length, .. "ICC_PROFILE\0"u8, (byte)(i + 1), (byte)count, .. part]);
-        }
+        var segments = JpegIccProfile.Segments(clean);
+        if (segments.Count == 0) return;
         var first = parts.MinBy(p => p.Start);
-        foreach (var (start, end, _, _) in parts) drop.Add((start, end, start == first.Start ? [.. segments] : []));
+        foreach (var (start, end, _, _) in parts) drop.Add((start, end, start == first.Start ? [.. segments.SelectMany(b => b)] : []));
     }
 
     // ------------------------------------------------------------ JPEG 2000
 
     /// <summary>
-    /// A JP2/JPX file or a bare codestream without its metadata, or null if it has none: the boxes XML, UUID, UUID info and intellectual
-    /// property rights at any level of the box structure — the top level and the superboxes —, and the comment segments of a contiguous
-    /// codestream (main header and tile-part headers). The lengths of the boxes around a removed part, the Psot of its tile-part and its entry
-    /// in TLM shrink with it. Before only the top level was cleaned; rights, comments and metadata inside
-    /// superboxes stayed (decided on 23.11.2026, L45 brought forward). The colour profile of a colour box is cleaned (<see cref="Icc"/>), its box
-    /// and the boxes around it shrink with it (No. 1133).
+    /// A JP2/JPX file or a bare codestream without its metadata, or null if it has none: the boxes XML, UUID, UUID info, intellectual
+    /// property rights, MPEG-7 and binary filter at any level of the box structure — the top level and the superboxes —, and the comment
+    /// segments of a contiguous codestream (main header and tile-part headers). The lengths of the boxes around a removed part, the Psot of its
+    /// tile-part and its entry in TLM shrink with it. Before only the top level was cleaned; rights, comments and metadata inside
+    /// superboxes stayed (decided on 23.11.2026, L45 brought forward). The colour profile of a colour box and the output profile of a Graphics
+    /// Technology Standard Output box are cleaned (<see cref="Icc"/>), their box and the boxes around it shrink with it (No. 1133, No. 1551).
+    /// What stays is to mean what it says: an association that loses its first box or keeps fewer than two goes whole, the image headers say
+    /// IPR 0 once every rights box is gone, a digital signature whose bytes change goes and one whose bytes only move follows them
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1551).
     /// </summary>
     internal static byte[]? Jpx(ReadOnlySpan<byte> data)
     {
-        var drop = new List<(int Start, int End)>();
-        var replace = new List<(int Start, int End, byte[] With)>();
-        var fields = new List<(int Position, int Size, int Start, int End)>();
+        var found = new JpxCleaning();
+        var drop = found.Drop;
+        var replace = found.Replace;
+        var fields = found.Fields;
         // a bare codestream (ISO 32000-2, 7.4.9 allows one in a JPXDecode stream): its comment segments all the same — before only a JP2/JPX
         // file was cleaned, and the comments of a bare codestream stayed (23.11.2026)
         var bare = data.Length >= 2 && data[0] == 0xFF && data[1] == 0x4F;
         if (bare) CodestreamComments(data, 0, data.Length, drop, fields);
         else if (data.Length < 12 || BinaryPrimitives.ReadUInt32BigEndian(data) != 12 || !data.Slice(4, 4).SequenceEqual("jP  "u8)
-                 || !MetadataParts(data, 0, data.Length, 0, drop, replace, fields)) return null;
+                 || !MetadataParts(data, 0, data.Length, 0, found)) return null;
         if (drop.Count + replace.Count == 0) return null;
         // the fragments of a Fragment Table or Cross-Reference box lie at offsets from the start of the file (ITU-T T.801, M.11.3, M.11.4):
         // a part a fragment points into stays, and every offset behind a removed part moves back by its length — before the boxes were cut out
         // and the fragments pointed at the wrong bytes, the image was destroyed (M2, ITU-T T.800 I.7, 23.11.2026)
         var lists = new List<int>();
         if (!bare) FragmentLists(data, 0, data.Length, 0, lists);
+        var fragments = new List<(ulong Start, ulong End)>();
+        var offsets = new List<(int Position, ulong Offset)>();
         foreach (var p in lists)
             for (var i = 0; i < BinaryPrimitives.ReadUInt16BigEndian(data[p..]); i++)
             {
                 var entry = p + 2 + 14 * i;
                 var offset = BinaryPrimitives.ReadUInt64BigEndian(data[entry..]);
-                var end = offset + BinaryPrimitives.ReadUInt32BigEndian(data[(entry + 8)..]);
-                drop.RemoveAll(d => offset < (ulong)d.End && end > (ulong)d.Start);
-                replace.RemoveAll(d => offset < (ulong)d.End && end > (ulong)d.Start);
+                fragments.Add((offset, offset + BinaryPrimitives.ReadUInt32BigEndian(data[(entry + 8)..])));
+                offsets.Add((entry, offset));
             }
+        bool Fragmented(int start, int end) => fragments.Exists(f => f.Start < (ulong)end && f.End > (ulong)start);
+        drop.RemoveAll(d => Fragmented(d.Start, d.End));
+        replace.RemoveAll(d => Fragmented(d.Start, d.End));
+        // the image headers say whether the file holds an Intellectual Property box (IPR, ITU-T T.800, I.5.3.1; ITU-T T.801, M.11.6): with
+        // every one removed they say 0, the one of the JP2 Header box and those of the Codestream Header boxes — before only the first did, and
+        // it said 0 also where a rights box stayed (docs/FEHLERGEDAECHTNIS.md, No. 1462, No. 1551). Behind a box whose length cannot be the
+        // walk does not know whether more rights follow: the fields stay
+        if (!bare && !found.Fault && found.Rights.Count > 0 && found.Rights.TrueForAll(r => Gone(r, r + 8)))
+            foreach (var ipr in found.Iprs)
+                if (data[ipr] != 0 && !Fragmented(ipr, ipr + 1)) replace.Add((ipr, ipr + 1, [0]));
+        // an association joins its first box with the others (ITU-T T.801, M.11.11): one that loses its first box means something else, one
+        // left with fewer than two means nothing — it goes whole, an inner one before the outer; a digital signature covers bytes of the file
+        // (M.11.17, Table M.51: all before it with Ptyp 0, OFF and LEN with Ptyp 1, LEN 0 to the end): where cleaning changes one of them it
+        // no longer holds and goes, which can change the bytes of another — before both stayed (docs/FEHLERGEDAECHTNIS.md, No. 1551)
+        var signatures = new List<(int Start, int End, int OffField)>();
+        for (var again = true; again;)
+        {
+            again = false;
+            foreach (var (start, end, body) in found.Associations.OrderBy(a => a.End - a.Start))
+            {
+                if (Gone(start, end) || Fragmented(start, end)) continue;
+                var children = new List<(int Start, int End)>();
+                for (var at = body; Filters.Jpx.JpxBoxes.Next(data, at, end, out var box) && !box.Fault; at = box.End) children.Add((at, box.End));
+                var kept = children.Count(c => !Gone(c.Start, c.End));
+                if (kept == children.Count || kept >= 2 && !Gone(children[0].Start, children[0].End)) continue;
+                DropWhole(start, end);
+                again = true;
+            }
+            signatures.Clear();
+            foreach (var (start, end, body) in found.Signatures)
+            {
+                if (Gone(start, end) || Fragmented(start, end)) continue;
+                // Styp, Ptyp, then OFF and LEN (8 bytes each) where Ptyp is 1; another Ptyp is reserved: no range known, any change counts
+                long first = 0, last = data.Length, offField = -1;
+                var ptyp = end - body >= 2 ? data[body + 1] : -1;
+                if (ptyp == 0) last = start;
+                else if (ptyp == 1 && end - body >= 18)
+                {
+                    var off = Math.Min(BinaryPrimitives.ReadUInt64BigEndian(data[(body + 2)..]), (ulong)data.Length);
+                    var len = BinaryPrimitives.ReadUInt64BigEndian(data[(body + 10)..]);
+                    first = (long)off;
+                    last = len == 0 || len > (ulong)data.Length - off ? data.Length : (long)(off + len);
+                    offField = body + 2;
+                }
+                if (Changes(first, last))
+                {
+                    DropWhole(start, end);
+                    again = true;
+                }
+                else if (offField >= 0) signatures.Add((start, end, (int)offField));
+            }
+        }
         // removed parts and replaced ones (a cleaned colour profile, No. 1133) together, in order; each shortens the file by what it gives up
         var cuts = drop.Select(d => (d.Start, d.End, With: Array.Empty<byte>())).Concat(replace).OrderBy(d => d.Start).ToList();
         if (cuts.Count == 0) return null;
@@ -382,60 +519,140 @@ internal static class ObjectMetadata
                 if (BinaryPrimitives.ReadUInt16BigEndian(data[(entry + 12)..]) != 0 || offset > (ulong)data.Length) continue;   // another file, or no place
                 BinaryPrimitives.WriteUInt64BigEndian(result.AsSpan((int)(entry - Before(entry))), offset - (ulong)Before((long)offset));
             }
+        // a signature whose bytes stay where they are relative to each other: OFF moves back by what was removed before them
+        foreach (var (_, _, offField) in signatures)
+        {
+            var off = BinaryPrimitives.ReadUInt64BigEndian(data[offField..]);
+            if (off > (ulong)data.Length || Before((long)off) == 0) continue;
+            BinaryPrimitives.WriteUInt64BigEndian(result.AsSpan((int)(offField - Before(offField))), off - (ulong)Before((long)off));
+        }
         return result;
+
+        // whether a part lies inside one that goes
+        bool Gone(int start, int end) => drop.Exists(d => d.Start <= start && d.End >= end);
+
+        // a box goes whole: what was to go or change inside it goes with it, and so do the length fields inside it
+        void DropWhole(int start, int end)
+        {
+            drop.RemoveAll(d => d.Start >= start && d.End <= end);
+            replace.RemoveAll(d => d.Start >= start && d.End <= end);
+            fields.RemoveAll(f => f.Position >= start && f.Position < end);
+            drop.Add((start, end));
+        }
+
+        // whether cleaning changes a byte from first to last: a part that goes or is replaced, a length field that shrinks with what goes
+        // inside its part, an offset of a fragment that moves back
+        bool Changes(long first, long last)
+        {
+            bool Shrinks(int start, int end) => drop.Exists(d => d.Start >= start && d.End <= end)
+                                                || replace.Exists(d => d.Start >= start && d.End <= end && d.End - d.Start != d.With.Length);
+            bool Moves(ulong offset) => drop.Exists(d => (ulong)d.End <= offset)
+                                        || replace.Exists(d => (ulong)d.End <= offset && d.End - d.Start != d.With.Length);
+            if (drop.Exists(d => d.Start < last && d.End > first) || replace.Exists(d => d.Start < last && d.End > first)) return true;
+            return fields.Exists(f => f.Position < last && f.Position + f.Size > first && Shrinks(f.Start, f.End))
+                   || offsets.Exists(o => o.Position < last && o.Position + 8 > first && Moves(o.Offset));
+        }
     }
 
-    /// <summary>Boxes that carry metadata only: XML, UUID, UUID info, intellectual property rights.</summary>
-    private static readonly string[] MetadataBoxes = ["xml ", "uuid", "uinf", "jp2i"];
+    /// <summary>What the walk through the boxes of a JPEG 2000 file finds for cleaning (<see cref="MetadataParts"/>).</summary>
+    private sealed class JpxCleaning
+    {
+        /// <summary>The parts that go.</summary>
+        public readonly List<(int Start, int End)> Drop = [];
+
+        /// <summary>The parts that are replaced: a cleaned profile, an IPR field.</summary>
+        public readonly List<(int Start, int End, byte[] With)> Replace = [];
+
+        /// <summary>The length fields of the boxes walked into and of the tile-parts, each with the part it measures.</summary>
+        public readonly List<(int Position, int Size, int Start, int End)> Fields = [];
+
+        /// <summary>Where each Intellectual Property box starts.</summary>
+        public readonly List<int> Rights = [];
+
+        /// <summary>The field IPR of each Image Header box.</summary>
+        public readonly List<int> Iprs = [];
+
+        /// <summary>Each Association box: its start, its end, the start of its contents.</summary>
+        public readonly List<(int Start, int End, int Body)> Associations = [];
+
+        /// <summary>Each Digital Signature box: its start, its end, the start of its contents.</summary>
+        public readonly List<(int Start, int End, int Body)> Signatures = [];
+
+        /// <summary>Whether the walk stopped at a box whose length cannot be: what lies behind it is not known.</summary>
+        public bool Fault;
+    }
+
+    /// <summary>
+    /// Boxes that carry metadata only: XML, UUID, UUID info, intellectual property rights, MPEG-7 binary (ITU-T T.801, M.11.19), binary
+    /// filter (M.11.14: a reader need not read it, so it holds nothing an image needs — its example is packed XML; before it stayed,
+    /// docs/FEHLERGEDAECHTNIS.md, No. 1551).
+    /// </summary>
+    private static readonly string[] MetadataBoxes = ["xml ", "uuid", "uinf", "jp2i", "mp7b", "bfil"];
 
     /// <summary>
     /// The metadata parts of the boxes from <paramref name="s"/> to <paramref name="e"/> (through the superboxes, at most eight deep, and into
-    /// a contiguous codestream), the colour profiles of colour boxes with their cleaned replacement (method 2 or 3, ITU-T T.800 I.5.3.3,
-    /// 15444-2 M.11.7.2; <see cref="Icc"/>), and the length fields of the boxes walked into; false if the structure is damaged.
+    /// a contiguous codestream), the colour profiles of colour boxes and the output profile of a Graphics Technology Standard Output box with
+    /// their cleaned replacement (method 2 or 3, ITU-T T.800 I.5.3.3, ITU-T T.801 M.11.7.2, M.11.15.1; <see cref="Icc"/>), the length fields of
+    /// the boxes walked into, the rights boxes, the IPR fields of the image headers, the associations and the digital signatures; false if
+    /// the structure is damaged.
     /// </summary>
-    private static bool MetadataParts(ReadOnlySpan<byte> data, int s, int e, int depth, List<(int Start, int End)> drop,
-        List<(int Start, int End, byte[] With)> replace, List<(int Position, int Size, int Start, int End)> fields)
+    private static bool MetadataParts(ReadOnlySpan<byte> data, int s, int e, int depth, JpxCleaning found)
     {
-        for (var at = s; at + 8 <= e;)
+        for (var at = s; Filters.Jpx.JpxBoxes.Next(data, at, e, out var box); at = box.End)
         {
-            long length = BinaryPrimitives.ReadUInt32BigEndian(data[at..]);
-            var header = 8;
-            (int Position, int Size)? field = (at, 4);
-            if (length == 1)
+            // a box whose length cannot be (LBox 2 to 7, XLBox below 16, beyond its superbox; ITU-T T.800, I.4) ends the walk there: what was
+            // found before it goes, the rest stays as it is — the decoder reads it cut to the end (S-A A134), but its true end is not known, and
+            // no length around it can be made right — before nothing went, and a name in an XML box before it stayed (docs/FEHLERGEDAECHTNIS.md,
+            // No. 1462); the header read as the decoder reads it (No. 1546)
+            if (box.Fault)
             {
-                if (at + 16 > e) return false;
-                length = (long)BinaryPrimitives.ReadUInt64BigEndian(data[(at + 8)..]);
-                header = 16;
-                field = (at + 8, 8);
+                found.Fault = true;
+                break;
             }
-            else if (length == 0)
+            var field = box.LengthField;
+            var type = Ascii(box.Type);
+            int cs = box.Start, ce = box.End;
+            if (MetadataBoxes.Contains(type))
             {
-                length = e - at;   // to the end: no length to change
-                field = null;
+                found.Drop.Add((at, ce));
+                if (type == "jp2i") found.Rights.Add(at);
             }
-            // compared without adding: an XLBox near 2^63 ran the sum over (as FG 1030)
-            if (length < header || length > e - at) return false;
-            var type = System.Text.Encoding.ASCII.GetString(data.Slice(at + 4, 4));
-            int cs = at + header, ce = at + (int)length;
-            if (MetadataBoxes.Contains(type)) drop.Add((at, ce));
+            // the Desired Reproductions box holds what the image is to be shown with, its UUID boxes among them (ITU-T T.801, M.11.15): not
+            // cleaned of its boxes — before its UUID boxes went as metadata (docs/FEHLERGEDAECHTNIS.md, No. 1462) —, but the output profile of
+            // its Graphics Technology Standard Output box (M.11.15.1) is cleaned like the profile of a colour box: it can name the maker and
+            // model of a device — before it stayed (No. 1551)
+            else if (type == "drep")
+            {
+                if (field is { } f) found.Fields.Add((f.Position, f.Size, at, ce));
+                for (var inner = cs; Filters.Jpx.JpxBoxes.Next(data, inner, ce, out var child) && !child.Fault; inner = child.End)
+                {
+                    if (child.Type != 0x6774736F || child.End - child.Start <= 132 || Icc(data[child.Start..child.End].ToArray()) is not { } output)
+                        continue;   // gtso
+                    if (child.LengthField is { } g) found.Fields.Add((g.Position, g.Size, inner, child.End));
+                    found.Replace.Add((child.Start, child.End, output));
+                }
+            }
             else if ((Superboxes.Contains(type) || type == "res ") && depth < PdfLimits.MaxJpxBoxNesting)
             {
-                if (field is { } f) fields.Add((f.Position, f.Size, at, ce));
-                if (!MetadataParts(data, cs, ce, depth + 1, drop, replace, fields)) return false;
+                if (field is { } f) found.Fields.Add((f.Position, f.Size, at, ce));
+                if (type == "asoc") found.Associations.Add((at, ce, cs));
+                if (!MetadataParts(data, cs, ce, depth + 1, found)) return false;
             }
             // the profile of a colour box (method, precedence, approximation, then the profile to the end of the box): cleaned like a profile
             // stream, the box shrinks with it — before, it stayed as it was (No. 1133)
             else if (type == "colr" && ce - cs > 3 + 132 && data[cs] is 2 or 3 && Icc(data[(cs + 3)..ce].ToArray()) is { } clean)
             {
-                if (field is { } f) fields.Add((f.Position, f.Size, at, ce));
-                replace.Add((cs + 3, ce, clean));
+                if (field is { } f) found.Fields.Add((f.Position, f.Size, at, ce));
+                found.Replace.Add((cs + 3, ce, clean));
             }
+            // the field IPR of an image header (ITU-T T.800, I.5.3.1: its 14th byte), of the JP2 Header box or of a Codestream Header box
+            else if (type == "ihdr" && ce - cs >= 14) found.Iprs.Add(cs + 13);
+            else if (type == "chck") found.Signatures.Add((at, ce, cs));
             else if (type == "jp2c")
             {
-                if (field is { } f) fields.Add((f.Position, f.Size, at, ce));
-                CodestreamComments(data, cs, ce, drop, fields);
+                if (field is { } f) found.Fields.Add((f.Position, f.Size, at, ce));
+                CodestreamComments(data, cs, ce, found.Drop, found.Fields);
             }
-            at = ce;
         }
         return true;
     }
@@ -455,12 +672,22 @@ internal static class ObjectMetadata
         var comments = new List<(int, int)>();
         var lengthsListed = false;
         var tlmFits = true;
-        var tlm = new List<(int Index, List<(int Position, int Size)> Entries)>();
+        // each TLM segment by Ztlm: where its entries start, how many, ST and the size of Ptlm — the entries themselves only once their number
+        // fits the tile-parts: 256 segments list up to some 8.4 million, which took about sixteen times the memory of the codestream for a
+        // codestream that cannot have so many tile-parts (docs/FEHLERGEDAECHTNIS.md, No. 1551)
+        var tlm = new List<(int Index, int First, int Count, int St, int Size)>();
         var p = s + 2;
         while (p + 4 <= e)
         {
             var marker = BinaryPrimitives.ReadUInt16BigEndian(data[p..]);
             if (marker == 0xFF90) break;
+            // the reserved markers 0xFF30 to 0xFF3F have no length (ITU-T T.800, A.1.2, sentence 4, and A.1.3, sentence 4): two bytes — before
+            // a length was read behind them and the comments behind stayed (docs/FEHLERGEDAECHTNIS.md, No. 1462)
+            if (marker is >= 0xFF30 and <= 0xFF3F)
+            {
+                p += 2;
+                continue;
+            }
             int length = BinaryPrimitives.ReadUInt16BigEndian(data[(p + 2)..]);
             if (length < 2 || length > e - p - 2) return;
             if (marker == 0xFF64) comments.Add((p, p + 2 + length));
@@ -473,18 +700,12 @@ internal static class ObjectMetadata
                 var size = (data[p + 5] & 0x40) != 0 ? 4 : 2;
                 var step = st + size;
                 int index = data[p + 4];
-                if (st == 3 || (length - 4) % step != 0 || tlm.Any(t => t.Index == index)) tlmFits = false;
-                else
-                {
-                    var entries = new List<(int, int)>();
-                    for (var at = p + 6; at + step <= p + 2 + length; at += step) entries.Add((at + st, size));
-                    tlm.Add((index, entries));
-                }
+                if (st == 3 || (length - 4) % step != 0 || tlm.Exists(t => t.Index == index)) tlmFits = false;
+                else tlm.Add((index, p + 6, (length - 4) / step, st, size));
             }
             p += 2 + length;
         }
         drop.AddRange(comments);
-        var listed = tlm.OrderBy(t => t.Index).SelectMany(t => t.Entries).ToList();
         var parts = new List<(int Sot, int End, bool Last, List<(int, int)> Comments)>();
         var complete = false;
         while (p + 12 <= e && BinaryPrimitives.ReadUInt16BigEndian(data[p..]) == 0xFF90)
@@ -499,6 +720,11 @@ internal static class ObjectMetadata
             {
                 var marker = BinaryPrimitives.ReadUInt16BigEndian(data[q..]);
                 if (marker == 0xFF93) break;
+                if (marker is >= 0xFF30 and <= 0xFF3F)
+                {
+                    q += 2;
+                    continue;
+                }
                 int length = BinaryPrimitives.ReadUInt16BigEndian(data[(q + 2)..]);
                 if (length < 2 || length > partEnd - q - 2) break;
                 if (marker == 0xFF64) inPart.Add((q, q + 2 + length));
@@ -508,7 +734,10 @@ internal static class ObjectMetadata
             p = partEnd;
             if (last || p + 2 > e || BinaryPrimitives.ReadUInt16BigEndian(data[p..]) == 0xFFD9) { complete = true; break; }
         }
-        if (lengthsListed && !(tlmFits && complete && listed.Count == parts.Count)) return;
+        if (lengthsListed && !(tlmFits && complete && tlm.Sum(t => (long)t.Count) == parts.Count)) return;
+        var listed = new List<(int Position, int Size)>(lengthsListed ? parts.Count : 0);
+        foreach (var t in tlm.OrderBy(t => t.Index))
+            for (var i = 0; i < t.Count; i++) listed.Add((t.First + i * (t.St + t.Size) + t.St, t.Size));
         for (var i = 0; i < parts.Count; i++)
         {
             var (sot, end, last, inPart) = parts[i];
@@ -530,26 +759,25 @@ internal static class ObjectMetadata
     /// <paramref name="e"/>, through the superboxes (at most eight deep) and the Cross-Reference boxes.</summary>
     private static void FragmentLists(ReadOnlySpan<byte> data, int s, int e, int depth, List<int> found)
     {
-        for (var at = s; at + 8 <= e && depth < PdfLimits.MaxJpxBoxNesting;)
+        // every list the decoder reads, also in a box whose length reaches beyond its end (read cut, S-A A134): a list not found keeps offsets
+        // that point behind a removed part — before the walk stopped at such a box, and the fragments of a file cut short pointed at the wrong
+        // bytes after cleaning (docs/FEHLERGEDAECHTNIS.md, No. 1546)
+        for (var at = s; depth < PdfLimits.MaxJpxBoxNesting && Filters.Jpx.JpxBoxes.Next(data, at, e, out var box); at = box.End)
         {
-            long length = BinaryPrimitives.ReadUInt32BigEndian(data[at..]);
-            var header = 8;
-            if (length == 1)
-            {
-                if (at + 16 > e) return;
-                length = (long)BinaryPrimitives.ReadUInt64BigEndian(data[(at + 8)..]);
-                header = 16;
-            }
-            else if (length == 0) length = e - at;
-            if (length < header || length > e - at) return;
-            var type = System.Text.Encoding.ASCII.GetString(data.Slice(at + 4, 4));
-            int cs = at + header, ce = at + (int)length;
+            var type = Ascii(box.Type);
+            int cs = box.Start, ce = box.End;
             if (type == "flst" && ce - cs >= 2 && ce - cs >= 2 + 14L * BinaryPrimitives.ReadUInt16BigEndian(data[cs..])) found.Add(cs);
             else if (type == "cref" && ce - cs > 4) FragmentLists(data, cs + 4, ce, depth + 1, found);
             else if (Superboxes.Contains(type)) FragmentLists(data, cs, ce, depth + 1, found);
-            at = ce;
         }
     }
+
+    /// <summary>A box type as its four characters.</summary>
+    private static string Ascii(uint type) =>
+        string.Create(4, type, static (chars, t) =>
+        {
+            for (var i = 0; i < 4; i++) chars[i] = (char)(byte)(t >> (24 - 8 * i));
+        });
 
     // ------------------------------------------------------------ ICC
 

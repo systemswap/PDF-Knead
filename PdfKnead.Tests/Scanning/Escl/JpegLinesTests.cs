@@ -50,6 +50,22 @@ public sealed class JpegLinesTests
         Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 1 << 20);
     }
 
+    /// <summary>
+    /// The segments as the decoder walks them (S-A A14, S-A A101): bytes before the start marker and between two segments of the header leave
+    /// the count as it is for the clean data (docs/FEHLERGEDAECHTNIS.md, No. 1531).
+    /// </summary>
+    [Fact]
+    public void BytesBeforeTheStartAndBetweenSegments_CountedAsTheDecoderReadsThem()
+    {
+        var jpeg = FakeScanner.Image(64, 64, true);
+        var second = 4 + (jpeg[4] << 8 | jpeg[5]);
+        Assert.Equal(0xFF, jpeg[second]);
+        byte[] loose = [0x0D, 0x0A, .. jpeg.AsSpan(0, second), 0x00, 0x20, 0x0A, .. jpeg.AsSpan(second)];
+        Assert.Equal((64, 64), JpegLines.Count(jpeg, jpeg.Length));
+        Assert.Equal((64, 64), JpegLines.Count(loose, loose.Length));
+        Assert.Equal((64, 64), (JpegDecoder.Decode(loose).Width, JpegDecoder.Decode(loose).Height));
+    }
+
     [Fact]
     public void Fuzz_NeverThrowsNeverSlow()
     {

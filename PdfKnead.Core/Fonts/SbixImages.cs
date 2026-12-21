@@ -34,6 +34,9 @@ internal sealed class SbixImages : IGlyphImages
     /// <inheritdoc/>
     public int PixelsPerEm { get; }
 
+    /// <inheritdoc/>
+    public bool UnknownCriticalChunk { get; private set; }
+
     /// <summary>Reads the strike list of the font.</summary>
     /// <param name="font">The font.</param>
     /// <returns>The source, or null if the font has no usable sbix table.</returns>
@@ -99,6 +102,7 @@ internal sealed class SbixImages : IGlyphImages
         }
         catch (Exception e) when (e is InvalidDataException or IOException)
         {
+            UnknownCriticalChunk |= PngDecoder.IsUnknownCriticalChunk(e);
             return null;
         }
     }

@@ -279,7 +279,7 @@ public sealed partial class M6NormTests
     public void JpxIccProfile_CleanedInItsColourBox()
     {
         var profile = E5_WithOrigin(RIcc_MatrixProfile(("desc", TIcc_Mluc(("enUS", "Beispielprofil"))), ("dmnd", E5_Text("HERSTELLERGEHEIM"))));
-        byte[] codestream = [0xFF, 0x4F, 0xFF, 0x51, 0, 2, 1, 2, 3, 0xFF, 0xD9];
+        var codestream = JpxRobustTests.Codestream(0, 16, 16, 3, 1, 0, 1, 0);
         byte[] ihdr = [.. TIcc_U32(16), .. TIcc_U32(16), 0, 3, 7, 7, 0, 0];
         var file = (byte[])[.. E5_Box("jP  ", [0x0D, 0x0A, 0x87, 0x0A]), .. E5_Box("ftyp", "jp2 "u8.ToArray(), TIcc_U32(0), "jp2 "u8.ToArray()),
             .. E5_Box("jp2h", E5_Box("ihdr", ihdr), E5_Box("colr", [2, 0, 0], profile)), .. E5_Box("jp2c", codestream)];

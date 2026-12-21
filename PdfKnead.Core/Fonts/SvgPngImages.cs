@@ -49,6 +49,9 @@ internal sealed partial class SvgPngImages : IGlyphImages
     /// <inheritdoc/>
     public int PixelsPerEm { get; }
 
+    /// <inheritdoc/>
+    public bool UnknownCriticalChunk { get; private set; }
+
     /// <summary>Reads the document list and takes the resolution from the first documents with a PNG image.</summary>
     /// <param name="font">The font.</param>
     /// <returns>The source, or null if the font has no SVG table or none of its first documents is a single PNG image.</returns>
@@ -108,6 +111,7 @@ internal sealed partial class SvgPngImages : IGlyphImages
         }
         catch (Exception e) when (e is InvalidDataException or IOException)
         {
+            UnknownCriticalChunk |= PngDecoder.IsUnknownCriticalChunk(e);
             return null;
         }
     }
@@ -164,8 +168,10 @@ internal sealed partial class SvgPngImages : IGlyphImages
             var (sx, sy) = (rootWidth > 0 ? _unitsPerEm / rootWidth : 1, rootHeight > 0 ? _unitsPerEm / rootHeight : 1);
             (x, w, y, h) = (x * sx, w * sx, y * sy, h * sy);
         }
+        // the scheme and the media type of a data address do not tell letter case apart (RFC 3986, 3.1; RFC 2045, 5.1), nor does the name
+        // of the encoding (RFC 2045, 6.1): one written in capitals is the same picture (docs/FEHLERGEDAECHTNIS.md, No. 1470)
         const string prefix = "data:image/png;base64,";
-        if (!(w > 0 && h > 0) || !double.IsFinite(x) || !double.IsFinite(y) || href is null || !href.StartsWith(prefix, StringComparison.Ordinal))
+        if (!(w > 0 && h > 0) || !double.IsFinite(x) || !double.IsFinite(y) || href is null || !href.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             return null;
         try
         {

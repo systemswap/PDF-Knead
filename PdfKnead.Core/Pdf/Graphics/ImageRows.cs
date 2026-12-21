@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using PdfKnead.Core.Pdf.Document;
 using PdfKnead.Core.Pdf.Filters;
 using PdfKnead.Core.Pdf.Objects;
@@ -20,11 +19,26 @@ internal sealed class ImageRows : IRowSource, IDisposable
     private readonly int _bpp;
     private readonly byte[] _previous;
     private readonly byte[] _filtered;
+    private readonly PdfDocument? _doc;
+    private readonly byte[]? _zlib;
+    private readonly DecoderInput? _input;
+    private long _produced;
+    private uint _adler = 1;
+    private bool _ended;
+    private bool _truncated;
 
-    private ImageRows(Stream? stream, byte[]? data, int rowBytes, int predictor, int bpp)
+    /// <summary>At most this many bytes behind the rows read are unpacked on <see cref="Dispose"/> to reach the Adler-32 sum: a reader
+    /// that stops early (a part of the image) does not unpack the rest.</summary>
+    private const int MaxTail = 64 << 10;
+
+    private ImageRows(Stream? stream, byte[]? data, int rowBytes, int predictor, int bpp, PdfDocument? doc = null, byte[]? zlib = null,
+        DecoderInput? input = null)
     {
         _stream = stream;
+        _input = input;
         _data = data;
+        _doc = doc;
+        _zlib = zlib;
         _rowBytes = rowBytes;
         _predictor = predictor;
         _bpp = bpp;
@@ -32,8 +46,26 @@ internal sealed class ImageRows : IRowSource, IDisposable
         _filtered = new byte[predictor >= 10 ? rowBytes + 1 : 0];
     }
 
-    /// <summary>The data ended too early or was damaged (the rest is filled with 0).</summary>
-    public bool Truncated { get; private set; }
+    /// <summary>
+    /// The data ended too early or was damaged (the rest is filled with 0). Damage of a Flate stream is reported to the document as the whole
+    /// stream reports it (<see cref="PdfDocument.DecodeStream"/>) — the header, the Deflate data, a predictor value Table 8 of ISO 32000-2 does
+    /// not assign, a row tag Table 9 does not know and the Adler-32 sum (RFC 1950, 2.3), checked where the end of the stream is reached:
+    /// before, the rows reported nothing and never checked the sum, so a large image with damaged data showed without a note
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1411).
+    /// </summary>
+    public bool Truncated
+    {
+        get => _truncated;
+        private set
+        {
+            if (value && !_truncated)
+            {
+                _doc?.AddProblem(Tr.T("Mindestens ein Datenstrom ist beschädigt und nur teilweise lesbar."));
+                Filters.DamageTrace.Note();
+            }
+            _truncated |= value;
+        }
+    }
 
     /// <summary>
     /// Row reader for an image data stream; null if the filter chain is not suitable for it
@@ -62,13 +94,19 @@ internal sealed class ImageRows : IRowSource, IDisposable
         }
 
         var raw = doc.GetRawStreamData(stream);
+        // an empty stream: no rows and no damage, as the whole stream reads it (S-A A313)
+        if (raw.Length == 0) return new ImageRows(null, [], rowBytes, 1, 1, doc);
         var skip = Flate.DataStart(raw, out var unusual);
-        if (skip < 0) return new ImageRows(null, [], rowBytes, 1, 1) { Truncated = true };
-        var deflate = new DeflateStream(new MemoryStream(raw, skip, raw.Length - skip, writable: false), CompressionMode.Decompress);
-        return new ImageRows(deflate, null, rowBytes, predictor, bpp) { Truncated = !valid || unusual };
+        if (skip < 0) return new ImageRows(null, [], rowBytes, 1, 1, doc) { Truncated = true };
+        var input = new DecoderInput(raw, skip, raw.Length - skip);
+        return new ImageRows(Flate.Open(input), null, rowBytes, predictor, bpp, doc, raw, input) { Truncated = !valid || unusual };
     }
 
-    /// <summary>Reads the next row into the first row-length bytes of <paramref name="row"/>; false if no more data arrived.</summary>
+    /// <summary>
+    /// Reads the next row into the first row-length bytes of <paramref name="row"/>; false if no more data arrived. A last row the data do not
+    /// fill is reversed as far as its bytes go, as the whole stream reverses it, and its missing bytes stay 0 (docs/FEHLERGEDAECHTNIS.md,
+    /// No. 1414; S-A A314); the image lacks them, which <see cref="Truncated"/> reports.
+    /// </summary>
     public bool Read(Span<byte> row)
     {
         row = row[.._rowBytes];
@@ -78,12 +116,14 @@ internal sealed class ImageRows : IRowSource, IDisposable
             if (got == 0) return false;
             _filtered.AsSpan(1, _rowBytes).CopyTo(row);
             if (!Predictor.PngRow(_filtered[0], row, _previous, _bpp)) Truncated = true;   // a tag ISO 32000-2, Table 9 does not know (No. 1009, S-A A118)
+            row[Math.Max(0, got - 1)..].Clear();
             row.CopyTo(_previous);
             return true;
         }
-        if (Fill(row) == 0) return false;
+        var have = Fill(row);
+        if (have == 0) return false;
         if (_predictor == 2)
-            for (var i = _bpp; i < row.Length; i++) row[i] += row[i - _bpp];
+            for (var i = _bpp; i < have; i++) row[i] += row[i - _bpp];
         return true;
     }
 
@@ -100,19 +140,28 @@ internal sealed class ImageRows : IRowSource, IDisposable
         }
         else
         {
+            var asked = 0;
             try
             {
-                while (got < buffer.Length)
+                while (got < buffer.Length && !_ended)
                 {
-                    var read = _stream!.Read(buffer[got..]);
-                    if (read == 0) break;
+                    asked = Math.Min(buffer.Length - got, DecoderInput.ReadSize);
+                    var read = _stream!.Read(buffer.Slice(got, asked));
+                    if (read == 0) End();
                     got += read;
+                    _produced += read;
+                    _input?.Confirm();
                 }
             }
             catch (InvalidDataException)
             {
                 Truncated = true;
+                _ended = true;
+                // the bytes of the failing read up to the damage, as the whole stream keeps them (S-A A09; docs/FEHLERGEDAECHTNIS.md, No. 1426)
+                if (_input is not null)
+                    got += _input.Salvage(Flate.Open, static e => e is InvalidDataException, _produced, buffer.Slice(got, asked));
             }
+            _adler = Flate.Adler32(buffer[..got], _adler);
         }
         if (got < buffer.Length)
         {
@@ -122,5 +171,35 @@ internal sealed class ImageRows : IRowSource, IDisposable
         return got;
     }
 
-    public void Dispose() => _stream?.Dispose();
+    /// <summary>The end of the Deflate data: the Adler-32 sum of all unpacked bytes must follow (RFC 1950, 2.2, as for the whole stream,
+    /// S-A A71, S-A A108).</summary>
+    private void End()
+    {
+        _ended = true;
+        if (_zlib is not null && !Flate.Checked(_zlib, _adler)) Truncated = true;
+    }
+
+    /// <summary>Unpacks up to <see cref="MaxTail"/> bytes behind the rows read to check the sum where the end is that near, then releases
+    /// the stream.</summary>
+    public void Dispose()
+    {
+        if (_stream is not null && !_ended)
+        {
+            var tail = new byte[4096];
+            try
+            {
+                for (var left = MaxTail; left > 0 && !_ended; left -= tail.Length)
+                {
+                    var read = _stream.Read(tail);
+                    if (read == 0) End();
+                    else _adler = Flate.Adler32(tail.AsSpan(0, read), _adler);
+                }
+            }
+            catch (InvalidDataException)
+            {
+                Truncated = true;
+            }
+        }
+        _stream?.Dispose();
+    }
 }

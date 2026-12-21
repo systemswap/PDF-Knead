@@ -96,7 +96,6 @@ public sealed class PdfFeaturesTests
     private static readonly (string File, string Line, string Reason)[] Exceptions =
     [
         ("PdfKnead.Core/Pdf/Document/PdfDocument.cs", "NewerThanKnown(PdfVersion version) =>", "Rechnen: neuer als die neueste Fassung, die das Programm kennt"),
-        ("PdfKnead.Core/Pdf/Writing/PdfWriter.cs", "MergeVersion(IEnumerable<PdfVersion> versions) =>", "Rechnen: die Fassung einer zusammengeführten Datei"),
         ("PdfKnead.Core/Pdf/Writing/PdfWriter.cs", "if (_target.Version >= PdfVersion.V20 || _pdfA is not null || version <=", "Rechnen: über der neuesten Fassung wird nichts verlangt"),
         ("PdfKnead.Core/Pdf/Writing/PdfWriter.cs", ": part == 1 && _target.Version > PdfVersion.V14 ||", "Regel des Profils: die Fassungen, die ein Teil von PDF/A zulässt (U10)"),
         ("PdfKnead.Core/Pdf/Writing/PdfWriter.cs", "if (part >= 2 && _target.Version < PdfVersion.V20) Break(", "Regel des Profils: PDF/UA-2 setzt PDF 2.0 voraus (U10)"),

@@ -36,6 +36,7 @@ public static partial class PdfWriter
         /// </summary>
         private const int MaxDuplicateKeyDepth = 24;
 
+        // written only with the option „Brotli“: an extension outside Table 6 of ISO 32000-2, the window warns about readers (S-B B70)
         private static readonly PdfName BrotliDecode = PdfName.Get("BrotliDecode");
 
         /// <summary>Checksum (content) → new number: the same image or font only once in the file.</summary>

@@ -70,7 +70,7 @@ public static partial class PdfWriter
         /// <summary>The value an entry of <see cref="LookKeys"/> has when it is missing; null where none can be written.</summary>
         private static PdfObject? LookDefault(PdfName key) => key.Value is "Ff" or "Q" ? PdfInteger.Of(0) : null;
 
-        /// <summary>The scripts of a field (ISO 32000-2, 12.7.5.3, Table 197): the rest of /AA belongs to the widget.</summary>
+        /// <summary>The scripts of a field (ISO 32000-2, 12.6.3, Table 199): the rest of /AA belongs to the widget.</summary>
         private static readonly HashSet<string> FieldTriggers = new(["K", "F", "V", "C"], StringComparer.Ordinal);
 
         /// <summary>

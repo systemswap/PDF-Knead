@@ -1224,12 +1224,12 @@ public sealed partial class JpxTests
             }
         }
 
-        private static int FloorLog2(int v) => 31 - int.LeadingZeroCount(v);
+        internal static int FloorLog2(int v) => 31 - int.LeadingZeroCount(v);
 
-        private static int BitLength(int v) => 32 - int.LeadingZeroCount(v);
+        internal static int BitLength(int v) => 32 - int.LeadingZeroCount(v);
 
         /// <summary>Table B.4: the codeword of the number of coding passes.</summary>
-        private static void PassCount(RawWriter w, int n)
+        internal static void PassCount(RawWriter w, int n)
         {
             if (n == 1) w.Bit(0);
             else if (n == 2) w.Bits(0b10, 2);

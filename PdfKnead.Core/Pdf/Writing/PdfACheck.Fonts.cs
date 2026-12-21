@@ -204,7 +204,7 @@ public static partial class PdfACheck
                 Add(PdfARules.FontSubtype, Tr.T("Die Schrift „{0}“ hat eine Art, die ISO 32000 nicht kennt (/Subtype {1}).", name, kind ?? "–"));
             if (program is not null && cid.GetDictionary(PdfName.Get("FontDescriptor")) is { } cidDescriptor) CidSetRule(font, cid, cidDescriptor, name);
             if (program is { } p && !ProgramForm(p.Key, p.Stream, kind)) ProgramFormFault(p.Key, p.Stream, name);
-            // a stream or the name Identity (ISO 32000-1, 9.7.4.2, Table 117); PDF/A-1 (6.3.3.2) asks it of every such font that draws text
+            // a stream or the name Identity (ISO 32000-1, 9.7.4.2 and 9.7.4.1, Table 117); PDF/A-1 (6.3.3.2) asks it of every such font that draws text
             // (judged once all pages are read), the other parts of every one with an embedded program
             if (kind == "CIDFontType2" && cid.Get(PdfName.Get("CIDToGIDMap")) is not (PdfStream or PdfName { Value: "Identity" }))
             {

@@ -302,8 +302,8 @@ public sealed partial class DocumentViewModel : ObservableObject, IDisposable
             Add("Erstellt am", info.Created?.ToLocalTime().ToString("g", Tr.Culture));
             Add("Geändert am", info.Modified?.ToLocalTime().ToString("g", Tr.Culture));
             Add("PDF-Version", PdfVersion);
-            // what the file says it conforms to — its own statements, not checked (PDF/A, PDF/UA, declarations)
-            if (Claims() is { } claims) Add("Kennzeichnungen", Tr.T("{0} — Angaben der Datei, nicht geprüft", claims.Summary));
+            // what the file says it conforms to — its own statements, not checked (PDF/A, PDF/UA, PDF/X, PDF/E, PDF/VT, declarations)
+            if (Claims() is { } claims) Add("Kennzeichnungen", claims.NotChecked);
             Add("Seiten", PageCount.ToString(Tr.Culture));
             if (Pages.Count > 0)
             {

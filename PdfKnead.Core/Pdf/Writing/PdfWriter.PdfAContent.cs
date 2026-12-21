@@ -219,12 +219,13 @@ public static partial class PdfWriter
             // (also a content stream with marked content that becomes artifact content, 6.5 f)
             var rewrite = usage.Rewrites.Contains(stream) || _pdfA.ArtifactMcidsByStream.ContainsKey(stream);
             if (stream.Dictionary.GetName(PdfName.Subtype)?.Value == "Image" && PdfAImage(stream, source, dict) is { } image) return image;
-            // an embedded file names its kind as a MIME type (parts 3 and 4: 6.8, ISO 19005-4, 6.9): a PDF as such, anything else as unknown data
-            if (PdfARules.AttachmentMime.Id(_pdfA!.Part) is not null && EmbeddedFiles(source).Contains(stream) &&
-                (stream.Dictionary.GetName(PdfName.Subtype) is not { } mime || !PdfACheck.MimeType(mime.Value)))
+            // an embedded file names its kind as a MIME type (parts 3 and 4: 6.8, ISO 19005-4, 6.9): the stated one without its
+            // parameters, otherwise what the data shows (MediaType.ForEmbeddedFile; docs/FEHLERGEDAECHTNIS.md, No. 1386)
+            if (PdfARules.AttachmentMime.Id(_pdfA!.Part) is not null && EmbeddedFiles(source).Contains(stream)
+                && stream.Dictionary.GetName(PdfName.Subtype)?.Value is var stated && (stated is null || stated.Contains(';') || !MediaType.IsMediaType(stated)))
             {
                 dict = Clone(dict);
-                dict.Set(PdfName.Subtype, PdfName.Get(EmbeddedData(stream, source).AsSpan().StartsWith("%PDF-"u8) ? "application/pdf" : "application/octet-stream"));
+                dict.Set(PdfName.Subtype, PdfName.Get(MediaType.ForEmbeddedFile(stated, stated is not null && MediaType.IsMediaType(stated) ? [] : EmbeddedData(stream, source))));
                 typed = true;
             }
             // a CFF program whose font name is no ASCII (ISO 19005-2, 6.1.8)
@@ -277,12 +278,13 @@ public static partial class PdfWriter
                 // a form, pattern or appearance nested too deep: what moves into forms of its own gets them in its resources
                 var drawnWith = borrowed ?? stream.Dictionary.GetDictionary(PdfName.Resources) ?? usage.PageResources.GetValueOrDefault(stream);
                 var nests = usage.Deep.Contains(stream) && stream.Dictionary.HasValue(PdfName.Get("BBox")) ? new List<(PdfName, byte[])>() : null;
-                // PDF/A-4: inline images over 4 096 bytes become image XObjects in the resources the stream draws with, now its own — a glyph
-                // procedure's go where its plan says (the font's resources or its own; docs/FEHLERGEDAECHTNIS.md, No. 1131)
+                // inline images whose filter an inline image may not carry, and in PDF/A-4 those over 4 096 bytes, become image XObjects in the
+                // resources the stream draws with, now its own — a glyph procedure's go where its plan says (the font's resources or its own;
+                // docs/FEHLERGEDAECHTNIS.md, No. 1131, 1458)
                 var glyph = GlyphPlanOf(source.Doc, stream);
                 // (only a form or a tiling pattern, whose resources these are: a page's content goes through PdfAContent, a glyph procedure
                 // through its plan — given resources of its own, it would no longer draw with the font's)
-                var placed = _pdfA.Part.Part() == 4 && glyph is null &&
+                var placed = glyph is null &&
                              (stream.Dictionary.GetName(PdfName.Subtype)?.Value == "Form" || stream.Dictionary.ContainsKey(PdfName.Get("PatternType")))
                     ? new List<(PdfName Name, PdfStream Image)>() : null;
                 var data = ContentConformance.Rewrite(decoded.Data, RewriteOptions(drawnWith, source.Doc, missing, nests, MarksFor(stream, null), ArtifactsFor(stream, null),
@@ -319,23 +321,18 @@ public static partial class PdfWriter
         /// The content of a page made of several streams as one stream written anew (<see cref="ContentConformance.Rewrite"/>): joined as the
         /// display joins them (a line end between the parts; a part it cannot read is left out), so that an operator split from its operands
         /// across two parts stays whole. A page of one stream only when it is nested too deep (<see cref="PdfACheck.Usage.Deep"/>): what moves into
-        /// forms of its own needs them in the page's resources — and for PDF/A-4 when it holds an inline image, which may become an image XObject
-        /// of the page (8.9.7; docs/FEHLERGEDAECHTNIS.md, No. 1131). Null if the page has no parts or one that needs nothing of this.
+        /// forms of its own needs them in the page's resources — and when it holds an inline image, which may become an image XObject of the page
+        /// (one whose filter an inline image may not carry, and in PDF/A-4 one over 4 096 bytes, 8.9.7; docs/FEHLERGEDAECHTNIS.md, No. 1131,
+        /// 1458). Which parts these are says <see cref="PdfAContentParts"/>.
         /// </summary>
         /// <param name="page">The page as read.</param>
+        /// <param name="parts">The parts of its content to write anew (<see cref="PdfAContentParts"/>).</param>
         /// <param name="resources">Its resources as read (inherited ones too).</param>
         /// <param name="source">Its source.</param>
         /// <param name="nestedResources">The page's resources with the forms of deep content added, written; null if no content moved.</param>
-        private PdfObject? PdfAContent(PdfDictionary page, PdfDictionary? resources, Source source, out PdfObject? nestedResources)
+        private PdfObject PdfAContent(PdfDictionary page, PdfArray parts, PdfDictionary? resources, Source source, out PdfObject? nestedResources)
         {
             nestedResources = null;
-            var parts = page.Get(PdfName.Contents) switch
-            {
-                PdfArray array => array,
-                PdfStream single when _pdfA!.Usage.Deep.Contains(single) || _pdfA.Part.Part() == 4 && MayHoldInline(single, source) => new PdfArray([single]),
-                _ => null,
-            };
-            if (parts is null) return null;
             // bounded together as one stream (docs/FEHLERGEDAECHTNIS.md, No. 1002), counted while joined (No. 1003)
             var all = new ContentJoiner(parts.Count);
             var missing = new HashSet<(string Category, PdfName Name)>();
@@ -355,7 +352,7 @@ public static partial class PdfWriter
                 if (_pdfA!.Usage.Missing.GetValueOrDefault(part) is { } names) missing.UnionWith(names);
             }
             var nests = new List<(PdfName, byte[])>();
-            var placed = _pdfA!.Part.Part() == 4 ? new List<(PdfName Name, PdfStream Image)>() : null;
+            var placed = new List<(PdfName Name, PdfStream Image)>();
             var data = ContentConformance.Rewrite(all.ToArray(), RewriteOptions(resources, source.Doc, missing.Count > 0 ? missing : null, nests, MarksFor(null, page),
                 ArtifactsFor(null, page), placed));
             if (nests.Count > 0 || placed is { Count: > 0 }) nestedResources = NestedResources(resources, source, nests, placed);
@@ -364,6 +361,19 @@ public static partial class PdfWriter
             return Fresh(new PdfStream(dict, Flate.Encode(data)));
         }
 
+        /// <summary>
+        /// The parts of a page's content that <see cref="PdfAContent"/> writes anew as one stream: all of an array, a single stream nested too
+        /// deep or one that may hold an inline image; null where the content stays as read. The page dictionary of the copy does not take over
+        /// a content written anew — taken over, the stream as read was written as well, an object nothing names, and its damage counted
+        /// twice (docs/FEHLERGEDAECHTNIS.md, No. 1482).
+        /// </summary>
+        private PdfArray? PdfAContentParts(PdfDictionary page, Source source) => page.Get(PdfName.Contents) switch
+        {
+            PdfArray array => array,
+            PdfStream single when _pdfA!.Usage.Deep.Contains(single) || MayHoldInline(single, source) => new PdfArray([single]),
+            _ => null,
+        };
+
         /// <summary>The test <see cref="ContentConformance.Rewrite"/> asks: is the name missing from the content's resources?</summary>
         private static Func<string, PdfName, bool>? Missing(HashSet<(string Category, PdfName Name)>? missing) =>
             missing is null ? null : (category, name) => missing.Contains((category, name));
@@ -371,9 +381,10 @@ public static partial class PdfWriter
         /// <summary>
         /// What <see cref="ContentConformance.Rewrite"/> observes for a content drawn with <paramref name="resources"/> (as read): the limits of the
         /// part, the names they lack, where the codes of their fonts end (to split long strings), and — given <paramref name="nests"/> — where
-        /// content nested too deep goes (a form under a name the resources do not have yet). PDF/A-4: given <paramref name="placed"/>, an inline
-        /// image over 4 096 bytes becomes an image XObject under a name the resources do not have yet; given <paramref name="glyph"/>, the plan of
-        /// a glyph procedure names those that do (docs/FEHLERGEDAECHTNIS.md, No. 1131).
+        /// content nested too deep goes (a form under a name the resources do not have yet). Given <paramref name="placed"/>, an inline image
+        /// whose filter an inline image may not carry, and in PDF/A-4 one over 4 096 bytes, becomes an image XObject under a name the resources do
+        /// not have yet; given <paramref name="glyph"/>, the plan of a glyph procedure names those that do (docs/FEHLERGEDAECHTNIS.md, No. 1131,
+        /// 1458).
         /// </summary>
         private ContentRewrite RewriteOptions(PdfDictionary? resources, PdfDocument doc, HashSet<(string Category, PdfName Name)>? missing,
             List<(PdfName Name, byte[] Content)>? nests, PdfATagging.PageMarks? marks = null, IReadOnlySet<int>? artifacts = null,
@@ -404,8 +415,8 @@ public static partial class PdfWriter
                     nests.Add((name, content));
                     return name;
                 },
-                PlaceImage = part.Part() != 4 ? null
-                    : glyph is not null ? (_, ordinal) => glyph.Ordinals.GetValueOrDefault(ordinal)
+                PlaceLarge = part.Part() == 4,
+                PlaceImage = glyph is not null ? (_, ordinal) => glyph.Ordinals.GetValueOrDefault(ordinal)
                     : placed is null ? null
                     : (image, _) =>
                     {
@@ -419,7 +430,7 @@ public static partial class PdfWriter
         }
 
         /// <summary>
-        /// The image XObject a PDF/A-4 copy makes of an inline image (<see cref="InlineImageConformance.AsXObject"/>, a colour space named in
+        /// The image XObject a PDF/A copy makes of an inline image (<see cref="InlineImageConformance.AsXObject"/>, a colour space named in
         /// <paramref name="resources"/> as the space itself), noted to be written the way of every image of the copy (<see cref="_pdfAPlaced"/>);
         /// null where its colour space is a name the resources do not give (it stays inline, as the display reads it).
         /// </summary>

@@ -130,14 +130,47 @@ public sealed class FilterNormTests
         }
     }
 
+    /// <summary>
+    /// The program's own ASCII85 encoder (the update of a file without a binary comment writes its streams with it) gives the characters of
+    /// the norm's encoder: groups of five from „!“ to „u“, „z“ for four zero bytes, a last group of n bytes as n + 1 characters, the end
+    /// „~&gt;“ directly behind the last group (ISO 32000-2, 7.4.3, sentences 6 to 17). It may break lines between groups only — never between
+    /// the last group and „~&gt;“: after groups of „z“ a last group used to bring the line to 75 characters and put a line end there
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1444).
+    /// </summary>
+    [Fact]
+    public void Ascii85_ProgramsEncoder_AsTheNorms()
+    {
+        var cases = Enumerable.Range(0, 42).Select(length =>
+        {
+            var data = Sample(length, length);
+            if (length >= 8) Array.Clear(data, 4, 4);
+            return data;
+        }).ToList();
+        cases.Add(Sample(1000, 7));
+        for (var zeros = 70; zeros <= 80; zeros++)
+            for (var rest = 1; rest <= 3; rest++)
+                cases.Add([.. new byte[zeros * 4], .. Sample(rest, rest + 1)]);   // groups of „z“, then a last group of rest + 1 characters
+        foreach (var data in cases)
+        {
+            var encoded = Ascii85.Encode(data);
+            Assert.All(encoded, b => Assert.True(b < 128));
+            var text = Encoding.ASCII.GetString(encoded);
+            Assert.Equal(Encoding.ASCII.GetString(Ascii85Encode(data)), text.Replace("\n", ""));
+            Assert.EndsWith("~>", text);
+            Assert.False(text.Length > 2 && text[^3] == '\n', $"line end before the end mark ({data.Length} bytes)");
+            Assert.All(text.Split('\n'), line => Assert.True(line.Length <= 81));
+        }
+    }
+
     // ------------------------------------------------------------ 7.4.4 LZW and Flate
 
     /// <summary>
     /// The LZW encoder exactly as 7.4.4.2 describes it: a clear-table code first, codes of 9 to 12 bits packed high-order bit first, a new
     /// entry per emitted code, one bit more as soon as the table needs it (EarlyChange: one code early), a clear-table code when the table
-    /// is full, the EOD code 257 at the end and zero bits to fill the last byte.
+    /// is full, the EOD code 257 at the end and zero bits to fill the last byte. For the tolerances of S-A A310 and S-A A311 it can leave out the
+    /// first clear-table code, the EOD code or the clear-table code of a full table (then the codes of the full table go on, no entry added).
     /// </summary>
-    private static byte[] LzwEncode(byte[] data, int earlyChange)
+    private static byte[] LzwEncode(byte[] data, int earlyChange, bool clearFirst = true, bool end = true, bool clearWhenFull = true)
     {
         var bits = new List<bool>();
         var codeLength = 9;
@@ -153,7 +186,7 @@ public sealed class FilterNormTests
             codeLength = 9;
         }
         Reset();
-        Emit(256);
+        if (clearFirst) Emit(256);
         var next = 258;
         var w = "";
         foreach (var b in data)
@@ -165,9 +198,12 @@ public sealed class FilterNormTests
                 continue;
             }
             Emit(table[w]);
-            table[wc] = next++;
-            if (next + earlyChange > (1 << codeLength) && codeLength < 12) codeLength++;
-            if (next == 4096)   // entry 4095 made: the table is full
+            if (next < 4096)
+            {
+                table[wc] = next++;
+                if (next + earlyChange > (1 << codeLength) && codeLength < 12) codeLength++;
+            }
+            if (next == 4096 && clearWhenFull)   // entry 4095 made: the table is full
             {
                 Emit(256);
                 Reset();
@@ -178,10 +214,9 @@ public sealed class FilterNormTests
         if (w.Length > 0)
         {
             Emit(table[w]);
-            next++;
-            if (next + earlyChange > (1 << codeLength) && codeLength < 12) codeLength++;
+            if (next < 4096 && ++next + earlyChange > (1 << codeLength) && codeLength < 12) codeLength++;
         }
-        Emit(257);
+        if (end) Emit(257);
         while (bits.Count % 8 != 0) bits.Add(false);
         var output = new byte[bits.Count / 8];
         for (var i = 0; i < bits.Count; i++)
@@ -368,6 +403,32 @@ public sealed class FilterNormTests
     }
 
     /// <summary>
+    /// ISO 32000-2, 7.4.4.3, Table 8 bounds /Colors, /BitsPerComponent and /Columns each, not their product: a predictor row of 4096 colours
+    /// at 8 bits and 2^23 columns has 2^35 bytes. Its length is computed in 64 bits, and a row longer than the data is the one short row of
+    /// the data — read at once and reversed as far as it goes (FG 1414): 64 zero bytes by the TIFF predictor, the tag and 63 zero bytes by the
+    /// PNG predictor, neither damaged; the size before the PNG predictor is no row. Cut to
+    /// 32 bits the length came out 0 (the TIFF predictor never ended), −1 (the PNG predictor divided by zero) or −2 (a negative buffer)
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1406).
+    /// </summary>
+    [Theory]
+    [InlineData(2, 4096, 8, 1 << 23)]      // 2^35 bytes: 0 in 32 bits
+    [InlineData(2, 128, 16, 1 << 24)]      // 2^32 bytes: 0
+    [InlineData(12, 1285, 8, 3342387)]     // 2^32 − 1 bytes: −1
+    [InlineData(12, 257, 16, 16711935)]    // 2^33 − 2 bytes: −2
+    public async Task CraftedParameters_RowLongerThan32Bits_ReadAtOnce(int predictor, int colors, int bits, int columns)
+    {
+        var parms = Dict(("Predictor", PdfInteger.Of(predictor)), ("Colors", PdfInteger.Of(colors)), ("BitsPerComponent", PdfInteger.Of(bits)),
+            ("Columns", PdfInteger.Of(columns)));
+        var dict = Dict(("Filter", PdfName.Get("FlateDecode")), ("DecodeParms", parms));
+        var read = Task.Run(() => StreamFilters.Decode(Core.Pdf.Filters.Flate.Encode(new byte[64]), dict));
+        Assert.True(await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(20))) == read, "hängt");
+        var decoded = await read;
+        Assert.Equal(new byte[predictor == 2 ? 64 : 63], decoded.Data);
+        Assert.False(decoded.Truncated);
+        Assert.Equal(predictor == 2 ? 1 << 20 : 0, Predictor.InputSize(1 << 20, parms));   // TIFF keeps the size, PNG: not one row
+    }
+
+    /// <summary>
     /// S-A A67 for the keys of M2 (7.3.9: an entry whose reference leads nowhere counts as absent): /DecodeParms into the void lets the
     /// abbreviation /DP count, as if /DecodeParms were missing — and so does /ColorSpace into the void beside /CS in an image
     /// (docs/FEHLERGEDAECHTNIS.md, No. 948; before, the key into the void won, and the parameters and the colour space were lost).
@@ -479,9 +540,9 @@ public sealed class FilterNormTests
     }
 
     /// <summary>
-    /// 7.4.4.4, Table 8: /Predictor 1 none, 2 TIFF, 10–15 PNG; any other value is not assigned — the data are read as they are, as the reference
-    /// readers read them, and the stream counts as damage (S-A A73; docs/FEHLERGEDAECHTNIS.md, No. 938). The same in the image rows the display
-    /// reads large images with: before, the whole stream read 3–9 as PNG and the rows as none.
+    /// ISO 32000-2, 7.4.4.4, Table 10: /Predictor 1 none, 2 TIFF, 10–15 PNG; any other value is not assigned — the data are read as they
+    /// are, as the reference readers read them, and the stream counts as damage (S-A A73; docs/FEHLERGEDAECHTNIS.md, No. 938). The same in
+    /// the image rows the display reads large images with: before, the whole stream read 3–9 as PNG and the rows as none.
     /// </summary>
     [Theory]
     [InlineData(0)]
@@ -548,6 +609,182 @@ public sealed class FilterNormTests
         Assert.True(doc.DecodeStream(stream).Truncated);
         Assert.Empty(doc.DecodeStream(stream).Data);
     }
+
+    /// <summary>
+    /// RFC 1950, 2.2 and 2.3 (the decompressor checks the Adler-32 sum and reports an error otherwise), as the whole stream checks it (S-A A71):
+    /// the image rows sum what they unpack and check the sum where the end of the data is reached. A wrong or a missing sum is damage, reported
+    /// to the document like a damaged whole stream; an intact stream reports nothing. Before, the rows never checked the sum and reported no
+    /// damage of any kind (docs/FEHLERGEDAECHTNIS.md, No. 1411).
+    /// </summary>
+    [Theory]
+    [InlineData("heil", false)]
+    [InlineData("falsch", true)]
+    [InlineData("fehlt", true)]
+    public void ImageRows_Adler32AsTheWholeStream_DamageReported(string sum, bool damaged)
+    {
+        const int width = 64, height = 8;
+        var samples = Sample(width * height, 7);
+        var zlib = Zlib(samples);
+        zlib = sum switch { "falsch" => [.. zlib[..^1], (byte)(zlib[^1] ^ 1)], "fehlt" => zlib[..^4], _ => zlib };
+        using var doc = GreyImage(width, height, zlib);
+        var read = new byte[width * height];
+        using (var rows = Assert.IsType<Core.Pdf.Graphics.ImageRows>(Core.Pdf.Graphics.ImageRows.Open(doc, Assert.IsType<PdfStream>(doc.GetObject(5)), width)))
+            for (var y = 0; y < height; y++) Assert.True(rows.Read(read.AsSpan(y * width, width)));
+        Assert.Equal(samples, read);
+        Assert.Equal(damaged, doc.Problems.Contains(Tr.T("Mindestens ein Datenstrom ist beschädigt und nur teilweise lesbar.")));
+        Assert.Equal(damaged, StreamFilters.Decode(zlib, Dict(("Filter", PdfName.Get("FlateDecode")))).Truncated);
+    }
+
+    /// <summary>
+    /// A reader of a part of a large image stops early: the rows neither report the unread rest (its sum is not reached) nor unpack it — of 2 MB
+    /// behind ten rows read, a wrong sum stays unseen (FG 1411: the check unpacks at most 64 KB behind the rows read).
+    /// </summary>
+    [Fact]
+    public void ImageRows_PartOfALargeImage_RestNeitherUnpackedNorReported()
+    {
+        const int width = 1000, height = 2000;
+        var zlib = Zlib(Sample(width * height, 11));
+        zlib[^1] ^= 1;
+        using var doc = GreyImage(width, height, zlib);
+        var rows = Assert.IsType<Core.Pdf.Graphics.ImageRows>(Core.Pdf.Graphics.ImageRows.Open(doc, Assert.IsType<PdfStream>(doc.GetObject(5)), width));
+        for (var y = 0; y < 10; y++) Assert.True(rows.Read(new byte[width]));
+        rows.Dispose();
+        Assert.False(rows.Truncated);
+        Assert.Empty(doc.Problems);
+    }
+
+    // ------------------------------------------------------------ read tolerances of 7.4.4 (S-A A310 to A314)
+
+    private static readonly PdfDictionary LzwFilter = Dict(("Filter", PdfName.Get("LZWDecode")));
+
+    /// <summary>Text of varied letters: random letters fill the LZW table several times over (each code stands for few bytes).</summary>
+    private static byte[] Letters(int length, int seed)
+    {
+        var rng = new Random(seed);
+        return [.. Enumerable.Range(0, length).Select(_ => (byte)"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[rng.Next(62)])];
+    }
+
+    /// <summary>
+    /// S-A A310: LZW data without the end code 257, without the clear code 256 in front, or with bytes behind the end code, read as complete
+    /// and without a note, as all three reference readers read them (ISO 32000-2, 7.4.4.2 asks the encoder for the first two and for zero
+    /// bits to the end of the byte; measured with tools/normabgleich/proben/lesetoleranzen_m2a.py).
+    /// </summary>
+    [Theory]
+    [InlineData("ohne Endmarke")]
+    [InlineData("ohne Löschcode")]
+    [InlineData("Bytes dahinter")]
+    public void Lzw_FrameOfTheCodes_ReadWithoutNote(string kind)
+    {
+        var data = Letters(3000, 310);
+        byte[] packed = kind switch
+        {
+            "ohne Endmarke" => LzwEncode(data, 1, end: false),
+            "ohne Löschcode" => LzwEncode(data, 1, clearFirst: false),
+            _ => [.. LzwEncode(data, 1), 0xA5, 0x3C, 0xFF],
+        };
+        var result = StreamFilters.Decode(packed, LzwFilter);
+        Assert.Equal(data, result.Data);
+        Assert.False(result.Truncated);
+    }
+
+    /// <summary>
+    /// S-A A311: a full LZW table the encoder does not clear (ISO 32000-2, 7.4.4.2: it shall emit the clear code) is read on with codes of
+    /// 12 bits and no new entries, as one reference reader reads it — the other two show nothing — and counts as damaged; the same data with
+    /// the clear code are intact (FG 1415: before, read on without a note).
+    /// </summary>
+    [Fact]
+    public void Lzw_FullTableWithoutClearCode_ReadOn_Damaged()
+    {
+        var data = Letters(20000, 311);
+        var full = StreamFilters.Decode(LzwEncode(data, 1, clearWhenFull: false), LzwFilter);
+        Assert.Equal(data, full.Data);
+        Assert.True(full.Truncated);
+        var cleared = StreamFilters.Decode(LzwEncode(data, 1), LzwFilter);
+        Assert.Equal(data, cleared.Data);
+        Assert.False(cleared.Truncated);
+    }
+
+    /// <summary>
+    /// S-A A312: /EarlyChange outside 0 and 1 (ISO 32000-2, Table 8) is taken as it is, as two of the reference readers take it — data whose
+    /// code length grows read otherwise than with the default — and the stream counts as damaged also where the length never grows; 0 and 1
+    /// read without a note (FG 1415: before, no note at all).
+    /// </summary>
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(-1, true)]
+    [InlineData(3, true)]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    public void Lzw_EarlyChangeOutsideTable8_TakenAsItIs_Damaged(long value, bool damaged)
+    {
+        var parms = Dict(("Filter", PdfName.Get("LZWDecode")), ("DecodeParms", Dict(("EarlyChange", PdfInteger.Of(value)))));
+        var early = value is 0 or 1 ? (int)value : 1;
+        var few = Letters(100, 312);   // fewer than 254 codes: the length stays 9 bits whatever the value
+        var result = StreamFilters.Decode(LzwEncode(few, early), parms);
+        Assert.Equal(few, result.Data);
+        Assert.Equal(damaged, result.Truncated);
+        var many = Letters(3000, 312);
+        Assert.Equal(!damaged, StreamFilters.Decode(LzwEncode(many, early), parms).Data.AsSpan().SequenceEqual(many));
+    }
+
+    /// <summary>
+    /// S-A A313: an empty Flate stream (no zlib header, no sum) holds nothing and is no damage, as all three reference readers read it beside
+    /// another content stream of the page — and the image rows read it alike: no row, no damage (FG 1414: before, the rows reported the
+    /// missing sum).
+    /// </summary>
+    [Fact]
+    public void Flate_EmptyStream_NothingAndNoDamage_AlikeInImageRows()
+    {
+        var result = StreamFilters.Decode([], Dict(("Filter", PdfName.Get("FlateDecode"))));
+        Assert.Empty(result.Data);
+        Assert.False(result.Truncated);
+        using var doc = GreyImage(16, 4, []);
+        using (var rows = Assert.IsType<Core.Pdf.Graphics.ImageRows>(Core.Pdf.Graphics.ImageRows.Open(doc, Assert.IsType<PdfStream>(doc.GetObject(5)), 16)))
+        {
+            Assert.False(rows.Read(new byte[16]));
+            Assert.False(rows.Truncated);
+        }
+        Assert.Empty(doc.Problems);
+    }
+
+    /// <summary>
+    /// S-A A314: a last predictor row the data do not fill is reversed as far as its bytes go — by the whole stream and by the image rows
+    /// alike, the missing bytes of the rows 0 — for the PNG and the TIFF predictor; the stream is not damaged by it, the image lacks bytes
+    /// and is. All three reference readers show such a row; before, the whole stream left it out (PNG) or left it as it was (TIFF), and the
+    /// last line of a content stream was missing (docs/FEHLERGEDAECHTNIS.md, No. 1414).
+    /// </summary>
+    [Theory]
+    [InlineData(12, 23)]
+    [InlineData(12, 1)]
+    [InlineData(2, 23)]
+    [InlineData(2, 1)]
+    public void Predictor_ShortLastRow_ReversedAsFarAsItGoes_AlikeInImageRows(int predictor, int lastBytes)
+    {
+        const int width = 64, height = 6;
+        var samples = Sample(width * height, 314);
+        var encoded = predictor == 2 ? TiffEncode(samples, width, height, 1, 8) : PngEncode(samples, width, height, 1, 8, y => y % 5);
+        var cut = encoded[..^(width - lastBytes)];   // the last row keeps its tag (PNG) and its first lastBytes bytes
+        var expected = samples[..((height - 1) * width + lastBytes)];
+        var parms = Predicted(predictor, 1, 8, width);
+        var whole = StreamFilters.Decode(Zlib(cut), parms);
+        Assert.Equal(expected, whole.Data);
+        Assert.False(whole.Truncated);
+        using var doc = GreyImage(width, height, Zlib(cut), $"/DecodeParms << /Predictor {predictor} /Columns {width} >> ");
+        var read = new byte[width * height];
+        using (var rows = Assert.IsType<Core.Pdf.Graphics.ImageRows>(Core.Pdf.Graphics.ImageRows.Open(doc, Assert.IsType<PdfStream>(doc.GetObject(5)), width)))
+            for (var y = 0; y < height; y++) Assert.True(rows.Read(read.AsSpan(y * width, width)));
+        Assert.Equal([.. expected, .. new byte[width - lastBytes]], read);
+        Assert.Contains(Tr.T("Mindestens ein Datenstrom ist beschädigt und nur teilweise lesbar."), doc.Problems);
+    }
+
+    /// <summary>A document whose object 5 is a grey image of 8 bits with the given Flate data (and further entries of its dictionary).</summary>
+    private static Core.Pdf.Document.PdfDocument GreyImage(int width, int height, byte[] zlib, string extra = "") =>
+        Core.Pdf.Document.PdfDocument.Open(DocumentStructureNormTests.FileOf(
+            ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>",
+             "<< /Length 0 >>\nstream\n\nendstream",
+             $"<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode {extra}" +
+             $"/Length {zlib.Length} >>\nstream\n{Latin1(zlib)}\nendstream"]));
 
     // ------------------------------------------------------------ 7.4.4.4 predictors
 
@@ -858,6 +1095,27 @@ public sealed class FilterNormTests
     }
 
     /// <summary>
+    /// 7.4.9 with 8.6.6.3: the limit of 256 colours where a sample is above 255 — a 9-bit JPEG 2000 component holds 300 in every sample, /hival
+    /// is 300. The index counts as 255, the last entry PDF allows (blue here); without the limit it would be 300 (beyond the table) or, cut to
+    /// a byte, 44 (green). The raw indices of the decoder are 255 as well (S-A A178; M2 row 47; docs/FEHLERGEDAECHTNIS.md, No. 1554).
+    /// </summary>
+    [Fact]
+    public void Jpx_Indexed_IndexAbove255_TakesTheLastOf256Entries()
+    {
+        var codestream = JpxTests.AnnexG.Lossless(4, 1, [(9, false)], [[300, 300, 300, 300]]);
+        var palette = new byte[256 * 3];
+        for (var i = 0; i < 256; i++) palette[3 * i] = 255;   // red …
+        (palette[3 * 44], palette[3 * 44 + 1]) = (0, 255);    // … except entry 44, green,
+        (palette[3 * 255], palette[3 * 255 + 2]) = (0, 255);  // … and entry 255, blue
+        var hex = Convert.ToHexString(palette);
+        using var bitmap = RenderedWith("q 100 0 0 100 50 50 cm /Im0 Do Q",
+            $"<< /Type /XObject /Subtype /Image /Width 4 /Height 1 /ColorSpace [/Indexed /DeviceRGB 300 <{hex}>] /Filter /JPXDecode " +
+            $"/Length {codestream.Length} >>\nstream\n{Latin1(codestream)}\nendstream");
+        Assert.True(Blue(bitmap, 100, 100));
+        Assert.All(Core.Pdf.Filters.Jpx.JpxDecoder.Decode(codestream, long.MaxValue, applyPalette: false).Samples, s => Assert.Equal(255, s));
+    }
+
+    /// <summary>
     /// 7.4.9 with 8.9.5.2: with a /ColorSpace /Decode counts for JPEG 2000 too — for /Indexed it maps the raw indices with the bits of the
     /// JPEG 2000 component (Table 90: [0 2^n − 1] by default). The data holds 128 in every sample; /Decode [255 0] makes it index 127, green
     /// in the palette (128 is blue). Before /Decode was passed over and 128 drawn (S-A A78; docs/FEHLERGEDAECHTNIS.md, No. 945). The blacking
@@ -1004,5 +1262,48 @@ public sealed class FilterNormTests
         Assert.Equal(("xxx", false), Run("RunLengthDecode", [254, (byte)'x']));                       // the end without 128 is no damage
         Assert.True(Run("RunLengthDecode", [5, (byte)'M', (byte)'a']).Damaged);                         // a literal run beyond the data
         Assert.True(Run("RunLengthDecode", [2, (byte)'M', (byte)'a', (byte)'x', 0xFE]).Damaged);        // a repeat without its byte
+    }
+
+    /// <summary>
+    /// 7.4.2, 7.4.3, 7.4.5 name the end mark of each filter but not what holds without it: the end of the data is the end, without damage, an
+    /// odd last hex digit and a last ASCII85 group of two to four characters read as before the end mark — as all three reference readers show
+    /// such a page (S-A A317, measured with proben/lesetoleranzen_endmarke.py).
+    /// </summary>
+    [Fact]
+    public void EndWithoutItsMark_IsTheEndOfTheData()
+    {
+        static (string Text, bool Damaged) Run(string filter, byte[] data)
+        {
+            var result = StreamFilters.Decode(data, Dict(("Filter", PdfName.Get(filter))));
+            return (Encoding.Latin1.GetString(result.Data), result.Truncated);
+        }
+        Assert.Equal(("Max ", false), Run("ASCIIHexDecode", "4D617820"u8.ToArray()));
+        Assert.Equal(("Max ", false), Run("ASCIIHexDecode", "4D61782"u8.ToArray()));                   // an odd last digit, no „>“
+        var max = Encoding.ASCII.GetString(Ascii85Encode("Max Mustermann"u8.ToArray()));            // 14 bytes: a last group of three characters
+        Assert.Equal(("Max Mustermann", false), Run("ASCII85Decode", Encoding.ASCII.GetBytes(max[..^2])));
+        Assert.Equal(("Max", false), Run("RunLengthDecode", [2, (byte)'M', (byte)'a', (byte)'x']));
+    }
+
+    /// <summary>
+    /// 7.4.2 sentence 6 and 7.4.3 sentence 4: white space as 7.2.3 defines it — all six characters NUL, TAB, LF, FF, CR and SPACE — is skipped
+    /// anywhere in the data; a foreign character in ASCIIHex is reported as damage, the digits around it still decoded (No. 797).
+    /// </summary>
+    [Fact]
+    public void Ascii_AllSixWhiteSpaceCharacters_AndAForeignDigitIsDamage()
+    {
+        static (string Text, bool Damaged) Run(string filter, byte[] data)
+        {
+            var result = StreamFilters.Decode(data, Dict(("Filter", PdfName.Get(filter))));
+            return (Encoding.Latin1.GetString(result.Data), result.Truncated);
+        }
+        byte[] white = [0x00, 0x09, 0x0A, 0x0C, 0x0D, 0x20];
+        var hex = "4D6178"u8.ToArray();
+        var max = Ascii85Encode("Max Mustermann"u8.ToArray());
+        foreach (var w in white)
+        {
+            Assert.Equal(("Max", false), Run("ASCIIHexDecode", [.. hex[..1], w, .. hex[1..3], w, w, .. hex[3..], w, (byte)'>']));
+            Assert.Equal(("Max Mustermann", false), Run("ASCII85Decode", [w, .. max[..3], w, .. max[3..^2], w, .. max[^2..]]));
+        }
+        Assert.Equal(("\u0012", true), Run("ASCIIHexDecode", "1x2>"u8.ToArray()));
     }
 }

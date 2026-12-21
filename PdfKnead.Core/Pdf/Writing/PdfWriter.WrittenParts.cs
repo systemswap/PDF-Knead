@@ -61,7 +61,7 @@ public static partial class PdfWriter
 
         /// <summary>
         /// Keys whose dictionaries name a file with /F without being a file specification: the launch parameters of a launch action
-        /// (ISO 32000-2, 12.6.4.6, Table 207) and a movie (13.4, Table 300).
+        /// (ISO 32000-2, 12.6.4.6, Table 207) and a movie (13.4, Table 306).
         /// </summary>
         private static readonly HashSet<string> NotFileSpecHolders = ["Win", "Mac", "Unix", "Movie"];
 
@@ -188,23 +188,16 @@ public static partial class PdfWriter
         }
 
         /// <summary>
-        /// Whether the prefix PDFK stands in the public list of developer prefixes (ISO 32000-2, Annex E.2). The keys of /Extensions must be
-        /// registered prefixes (7.12.1 sentence 3, 7.12.2 sentence 7 — shall): until it is registered, no declaration is written, and one found
-        /// is taken out (docs/FEHLERGEDAECHTNIS.md, No. 800; the user has the prefix registered, decision of 12.11.2026). Set to true once the
-        /// list holds it — then sentence 17 of E.2 (should) is met as well.
-        /// </summary>
-        internal const bool OwnPrefixRegistered = false;
-
-        /// <summary>
-        /// ISO 32000-2, Annex E.2, sentence 17 (should; docs/FEHLERGEDAECHTNIS.md, No. 793, 800): a file that holds PDF-Knead's own keys declares
-        /// them with a developer extensions dictionary under the prefix PDFK in /Extensions (7.12.3: base version 1.7, the first version
-        /// with /Extensions, level 1) — from 1.7 only: below, the catalogue has no /Extensions (Table 29) — and only once the prefix is
-        /// registered (<see cref="OwnPrefixRegistered"/>; 7.12.1, 7.12.2 ask registered prefixes). A declaration goes when the file holds no such
-        /// key any more (cleaned up, elements deleted) or while the prefix is not registered. Called once every other object is written.
+        /// ISO 32000-2, Annex E.2, sentence 17 (should; docs/FEHLERGEDAECHTNIS.md, No. 793, 800, 1442): a file that holds PDF-Knead's own
+        /// keys declares them with a developer extensions dictionary under the prefix PDFK in /Extensions (7.12.3: base version 1.7, the first
+        /// version with /Extensions, level 1) — from 1.7 only: below, the catalogue has no /Extensions (Table 29). The keys of /Extensions are
+        /// registered prefixes (7.12.1 sentence 3, 7.12.2 sentence 7); PDFK stands in the public list of developer prefixes (Annex E.2).
+        /// A declaration goes when the file holds no such key any more (cleaned up, elements deleted). Called once every other object is
+        /// written.
         /// </summary>
         private void DeclareOwnExtension(PdfDictionary catalog)
         {
-            var own = OwnPrefixRegistered && (_ownKeysWritten || catalog.ContainsKey(Editing.ElementStore.CatalogKey)) && VersionHas(PdfFeature.DeveloperExtensions);
+            var own = (_ownKeysWritten || catalog.ContainsKey(Editing.ElementStore.CatalogKey)) && VersionHas(PdfFeature.DeveloperExtensions);
             var current = catalog.GetRaw(ExtensionDeclarations.Key) as PdfDictionary;   // written directly (ISO 32000-2, 7.12.1)
             if (!own && current?.ContainsKey(PdfName.Get(OwnPrefix)) != true) return;
             var extensions = new PdfDictionary();

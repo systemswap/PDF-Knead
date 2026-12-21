@@ -48,7 +48,7 @@ public sealed partial class Jbig2Tests
     }
 
     /// <summary>
-    /// T.800 C.3 (sentences 77, 78): at a marker BP stays on its 0xFF and 1-bits are fed until the end — decoding 200 decisions more than the
+    /// T.800 C.3.4 (sentences 10, 11): at a marker BP stays on its 0xFF and 1-bits are fed until the end — decoding 200 decisions more than the
     /// own sequence was coded with gives the same decisions with the data as they are, with four bytes of something else behind the marker,
     /// and with stuffed bytes "FF 7F" (seven 1-bits each) in place of the marker; the first 400 are the coded ones.
     /// </summary>
@@ -63,7 +63,7 @@ public sealed partial class Jbig2Tests
     }
 
     /// <summary>
-    /// T.800 C.2 (sentences 55, 66, 72), Table C.2, decimal column (values as data): Qe divided by (4/3) · 0x8000 is the probability of the
+    /// T.800 C.2.4, Table C.2 (sentences 12, 19), decimal column (values as data): Qe divided by (4/3) · 0x8000 is the probability of the
     /// table for each of the 47 indexes. The table rounds not quite by this rule (up to 8 · 10⁻⁶ off, e.g. index 0: 0.503929 against 0.503937),
     /// so within 1 · 10⁻⁵.
     /// </summary>

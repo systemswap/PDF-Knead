@@ -200,8 +200,9 @@ public sealed partial class JpxColourTests
         Assert.Equal("Animation", JpxRequirements.Describe(image.MissingFeatures));
         Assert.Equal("Animation, ein JPEG-Codestream, unbekannte Merkmale", JpxRequirements.Describe([25, 28, 7, JpxRequirements.Unlisted]));
         Assert.Empty(JpxDecoder.Decode(Jp2HeaderBoxes.File(cs, [Enumerated(16)]), long.MaxValue).MissingFeatures);
-        // T.801 M.7.2.1: a feature code no edition defines (200) and a vendor feature, each alone in a column of the display mask — named
-        // („unbekannte Merkmale“, „Herstellermerkmale“), the samples those of the same file without the box
+        // ITU-T T.801 (08/2002), M.7.3, Table M.11, fourth row (further standard features come by registration): a feature code no edition
+        // defines (200) and a vendor feature, each alone in a column of the display mask — named („unbekannte Merkmale“, „Herstellermerkmale“),
+        // the samples those of the same file without the box
         foreach (var (rreq, missing, words) in new[]
         {
             (Rreq(1, 0xC0, 0xC0, [(5, 0x80), (200, 0x40)]), new[] { 200 }, "unbekannte Merkmale"),

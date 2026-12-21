@@ -160,6 +160,10 @@ public sealed class InvoiceHybridRulesTests
         var embedding = Assert.Single(Check(objects), v => v.Rule.Id == "BR-HYBRID-12");
         Assert.Equal(Tr.T("fehlt: {0}", Tr.T("/AF des Katalogs")), embedding.Value);
         Assert.Equal(["PDFK-PDF-01"], Ids(Pdf(subtype: "/Subtype/application#2Fxml")));
+        // a media type is compared without regard to case and without its parameters (RFC 2045, 5.1)
+        Assert.Empty(Ids(Pdf(subtype: "/Subtype/Text#2FXML")));
+        Assert.Empty(Ids(Pdf(subtype: "/Subtype/text#2Fxml;#20charset=UTF-8")));
+        Assert.Equal(["PDFK-PDF-01"], Ids(Pdf(subtype: "/Subtype/application#2Fxml;#20charset=UTF-8")));
         Assert.Equal(["BR-HYBRID-12"], Ids(Pdf(subtype: "")));
         var noDate = Pdf();
         noDate[6] = ("/Type/EmbeddedFile/Subtype/text#2Fxml", InvoiceLocatorTests.Bytes(Cii()));

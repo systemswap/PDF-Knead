@@ -97,40 +97,32 @@ internal static class ImageDataConformance
 
     /// <summary>
     /// The size of the image of a JPEG 2000 codestream or JP2/JPX file (ITU-T T.800, A.5.1: Xsiz − XOsiz, Ysiz − YOsiz of the SIZ of the
-    /// first codestream — at the start, or in the first contiguous codestream box at the top level); null if it cannot be found.
+    /// first codestream); null if it cannot be found. The first codestream of a JP2/JPX file is the one the decoder draws
+    /// (<see cref="Filters.Jpx.JpxBoxes"/>: in a Contiguous Codestream box or in the fragments of a Fragment Table box, also in a Grouping box,
+    /// none without the signature and file type boxes) — before the boxes of the top level were walked here, without the signature, with a
+    /// tolerance of their own, and the Fragment Table box was put together only there (docs/FEHLERGEDAECHTNIS.md, No. 1461, No. 1546).
     /// </summary>
     internal static (long Width, long Height)? CodestreamSize(ReadOnlySpan<byte> data)
     {
-        var at = 0;
-        if (!data.StartsWith((ReadOnlySpan<byte>)[0xFF, 0x4F]))
+        if (data.StartsWith((ReadOnlySpan<byte>)[0xFF, 0x4F])) return Siz(data);
+        try
         {
-            at = -1;
-            var pos = 0;
-            for (var boxes = 0; pos + 8 <= data.Length && boxes < 10_000; boxes++)
-            {
-                long length = BinaryPrimitives.ReadUInt32BigEndian(data[pos..]);
-                var header = 8;
-                if (length == 1)
-                {
-                    if (pos + 16 > data.Length) break;
-                    length = (long)BinaryPrimitives.ReadUInt64BigEndian(data[(pos + 8)..]);
-                    header = 16;
-                }
-                else if (length == 0) length = data.Length - pos;
-                if (data[(pos + 4)..(pos + 8)].SequenceEqual("jp2c"u8))
-                {
-                    at = pos + header;
-                    break;
-                }
-                if (length < header || length > data.Length - pos) break;
-                pos += (int)length;
-            }
-            if (at < 0) return null;
+            var boxes = Filters.Jpx.JpxBoxes.Read(data.ToArray());
+            return Siz(boxes.Data.AsSpan(boxes.Start, boxes.End - boxes.Start));
         }
+        catch (Exception e) when (e is Filters.Jpx.JpxException or IndexOutOfRangeException or ArgumentException or OverflowException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The size a codestream gives in its SIZ right behind SOC (ITU-T T.800, A.5.1); null without, or where it is empty.</summary>
+    private static (long Width, long Height)? Siz(ReadOnlySpan<byte> codestream)
+    {
         // SOC, then SIZ: marker, Lsiz, Rsiz, Xsiz, Ysiz, XOsiz, YOsiz
-        if (at + 24 > data.Length || !data[at..].StartsWith((ReadOnlySpan<byte>)[0xFF, 0x4F, 0xFF, 0x51])) return null;
-        long xsiz = BinaryPrimitives.ReadUInt32BigEndian(data[(at + 8)..]), ysiz = BinaryPrimitives.ReadUInt32BigEndian(data[(at + 12)..]);
-        long xo = BinaryPrimitives.ReadUInt32BigEndian(data[(at + 16)..]), yo = BinaryPrimitives.ReadUInt32BigEndian(data[(at + 20)..]);
+        if (codestream.Length < 24 || !codestream.StartsWith((ReadOnlySpan<byte>)[0xFF, 0x4F, 0xFF, 0x51])) return null;
+        long xsiz = BinaryPrimitives.ReadUInt32BigEndian(codestream[8..]), ysiz = BinaryPrimitives.ReadUInt32BigEndian(codestream[12..]);
+        long xo = BinaryPrimitives.ReadUInt32BigEndian(codestream[16..]), yo = BinaryPrimitives.ReadUInt32BigEndian(codestream[20..]);
         return xsiz > xo && ysiz > yo ? (xsiz - xo, ysiz - yo) : null;
     }
 }

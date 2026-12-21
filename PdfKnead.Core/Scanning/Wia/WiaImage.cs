@@ -67,6 +67,9 @@ internal static class WiaImage
             }
             catch (Exception e) when (e is InvalidDataException or OverflowException)
             {
+                // a chunk the reader does not know and must not pass over: the user is told so, as when inserting such a picture
+                // (ISO/IEC 15948, 5.4 and 13.5; docs/FEHLERGEDAECHTNIS.md, No. 1472)
+                if (PngDecoder.IsUnknownCriticalChunk(e)) throw new ScanException(Tr.T("Das Bild enthält unbekannte Daten und lässt sich nicht sicher anzeigen."));
                 throw Unknown();
             }
             if (png.Damaged) throw Unknown();   // read past an error: a page with wrong pixels is not taken (FG 1013)
@@ -182,6 +185,7 @@ internal static class WiaImage
 
     private static ScannedImage FromRgba(RgbaImage png, int dpi, bool gray)
     {
+        png.OnWhite();   // transparent pixels on the paper, not in the colour stored under them (ISO/IEC 15948, 13.16; FG 1421)
         var count = (long)png.Width * png.Height;
         var allGray = true;
         for (long i = 0; i < count && allGray; i++)
@@ -197,7 +201,7 @@ internal static class WiaImage
         return new ScannedImage(png.Width, png.Height, channels, dpi, pixels);
     }
 
-    /// <summary>One channel from three: the luma of ITU-R BT.601 (as for greyscale in the rest of the program).</summary>
+    /// <summary>One channel from three, with the weights of <see cref="Luma"/>.</summary>
     private static ScannedImage ToGray(ScannedImage image)
     {
         var count = (long)image.Width * image.Height;
@@ -206,5 +210,11 @@ internal static class WiaImage
         return image with { Channels = 1, Pixels = pixels, BlackWhite = false };
     }
 
-    private static byte Luma(byte r, byte g, byte b) => (byte)((r * 299 + g * 587 + b * 114 + 500) / 1000);
+    /// <summary>
+    /// The grey value of red, green and blue with the weights of the primaries of ITU-R BT.709 (0.2126, 0.7152, 0.0722): ISO/IEC 15948, 13.14
+    /// names them as the default for a colour PNG without cHRM and advises against those of the NTSC primaries (0.299, 0.587, 0.114) unless
+    /// the image was made for them — the weights this conversion used before (docs/FEHLERGEDAECHTNIS.md, No. 1418). A BMP of the driver is
+    /// converted alike: its colours are sRGB, whose primaries are those of ITU-R BT.709.
+    /// </summary>
+    private static byte Luma(byte r, byte g, byte b) => (byte)((r * 2126 + g * 7152 + b * 722 + 5000) / 10000);
 }

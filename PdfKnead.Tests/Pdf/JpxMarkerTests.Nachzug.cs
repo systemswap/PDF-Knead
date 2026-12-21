@@ -25,7 +25,7 @@ public sealed partial class JpxMarkerTests
     /// multiple of 2^L the sample is the LL coefficient X in resolution 0, otherwise 2X in the HL (or LH) band of the level where K / 2^(j − 1)
     /// is odd, resolution L − j + 1 (Mb 11); the later resolutions hold no code-block of it and get an empty packet.
     /// </summary>
-    private static byte[] Subsampled(bool vertical, long origin, int length, long across, int[] factors, Func<int, int, int> sample, int levels = 0)
+    internal static byte[] Subsampled(bool vertical, long origin, int length, long across, int[] factors, Func<int, int, int> sample, int levels = 0)
     {
         Assert.Equal(0, across % (1L << levels));
         var b = new List<byte> { 0xFF, 0x4F };

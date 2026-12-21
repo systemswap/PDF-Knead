@@ -5,7 +5,7 @@ using PdfKnead.Core.Pdf.Writing;
 
 namespace PdfKnead.Tests.Pdf;
 
-/// <summary>Findings of the sentence-by-sentence assignment of T.800 and T.801 (23.11.2026), fixed and tested here.</summary>
+/// <summary>Single rules of ITU-T T.800 and ITU-T T.801: POC segments, segmentation symbols, fragments, cleaning of metadata and comments.</summary>
 public sealed partial class JpxMarkerTests
 {
     /// <summary>
@@ -31,8 +31,8 @@ public sealed partial class JpxMarkerTests
 
     /// <summary>
     /// T.800 A.6.6 (B.12.2 sentence 20): at most one POC segment in a header. A second one in the main header or in the same tile-part
-    /// header is read all the same (its entries count) and reported (decided on 23.11.2026: read and report); one in the main header and one
-    /// in a tile-part header are allowed and not reported.
+    /// header is read all the same (its entries count) and reported; one in the main header and one in a tile-part header are allowed and
+    /// not reported.
     /// </summary>
     [TestPdfsTheory]
     [InlineData("main+main", true)]
@@ -61,8 +61,9 @@ public sealed partial class JpxMarkerTests
 
     /// <summary>
     /// T.800 D.5: with segmentation symbols (code-block style 32) each cleanup pass ends with 1010 in the UNIFORM context; another value shows an
-    /// error in that bit-plane — the block is drawn as decoded and counts as damaged (better than the standard asks: before the value was passed
-    /// over; M2, 23.11.2026). A 4 × 4 block of one cleanup pass: four run-length decisions „all four stay insignificant“, then the symbol.
+    /// error in that bit-plane, which the symbol is there to let a decoder detect — the block is drawn as decoded and counts as damaged; passed
+    /// over, the error stayed hidden (docs/FEHLERGEDAECHTNIS.md, No. 1037). A 4 × 4 block of one cleanup pass: four run-length decisions „all
+    /// four stay insignificant“, then the symbol.
     /// </summary>
     [Theory]
     [InlineData(0b1010, false)]
@@ -84,8 +85,8 @@ public sealed partial class JpxMarkerTests
 
     /// <summary>
     /// T.801, Table M.17: a fragment begins at offset 12 at the earliest — behind the signature box. A fragment table whose first fragment (of
-    /// length 0) points into the signature box gives no codestream; before it was taken and the codestream of the second fragment shown (M2,
-    /// 23.11.2026). The same fragment at offset 12 stays allowed.
+    /// length 0) points into the signature box gives no codestream — taken, it showed the codestream of the second fragment
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1037). The same fragment at offset 12 stays allowed.
     /// </summary>
     [TestPdfsTheory]
     [InlineData(8u, false)]
@@ -125,9 +126,9 @@ public sealed partial class JpxMarkerTests
     }
 
     /// <summary>
-    /// Cleaning the metadata of a JPEG 2000 image (decided on 23.11.2026, L45 brought forward): the rights box (jp2i) at the top level, an XML
-    /// box inside an association with a label, a UUID box inside the JP2 Header box — all gone, the boxes around them shorter by as much, the
-    /// image the same. Before only the top level was cleaned, and rights were kept everywhere.
+    /// Cleaning the metadata of a JPEG 2000 image: the rights box (jp2i) at the top level, an XML box inside an association with a label, a
+    /// UUID box inside the JP2 Header box — all gone, the boxes around them shorter by as much, the image the same. The label left alone in its association labels nothing and goes with it (ITU-T T.801, M.11.11;
+    /// docs/FEHLERGEDAECHTNIS.md, No. 1551). Before only the top level was cleaned, and rights were kept everywhere.
     /// </summary>
     [TestPdfsFact]
     public void MetadataRemoved_RightsAndBoxesInSuperboxes_Gone()
@@ -138,15 +139,16 @@ public sealed partial class JpxMarkerTests
         var cleaned = ObjectMetadata.Jpx(file)!;
         Assert.Equal(-1, cleaned.AsSpan().IndexOf("Mustermann"u8));
         Assert.Equal(-1, cleaned.AsSpan().IndexOf("Musterfrau"u8));
-        Assert.NotEqual(-1, cleaned.AsSpan().IndexOf("lbl Bild"u8));
+        Assert.Equal(-1, cleaned.AsSpan().IndexOf("lbl Bild"u8));
+        Assert.Equal(-1, cleaned.AsSpan().IndexOf("asoc"u8));
         Assert.Equal(Plain(cs), Plain(cleaned));
         // every box still runs exactly to the next one
         for (var at = 0; at < cleaned.Length;) at += (int)BinaryPrimitives.ReadUInt32BigEndian(cleaned.AsSpan(at));
     }
 
     /// <summary>
-    /// Cleaning the comment segments of the codestream (decided on 23.11.2026): a COM in the main header and one in the first tile-part header
-    /// go, the codestream box and the tile-part (Psot) shorter by as much, the image the same and complete. A TLM segment that does not fit the
+    /// Cleaning the comment segments of the codestream (docs/FEHLERGEDAECHTNIS.md, No. 1041): a COM in the main header and one in the first
+    /// tile-part header go, the codestream box and the tile-part (Psot) shorter by as much, the image the same and complete. A TLM segment that does not fit the
     /// codestream (here its length does not divide into entries) leaves the comment of the tile-part as it is; the one of the main header goes all
     /// the same. A TLM that fits shrinks with it: <see cref="MetadataRemoved_TileLengthsListed_EntryShrinks"/>.
     /// </summary>
@@ -167,7 +169,8 @@ public sealed partial class JpxMarkerTests
         Assert.Equal(-1, cleaned.AsSpan().IndexOf("Mustermann"u8));
         Assert.Equal(tileLengthsListed, cleaned.AsSpan().IndexOf("Musterfrau"u8) >= 0);
         var image = JpxDecoder.Decode(cleaned, long.MaxValue);
-        Assert.False(image.Truncated);
+        // the TLM that does not fit stays, and with Ltlm 5 below the 6 of Table A.33 the codestream is reported (docs/FEHLERGEDAECHTNIS.md, No. 1549)
+        Assert.Equal(tileLengthsListed, image.Truncated);
         Assert.Equal(Plain(cs), image.Samples);
         var jp2c = cleaned.AsSpan().IndexOf("jp2c"u8) - 4;
         Assert.Equal(cleaned.Length - jp2c, (int)BinaryPrimitives.ReadUInt32BigEndian(cleaned.AsSpan(jp2c)));
@@ -176,8 +179,8 @@ public sealed partial class JpxMarkerTests
     /// <summary>
     /// T.800 A.7.1: where TLM segments list the tile-part lengths, the comment of a tile-part goes all the same and its entry in TLM shrinks with
     /// Psot — Ptlm of 2 and of 4 bytes, Ttlm of 0 and 1 byte, the entries of four tile-parts split over two TLM segments given out of the order
-    /// of Ztlm, the comment in the third tile-part. Before the comment stayed (a name in it went along in spite of „remove metadata“; probe of
-    /// 23.11.2026, L45). The image stays the same and complete, and every entry equals the Psot of its tile-part again.
+    /// of Ztlm, the comment in the third tile-part. Before the comment stayed, and a name in it went along in spite of „remove metadata“
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1082). The image stays the same and complete, and every entry equals the Psot of its tile-part again.
     /// </summary>
     [TestPdfsTheory]
     [InlineData(2, 0)]
@@ -256,7 +259,8 @@ public sealed partial class JpxMarkerTests
 
     /// <summary>
     /// A bare codestream (a JPXDecode stream may be one, ISO 32000-2, 7.4.9) is cleaned the same: the COM of the main header and of the first
-    /// tile-part header go, Psot shrinks, the image stays the same and complete. Before only JP2/JPX files were cleaned (23.11.2026).
+    /// tile-part header go, Psot shrinks, the image stays the same and complete. Before only JP2/JPX files were cleaned
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1047).
     /// </summary>
     [TestPdfsFact]
     public void MetadataRemoved_BareCodestream_CommentsGone()
@@ -299,8 +303,9 @@ public sealed partial class JpxMarkerTests
 
     /// <summary>
     /// T.801, Table M.20 (and T.800, I.5.3.1): the bit depth in the image header is 0 to 37 (1 to 38 bits); a codestream with a reserved depth,
-    /// or with an image area that would be negative (XOsiz above Xsiz), is not wrapped — before the reserved depth was copied into the header and
-    /// the width ran over (M2, 23.11.2026).
+    /// or with an image area that would be negative (XOsiz above Xsiz) or empty (XOsiz equal to Xsiz), is not wrapped — before the reserved depth
+    /// was copied into the header and the width ran over (docs/FEHLERGEDAECHTNIS.md, No. 1037), and an empty area gave WIDTH 0
+    /// (docs/FEHLERGEDAECHTNIS.md, No. 1552).
     /// </summary>
     [Theory]
     [InlineData(0x07, 0u, true)]
@@ -308,6 +313,8 @@ public sealed partial class JpxMarkerTests
     [InlineData(0x26, 0u, false)]
     [InlineData(0x7F, 0u, false)]
     [InlineData(0x07, 65u, false)]
+    [InlineData(0x07, 64u, false)]
+    [InlineData(0x07, 63u, true)]
     public void Wrap_ReservedDepthOrNegativeArea_NotWrapped(byte depth, uint xo, bool wrapped)
     {
         var cs = JpxRobustTests.Codestream(0, 64, 64, 3, 1, 0, 1, 0);

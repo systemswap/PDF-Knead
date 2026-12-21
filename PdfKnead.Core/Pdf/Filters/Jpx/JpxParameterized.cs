@@ -3,7 +3,8 @@ using PdfKnead.Core.Pdf.Graphics.Icc;
 namespace PdfKnead.Core.Pdf.Filters.Jpx;
 
 /// <summary>
-/// The Parameterized colour specification (METH 5; ITU-T T.801, M.11.7.2, M.11.7.3.4, Table M.28bis): COLPRIMS, TRANSFC and MATCOEFFS
+/// The Parameterized colour specification (METH 5; ITU-T T.801 06/2021, M.11.7.2, M.11.7.3.4, Table M.28bis; reserved in the edition
+/// ISO 32000-2 refers to and read as the later one defines it, S-B B75): COLPRIMS, TRANSFC and MATCOEFFS
 /// (16 bits each) and VIDFRNG (the top bit of the seventh byte) carry ColourPrimaries, TransferCharacteristics, MatrixCoefficients and
 /// VideoFullRangeFlag of ITU-T H.273. The samples are read back to linear light of the indicated primaries in double precision — the
 /// quantization of ITU-T H.273, 8.3 undone (full or limited range at the bit depth of each component), the matrix inverted, the transfer
@@ -144,6 +145,9 @@ internal sealed class JpxParameterized
 
     /// <summary>Whether this is scRGB (ITU-T T.801 Table M.25, value 25): what the Reader Requirements box calls feature 83 (JpxRequirements.ScRgb).</summary>
     public bool IsScRgb => _scrgb;
+
+    /// <summary>Whether this is e-sRGB (ITU-T T.801 Table M.25, value 20), which is encoded in 10, 12 or 16 bits per channel (PIMA 7667, 4.1).</summary>
+    public bool IsESrgb => _esrgb;
 
     private JpxParameterized(int primaries, int transfer, int matrix, bool fullRange, bool? extended = null, double chroma = 1, bool esrgb = false,
         bool direct = false, bool fromZero = false, bool ycck = false, bool scrgb = false)
@@ -415,6 +419,28 @@ internal sealed class JpxParameterized
             return;
         }
         for (var i = 0; i < 3; i++) output[i] = Encode(rgb[i]);
+    }
+
+    /// <summary>
+    /// Whether three channels go through a profile of the image's own primaries (<see cref="Space"/>, not sRGB): their 8-bit steps are coarser
+    /// than those of sRGB where the primaries are wider, so they are given at 16 bits as well (<see cref="OwnPixel"/>).
+    /// </summary>
+    public bool OwnPrimaries => Primaries != 1 && !_direct && !_ycck;
+
+    /// <summary>
+    /// One pixel of three channels in the profile of the image's own primaries (<see cref="OwnPrimaries"/>): at 8 bits as <see cref="Pixel"/>
+    /// writes it outside the wide working space, and the same light at 16 bits — before only the 8 bits were given, and a fine ramp of 12-bit
+    /// codes in the primaries of ITU-R BT.2020 repeated values (docs/FEHLERGEDAECHTNIS.md, No. 1461).
+    /// </summary>
+    public void OwnPixel(ReadOnlySpan<double> codes, ReadOnlySpan<int> bits, Span<byte> output, Span<ushort> fine)
+    {
+        Span<double> rgb = stackalloc double[3];
+        ToLight(Signal(codes, bits, rgb), rgb);
+        for (var i = 0; i < 3; i++)
+        {
+            output[i] = Encode(rgb[i]);
+            fine[i] = Encode16(rgb[i]);
+        }
     }
 
     /// <summary>
@@ -751,6 +777,9 @@ internal sealed class JpxParameterized
 
     private static double SrgbDecode(double v) => v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
 
+    /// <summary>The sRGB curve with its printed constants (IEC 61966-2-1; PIMA 7667, 4.4.3, equation 3): linear light → R′.</summary>
+    private static double SrgbEncode(double l) => l <= 0.0031308 ? 12.92 * l : 1.055 * Math.Pow(l, 1 / 2.4) - 0.055;
+
     /// <summary>The white of x, y as XYZ with Y = 1.</summary>
     private static double[] White((double X, double Y) w) => [w.X / w.Y, 1, (1 - w.X - w.Y) / w.Y];
 
@@ -773,6 +802,7 @@ internal sealed class JpxParameterized
             10 => l >= Math.Sqrt(10) / 1000 ? 1 + Math.Log10(l) / 2.5 : 0,
             11 => Math.Sign(l) * Power(Bt709, 4.5, 0.45, Math.Abs(l)),
             12 => l >= -Bt709.Beta / 4 ? Power(Bt709, 4.5, 0.45, l) : -(Power(Bt709, 4.5, 0.45, -4 * l)) / 4,
+            13 when _direct => _extended ? Math.Sign(l) * SrgbEncode(Math.Abs(l)) : SrgbEncode(Math.Max(0, l)),
             13 when !_extended => Power(Srgb, 12.92, 1 / 2.4, Math.Max(0, l)),
             13 => Math.Sign(l) * Power(Srgb, 12.92, 1 / 2.4, Math.Abs(l)),
             16 => PqSignal(l * PqPeak),
@@ -813,6 +843,15 @@ internal sealed class JpxParameterized
                 // −0.25 ≤ L < 1.33; below −β/4 the negative branch at a quarter of the scale (γ = β/4, where the segments meet)
                 var x = Math.Clamp(v, _extendedLow, _extendedHigh);
                 return x >= -4.5 * Bt709.Beta / 4 ? Power(Bt709, 4.5, 0.45, x) : -Power(Bt709, 4.5, 0.45, -4 * x) / 4;
+            }
+            case 13 when _direct:
+            {
+                // the enumerated spaces of JPX are sRGB values (IEC 61966-2-1; PIMA 7667, 4.5.2, equations 6a–6c): the curve with the
+                // constants these print, 1.055, 0.055 and 0.04045, not those of continuity (ITU-T H.273, 8.2), which lie up to 10^−5 apart
+                // (docs/FEHLERGEDAECHTNIS.md, No. 1553); odd around 0 where E′ may lie beyond 0 … 1
+                if (!_extended) return SrgbDecode(Math.Clamp(v, 0, 1));
+                var x = Math.Clamp(v, -4, 4);
+                return Math.Sign(x) * SrgbDecode(Math.Abs(x));
             }
             case 13 when !_extended: return Power(Srgb, 12.92, 1 / 2.4, Math.Clamp(v, 0, 1));
             case 13:

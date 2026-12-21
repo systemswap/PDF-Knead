@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.Input;
 using PdfKnead.Core.Pdf.Editing;
+using PdfKnead.Core.Security;
 using PdfKnead.Services;
 
 namespace PdfKnead.ViewModels;
@@ -62,7 +63,7 @@ public sealed partial class MainViewModel
     private async Task<bool> SaveUntitledAsync(DocumentViewModel doc)
     {
         if (PickSavePath is null || !await RedactFirstAsync(doc, Tr.T("Speichern unter"))) return false;
-        var path = await PickSavePath(Tr.T("Speichern unter"), doc.FileName, SaveFolder(doc));
+        var path = await PickSavePath(Tr.T("Speichern unter"), DisplayNames.PdfFileName(doc.FileName), SaveFolder(doc));
         return path is not null && await SaveDocumentAsync(doc, path, doc.SaveVersion);
     }
 

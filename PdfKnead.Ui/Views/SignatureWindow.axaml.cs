@@ -413,28 +413,33 @@ public partial class SignatureWindow : Window
             ],
         });
         if (files.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
-        ShowImage(path, await Task.Run(() => TryLoad(path)));   // large photos not on the UI thread
+        var (image, refusal) = await Task.Run(() => TryLoad(path));   // large photos not on the UI thread
+        ShowImage(path, image, refusal);
     }
 
     /// <summary>Loads an image file (also used by tests).</summary>
-    internal void LoadImage(string path) => ShowImage(path, TryLoad(path));
+    internal void LoadImage(string path)
+    {
+        var (image, refusal) = TryLoad(path);
+        ShowImage(path, image, refusal);
+    }
 
-    private static RgbaImage? TryLoad(string path)
+    private static (RgbaImage? Image, string? Refusal) TryLoad(string path)
     {
         try
         {
-            return ImageLoader.Load(path);
+            return (ImageLoader.Load(path, ImageLoader.MaxSide, out var refusal), refusal);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return null;
+            return (null, null);
         }
     }
 
-    private void ShowImage(string path, RgbaImage? image)
+    private void ShowImage(string path, RgbaImage? image, string? refusal)
     {
         _original = image;
-        ImageInfo.Text = _original is null ? Tr.T("Das Bild lässt sich nicht lesen.") : Path.GetFileName(path);
+        ImageInfo.Text = _original is null ? refusal ?? Tr.T("Das Bild lässt sich nicht lesen.") : Path.GetFileName(path);
         PrepareImage();
     }
 

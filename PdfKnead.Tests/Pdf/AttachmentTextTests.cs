@@ -146,4 +146,22 @@ public sealed class AttachmentTextTests
         // not well-formed: the raw text as before
         Assert.True(AttachmentText.XmpHas("<x:xmpmeta>Mustermann Söhne"u8.ToArray(), t => t?.Contains("Mustermann Söhne") == true));
     }
+
+    /// <summary>
+    /// The entries of an archive of no text kind — a picture, a font, a file of an unknown kind — are searched raw like the picture, sound,
+    /// video and font parts of a message: a name in the metadata packet of a picture inside a ZIP is found, so is one in the plain bytes of an
+    /// unknown entry; a picture without it is no hit (not „not searchable“); the limits of what is unpacked hold for them too, and a folder
+    /// entry is passed over (docs/FEHLERGEDAECHTNIS.md, No. 1433).
+    /// </summary>
+    [Fact]
+    public void Zip_PictureFontAndUnknownEntries_SearchedRaw_LikeThePartsOfAMessage()
+    {
+        static byte[] Picture(string creator) =>
+            [0xFF, 0xD8, 0xFF, 0xE1, .. Encoding.UTF8.GetBytes("http://ns.adobe.com/xap/1.0/\0<x:xmpmeta><dc:creator>" + creator + "</dc:creator></x:xmpmeta>"), 0xFF, 0xD9];
+        Assert.Equal(AttachmentSearch.Hit, AttachmentText.Search(Zip(("word/media/image1.jpeg", Picture("Geheim 4711"))), Has));
+        Assert.Equal(AttachmentSearch.Hit, AttachmentText.Search(Zip(("word/fonts/font1.odttf", [1, 2, .. "Geheim 4711"u8.ToArray(), 3])), Has));
+        Assert.Equal(AttachmentSearch.Hit, AttachmentText.Search(Zip(("daten/anlage.xyz", [0, .. Encoding.Latin1.GetBytes("Geheim 4711"), 0])), Has));
+        Assert.Equal(AttachmentSearch.NoHit, AttachmentText.Search(Zip(("ordner/", []), ("word/media/image1.jpeg", Picture("Max Mustermann"))), Has));
+        Assert.Equal(AttachmentSearch.NotSearchable, AttachmentText.Search(Zip(("word/media/image1.png", new byte[8 << 20])), Has));
+    }
 }
